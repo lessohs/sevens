@@ -55,7 +55,7 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 <style>
 main{max-width:1120px;margin:0 auto;padding:0 max(4vw,14px) 32px;display:grid;gap:18px}
 @media(min-width:900px){main{grid-template-columns:minmax(0,580px) minmax(0,1fr);align-items:start}}
-.boardWrap{background:var(--felt);border-radius:16px;padding:clamp(6px,1.6vw,12px);box-shadow:inset 0 0 0 2px var(--felt2),0 10px 30px -14px #0008;width:min(100%,580px);margin:0 auto}
+.boardWrap{position:relative;background:var(--felt);border-radius:16px;padding:clamp(6px,1.6vw,12px);box-shadow:inset 0 0 0 2px var(--felt2),0 10px 30px -14px #0008;width:min(100%,580px);margin:0 auto}
 .board{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:clamp(2px,.5vw,4px);aspect-ratio:1;container-type:inline-size}
 .cell{position:relative;border:0;border-radius:4px;background:var(--felt2);padding:0;display:grid;place-items:center;font-size:2.6cqw;font-weight:700;color:#fff;letter-spacing:.02em;aspect-ratio:1}
 .cell.DL{background:var(--dl);color:#0d3a48}.cell.TL{background:var(--tl)}.cell.DW,.cell.ST{background:var(--dw);color:#5a1a22}.cell.TW{background:var(--tw)}
@@ -75,6 +75,13 @@ main{max-width:1120px;margin:0 auto;padding:0 max(4vw,14px) 32px;display:grid;ga
 .tbar{flex:1;height:8px;border-radius:9px;background:#ffffff26;overflow:hidden}
 .tbar i{display:block;height:100%;width:100%;background:var(--new);border-radius:9px;transition:width .2s linear}
 .timer.low #timerTxt{color:#ffb19e}.timer.low .tbar i{background:var(--acc)}
+.pause{min-height:36px;padding:0 12px;border-radius:99px;border:1.5px solid #ffffff59;background:none;color:#fff;font-weight:600;font-size:14px}
+.pause:disabled{opacity:.35}
+.pauseOv{position:absolute;inset:52px 0 0;display:none;place-content:center;justify-items:center;gap:14px;background:var(--felt);border-radius:0 0 16px 16px;color:#fff;z-index:2}
+.pauseOv p{margin:0;font-size:32px;font-weight:800}
+.pauseOv .play{min-width:180px;grid-column:auto}
+body.paused .pauseOv{display:grid}
+body.paused .rack{visibility:hidden}
 .startBtn{width:100%;grid-column:auto}
 .status{min-height:24px;margin:10px 4px 0;font-size:15px;color:#fff;opacity:.92;text-align:center}
 .status.bad{color:#ffd0c4}
@@ -84,7 +91,8 @@ main{max-width:1120px;margin:0 auto;padding:0 max(4vw,14px) 32px;display:grid;ga
 <main>
 <section>
   <div class="boardWrap">
-    <div class="timer" id="timerBox"><span id="timerTxt">1:00</span><div class="tbar"><i id="tbar"></i></div><span id="bonusTxt"></span></div>
+    <div class="timer" id="timerBox"><span id="timerTxt">1:00</span><div class="tbar"><i id="tbar"></i></div><span id="bonusTxt"></span><button class="pause" id="pauseBtn" aria-label="Pause">Pause</button></div>
+    <div class="pauseOv" id="pauseOv"><p>Paused</p><button class="b play" id="resumeBtn">Resume</button></div>
     <div class="board" id="board" role="grid" aria-label="Game board"></div>
     <div class="status" id="status" aria-live="polite">Loading word list…</div>
   </div>
@@ -226,7 +234,7 @@ const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){retu
 function newGame(mode){
   const seed=mode==='daily'?hash('sevens-'+today):(Math.random()*4294967296)>>>0;
   const racks=makeRacks(seed);
-  return{mode,key:today,racks,board:Array(N*N).fill(''),rack:racks[0].map((l,i)=>({id:i,l})),discard:[],turn:0,scores:[],log:[],last:[],done:false,started:false,roundStart:0};
+  return{mode,key:today,racks,board:Array(N*N).fill(''),rack:racks[0].map((l,i)=>({id:i,l})),discard:[],paused:false,leftAtPause:0,turn:0,scores:[],log:[],last:[],done:false,started:false,roundStart:0};
 }
 const loadDaily=()=>{const g=store.get(SAVE);return g&&g.key===today&&g.mode==='daily'&&Array.isArray(g.board)?g:newGame('daily')};
 let S=loadDaily();
@@ -240,8 +248,8 @@ const cells=[];
 for(let i=0;i<N*N;i++){const b=document.createElement('button');b.className='cell '+(P[i]||'');b.dataset.i=i;b.setAttribute('aria-label','Row '+(Math.floor(i/N)+1)+' column '+(i%N+1)+(P[i]?' '+LBL[P[i]]:''));$('board').appendChild(b);cells.push(b)}
 
 const pm=()=>new Map(pend.map(p=>[p.i,p.l]));
-const live=()=>S.started&&!S.done;
-const timeLeft=()=>Math.max(0,ROUND-(Date.now()-S.roundStart)/1000);
+const timeLeft=()=>S.paused?S.leftAtPause:Math.max(0,ROUND-(Date.now()-S.roundStart)/1000);
+const live=()=>S.started&&!S.done&&!S.paused;
 function wordAt(i,h,L){
   const dr=h?0:1,dc=h?1:0;let r=Math.floor(i/N),c=i%N;
   while(r-dr>=0&&c-dc>=0&&L((r-dr)*N+c-dc)){r-=dr;c-=dc}
@@ -313,14 +321,21 @@ const save=()=>{if(S.mode==='daily')store.set(SAVE,S)};
 // clock
 function tick(){
   const box=$('timerBox');
-  if(!live()){$('timerTxt').textContent=S.done?'0:00':'1:00';$('tbar').style.width=S.done?'0%':'100%';$('bonusTxt').textContent='';box.classList.remove('low');return}
+  document.body.classList.toggle('paused',!!S.paused);
+  $('pauseBtn').disabled=!S.started||S.done;$('pauseBtn').textContent=S.paused?'Resume':'Pause';
+  if(!live()&&!S.paused){$('timerTxt').textContent=S.done?'0:00':'1:00';$('tbar').style.width=S.done?'0%':'100%';$('bonusTxt').textContent='';box.classList.remove('low');return}
   const left=timeLeft(),s=Math.ceil(left);
   $('timerTxt').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
   $('tbar').style.width=(left/ROUND*100)+'%';
-  $('bonusTxt').textContent='+'+Math.floor(left/PER_BONUS)+' time bonus';
+  $('bonusTxt').textContent=S.paused?'':'+'+Math.floor(left/PER_BONUS)+' time bonus';
   box.classList.toggle('low',left<=10);
-  if(left<=0)timeout();
+  if(left<=0&&!S.paused)timeout();
 }
+function pause(){if(!live())return;S.leftAtPause=timeLeft();S.paused=true;sel=null;save();render()}
+function resume(){if(!S.paused)return;S.roundStart=Date.now()-(ROUND-S.leftAtPause)*1000;S.paused=false;save();render()}
+$('pauseBtn').addEventListener('click',()=>S.paused?resume():pause());
+$('resumeBtn').addEventListener('click',resume);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 setInterval(tick,250);
 function timeout(){
   if(!live())return;
