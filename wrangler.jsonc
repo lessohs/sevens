@@ -1,0 +1,8 @@
+{
+  // Sevens: a static site served by Cloudflare Workers (free plan), the same hosting Gambol uses.
+  // Everything in ./public is served as-is. A Worker script and a Durable Object can be added later
+  // for a shared leaderboard, the way Gambol does it.
+  "name": "sevens",
+  "compatibility_date": "2026-09-01",
+  "assets": { "directory": "./public" }
+}
