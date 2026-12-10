@@ -50,73 +50,220 @@ function route() {
   }
 }
 
+/** Which channel the TV was last on (remembered between visits). */
+function lastChannel(): number {
+  try {
+    const i = CHANNELS.findIndex((c) => c.id === localStorage.getItem('arcade:ch'));
+    return i < 0 ? 0 : i;
+  } catch {
+    return 0;
+  }
+}
+
+const two = (n: number) => String(n).padStart(2, '0');
+
 function menu() {
   document.title = SITE;
   app.replaceChildren();
   const wrap = document.createElement('main');
-  wrap.className = 'menu';
-  wrap.innerHTML = `<div class="menu-in">
-    <header class="menu-top">
-      <div><h1></h1><p>Pick a game.</p></div>
-      <label class="menu-name">Your name (for online games)<input id="name" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
-    </header>
-    <div class="menu-grid"></div>
-    <p class="menu-foot">Controllers work too: D-pad to move, Ⓐ to pick.</p>
+  wrap.className = 'den';
+  wrap.innerHTML = `<div class="den-lamp" aria-hidden="true"></div>
+  <div class="den-in">
+    <section class="tv" aria-label="Television">
+      <div class="tv-box">
+        <button class="tv-screen" type="button" aria-label="Play this channel">
+          <div class="tv-feed"></div>
+          <canvas class="tv-static" width="160" height="120" aria-hidden="true"></canvas>
+          <span class="osd osd-ch"></span>
+          <span class="osd osd-title"></span>
+          <span class="osd osd-hint">&#9654; PRESS PLAY</span>
+          <span class="tv-glass" aria-hidden="true"></span>
+        </button>
+        <div class="tv-panel" aria-hidden="true">
+          <span class="tv-brand"></span>
+          <span class="tv-grille"></span>
+          <span class="tv-knob"></span><span class="tv-knob small"></span>
+          <span class="tv-led"></span>
+        </div>
+      </div>
+      <div class="tv-legs" aria-hidden="true"><i></i><i></i></div>
+    </section>
+    <aside class="side">
+      <div class="remote" aria-label="Remote control">
+        <label class="remote-name"><span>Player</span><input id="name" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="your name"></label>
+        <div class="remote-keys">
+          <button class="rk" id="chDown" aria-label="Previous channel">CH &#8722;</button>
+          <button class="rk play" id="playBtn">PLAY</button>
+          <button class="rk" id="chUp" aria-label="Next channel">CH +</button>
+        </div>
+      </div>
+      <div class="guide">
+        <div class="guide-head"><span>TONIGHT ON</span><b class="guide-site"></b><span class="guide-clock"></span></div>
+        <ol class="guide-list"></ol>
+        <div class="guide-now">
+          <p class="guide-about"></p>
+          <div class="guide-facts"></div>
+        </div>
+      </div>
+    </aside>
   </div>`;
-  wrap.querySelector('h1')!.textContent = SITE;
+  wrap.querySelector('.tv-brand')!.textContent = SITE.toUpperCase();
+  wrap.querySelector('.guide-site')!.textContent = SITE.toUpperCase();
   const input = wrap.querySelector<HTMLInputElement>('#name')!;
   input.value = playerName() === 'player' ? '' : playerName();
-  input.placeholder = 'player';
   input.addEventListener('input', () => saveName(input.value.replace(/[\u0000-\u001f]/g, '').trim()));
-  const grid = wrap.querySelector('.menu-grid')!;
-  for (const c of CHANNELS) grid.append(tile(c));
-  app.append(wrap);
-  (grid.firstElementChild as HTMLElement | null)?.setAttribute('data-autofocus', '');
-}
 
-function tile(c: Channel): HTMLElement {
-  const a = document.createElement('a');
-  a.className = 'tile';
-  a.href = c.href ?? `/play/${c.id}`;
-  const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 360;
-  const body = document.createElement('div');
-  body.className = 'tile-body';
-  const h = document.createElement('h2');
-  h.textContent = c.title;
-  const tag = document.createElement('div');
-  tag.className = 'tag';
-  tag.textContent = c.tagline;
-  const about = document.createElement('div');
-  about.className = 'about';
-  about.textContent = c.about;
-  const pills = document.createElement('div');
-  pills.className = 'pills';
-  for (const f of c.facts) {
-    const s = document.createElement('span');
-    s.textContent = f;
-    pills.append(s);
-  }
-  const goBtn = document.createElement('span');
-  goBtn.className = 'go';
-  goBtn.textContent = 'Play';
-  body.append(h, tag, about, pills, goBtn);
-  a.append(canvas, body);
-  if (!c.href)
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      go(`/play/${c.id}`);
-    });
-  // Draw once it's on the page (banners stop when their canvas leaves it).
-  requestAnimationFrame(() => {
+  const feed = wrap.querySelector<HTMLElement>('.tv-feed')!;
+  const noise = wrap.querySelector<HTMLCanvasElement>('.tv-static')!;
+  const list = wrap.querySelector<HTMLOListElement>('.guide-list')!;
+  const rows = CHANNELS.map((c, i) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.className = 'guide-row';
+    const n = document.createElement('span');
+    n.className = 'gr-n';
+    n.textContent = two(i + 1);
+    const t = document.createElement('span');
+    t.className = 'gr-t';
+    t.textContent = c.title;
+    const tag = document.createElement('span');
+    tag.className = 'gr-tag';
+    tag.textContent = c.tagline;
+    b.append(n, t, tag);
+    b.addEventListener('click', () => (i === ch ? start() : tune(i)));
+    li.append(b);
+    list.append(li);
+    return b;
+  });
+
+  let ch = lastChannel();
+  let fuzz = 0;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /** A burst of static between channels. */
+  const crackle = () => {
+    if (reduce) return;
+    const g = noise.getContext('2d')!;
+    const img = g.createImageData(noise.width, noise.height);
+    const end = performance.now() + 260;
+    noise.classList.add('on');
+    cancelAnimationFrame(fuzz);
+    const step = (now: number) => {
+      if (now > end || !noise.isConnected) {
+        noise.classList.remove('on');
+        return;
+      }
+      for (let k = 0; k < img.data.length; k += 4) {
+        const v = (Math.random() * 255) | 0;
+        img.data[k] = img.data[k + 1] = img.data[k + 2] = v;
+        img.data[k + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      fuzz = requestAnimationFrame(step);
+    };
+    fuzz = requestAnimationFrame(step);
+  };
+
+  function tune(i: number, quiet = false) {
+    ch = (i + CHANNELS.length) % CHANNELS.length;
+    const c = CHANNELS[ch];
     try {
-      c.banner(canvas);
-    } catch (e) {
-      console.error(`[games] ${c.id} banner failed`, e);
+      localStorage.setItem('arcade:ch', c.id);
+    } catch {
+      /* ignore */
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 480;
+    feed.replaceChildren(canvas);
+    requestAnimationFrame(() => {
+      try {
+        c.banner(canvas);
+      } catch (e) {
+        console.error(`[games] ${c.id} banner failed`, e);
+      }
+    });
+    wrap.querySelector('.osd-ch')!.textContent = `CH ${two(ch + 1)}`;
+    wrap.querySelector('.osd-title')!.textContent = c.title;
+    wrap.querySelector('.guide-about')!.textContent = c.about;
+    const facts = wrap.querySelector('.guide-facts')!;
+    facts.replaceChildren(
+      ...c.facts.map((f) => {
+        const s = document.createElement('span');
+        s.textContent = f;
+        return s;
+      }),
+    );
+    rows.forEach((r, k) => {
+      r.classList.toggle('now', k === ch);
+      r.setAttribute('aria-current', k === ch ? 'true' : 'false');
+    });
+    const osd = wrap.querySelector('.osd-ch')!;
+    osd.classList.remove('blink');
+    void (osd as HTMLElement).offsetWidth;
+    osd.classList.add('blink');
+    if (!quiet) crackle();
+  }
+
+  function start() {
+    const c = CHANNELS[ch];
+    wrap.classList.add('off');
+    setTimeout(() => (c.href ? location.assign(c.href) : go(`/play/${c.id}`)), reduce ? 0 : 380);
+  }
+
+  wrap.querySelector('#chUp')!.addEventListener('click', () => tune(ch + 1));
+  wrap.querySelector('#chDown')!.addEventListener('click', () => tune(ch - 1));
+  wrap.querySelector('#playBtn')!.addEventListener('click', start);
+  const screen = wrap.querySelector<HTMLButtonElement>('.tv-screen')!;
+  screen.addEventListener('click', start);
+
+  // Swipe the screen sideways to flip channels (phones).
+  let sx = 0;
+  let sy = 0;
+  screen.addEventListener('pointerdown', (e) => ((sx = e.clientX), (sy = e.clientY)));
+  screen.addEventListener('pointerup', (e) => {
+    const dx = e.clientX - sx;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - sy)) {
+      tune(ch + (dx < 0 ? 1 : -1));
+      screen.dataset.swiped = '1';
     }
   });
-  return a;
+  screen.addEventListener(
+    'click',
+    (e) => {
+      if (screen.dataset.swiped) {
+        delete screen.dataset.swiped;
+        e.stopImmediatePropagation();
+      }
+    },
+    { capture: true },
+  );
+
+  // Keyboard: arrows flip channels, numbers jump, Enter plays (not while typing a name).
+  const onKey = (e: KeyboardEvent) => {
+    if (!wrap.isConnected) return removeEventListener('keydown', onKey);
+    if (document.activeElement === input) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'PageUp') tune(ch + 1);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'PageDown') tune(ch - 1);
+    else if (/^[1-9]$/.test(e.key) && +e.key <= CHANNELS.length) tune(+e.key - 1);
+    else if (e.key === 'Enter' && (document.activeElement === document.body || document.activeElement === screen)) start();
+    else return;
+    e.preventDefault();
+  };
+  addEventListener('keydown', onKey);
+
+  // The clock on the guide, like a real listings channel.
+  const clock = wrap.querySelector('.guide-clock')!;
+  const tickClock = () => {
+    if (!clock.isConnected) return;
+    clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    setTimeout(tickClock, 15_000);
+  };
+
+  app.append(wrap);
+  tickClock();
+  tune(ch, true);
+  wrap.querySelector<HTMLElement>('#playBtn')!.setAttribute('data-autofocus', '');
 }
 
 function play(channel: Channel): () => void {

@@ -1,28 +1,83 @@
-/* The game menu and the full-screen host a plug-in game runs in. Scoped under .menu / .game-host. */
+/* The game menu (a CRT TV in a dark den: every game is a channel) and the full-screen host games run in.
+   VOICE: late-night channel surfing, cosy and a bit silly
+   IDEA: a wood-cabinet CRT, a chunky remote and a blue listings channel; flipping channels = picking a game
+   COLOUR: near-black plum room, warm lamp glow, walnut cabinet, listings blue with sunflower yellow
+   TYPE: VT323 for the TV's on-screen text and the guide, Rubik for everything else */
 :root{color-scheme:dark}
-html,body{margin:0;height:100%;background:#120f24}
-*{box-sizing:border-box}
-.menu{min-height:100%;color:#f3eefc;font:16px/1.5 Rubik,system-ui,sans-serif;background:radial-gradient(120% 80% at 50% -10%,#3b2a6b 0%,#1a1435 55%,#120f24 100%);padding:clamp(18px,4vw,48px) max(4vw,16px) 48px}
-.menu-in{max-width:1180px;margin:0 auto}
-.menu-top{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:clamp(18px,3vw,32px)}
-.menu-top h1{margin:0;font-size:clamp(34px,6vw,52px);line-height:1;font-weight:800;letter-spacing:-.02em}
-.menu-top p{margin:6px 0 0;color:#b8acd6}
-.menu-name{display:grid;gap:4px;font-size:13px;color:#b8acd6}
-.menu-name input{font:500 16px Rubik,system-ui,sans-serif;width:200px;min-height:44px;padding:0 14px;border-radius:12px;border:1.5px solid #4a3d78;background:#1d1838;color:#fff}
-.menu-name input:focus{outline:3px solid #ffd35a;outline-offset:1px}
-.menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:clamp(14px,2vw,24px)}
-.tile{display:flex;flex-direction:column;border:0;padding:0;text-align:left;color:inherit;font:inherit;background:#221c42;border-radius:18px;overflow:hidden;cursor:pointer;box-shadow:0 10px 30px -16px #000c;transition:transform .15s,box-shadow .15s;text-decoration:none}
-.tile:hover,.tile:focus-visible{transform:translateY(-3px);box-shadow:0 0 0 3px #ffd35a,0 16px 34px -14px #000d;outline:none}
-.tile canvas{display:block;width:100%;aspect-ratio:16/9;background:#000}
-.tile-body{padding:14px 16px 16px;display:grid;gap:6px}
-.tile h2{margin:0;font-size:24px;line-height:1.1;font-weight:800}
-.tile .tag{color:#d9cff0}
-.tile .about{color:#a99dc8;font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.pills span{font-size:12px;padding:3px 10px;border-radius:99px;background:#332a5e;color:#ddd3f5;white-space:nowrap}
-.tile .go{margin-top:8px;justify-self:start;font-weight:700;background:#ffd35a;color:#241a05;padding:8px 18px;border-radius:99px}
-.menu-foot{margin-top:28px;color:#7f74a3;font-size:13px}
-html.pad .tile:focus{box-shadow:0 0 0 4px #ffd35a}
-@media (prefers-reduced-motion:reduce){.tile{transition:none}}
+html,body{margin:0;height:100%;background:#120b10}
+*{box-sizing:border-box;min-width:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.den{position:relative;min-height:100%;overflow:hidden;color:#f6ecdf;font:16px/1.45 Rubik,system-ui,sans-serif;background:#120b10;padding:clamp(18px,4vw,56px) max(4vw,14px) 40px}
+.den-lamp{position:absolute;inset:-20% -10% auto auto;width:70vmax;height:70vmax;background:radial-gradient(closest-side,#ffb45a2e,#ff8a3d14 45%,transparent 70%);pointer-events:none}
+.den::after{content:"";position:absolute;left:0;right:0;bottom:0;height:22%;background:linear-gradient(transparent,#00000080);pointer-events:none}
+.den-in{position:relative;z-index:1;max-width:1180px;margin:0 auto;display:grid;gap:clamp(18px,3vw,40px);align-items:start}
+@media(min-width:900px){.den-in{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}}
+
+/* --- The TV --- */
+.tv{display:grid;justify-items:center}
+.tv-box{width:100%;max-width:720px;display:grid;grid-template-columns:minmax(0,1fr) clamp(64px,13%,104px);gap:clamp(10px,2vw,18px);padding:clamp(12px,2.4vw,24px);border-radius:clamp(18px,3vw,30px);background:linear-gradient(160deg,#8a5530,#5b3419 55%,#3e220f);box-shadow:inset 0 2px 0 #b07a4d,inset 0 -6px 0 #2a160a,0 30px 60px -20px #000,0 0 0 2px #2a160a}
+.tv-screen{position:relative;aspect-ratio:4/3;border:0;padding:0;cursor:pointer;border-radius:22% / 18%;overflow:hidden;background:#060606;box-shadow:0 0 0 clamp(8px,1.6vw,14px) #1b1714,0 0 0 calc(clamp(8px,1.6vw,14px) + 3px) #0b0908,0 0 60px #7fd6ff33}
+.tv-screen:focus-visible{outline:none;box-shadow:0 0 0 clamp(8px,1.6vw,14px) #1b1714,0 0 0 calc(clamp(8px,1.6vw,14px) + 4px) #ffd84a}
+.tv-feed,.tv-feed canvas,.tv-static{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tv-feed canvas{filter:saturate(1.15) contrast(1.05)}
+.tv-static{opacity:0;image-rendering:pixelated;transition:opacity .08s}
+.tv-static.on{opacity:.9}
+.tv-glass{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(#0000 0 2px,#00000038 2px 3px),radial-gradient(120% 100% at 30% 15%,#ffffff22,transparent 40%),radial-gradient(closest-side,transparent 65%,#000000a0);animation:hum 6s infinite}
+@keyframes hum{0%,100%{opacity:1}50%{opacity:.93}}
+.osd{position:absolute;font:clamp(18px,3.4vw,34px)/1 VT323,monospace;color:#7dff8a;text-shadow:0 0 6px #3dff5a,2px 2px 0 #000;letter-spacing:.04em;pointer-events:none}
+.osd-ch{top:7%;right:9%}
+.osd-ch.blink{animation:blink 1.6s steps(1) 1}
+@keyframes blink{0%,40%,80%{opacity:1}20%,60%{opacity:0}}
+.osd-title{display:none;left:9%;bottom:15%;color:#fff;text-shadow:0 0 8px #fff8,2px 2px 0 #000;font-size:clamp(24px,5vw,48px)}
+.osd-hint{left:9%;bottom:7%;font-size:clamp(14px,2.2vw,22px);color:#ffd84a;text-shadow:0 0 6px #ffb800,2px 2px 0 #000;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.tv-panel{display:grid;align-content:space-between;justify-items:center;gap:10px;padding:6px 0}
+.tv-brand{font:800 clamp(10px,1.5vw,13px)/1 Rubik,sans-serif;letter-spacing:.16em;color:#e7c38f;writing-mode:vertical-rl;transform:rotate(180deg)}
+.tv-grille{width:100%;flex:1;min-height:60px;height:clamp(70px,14vw,150px);border-radius:8px;background:repeating-linear-gradient(#24150b 0 3px,#6b4426 3px 6px)}
+.tv-knob{width:clamp(34px,6vw,54px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e9dcc6,#9a8a72 55%,#4d4335);box-shadow:0 3px 0 #2a160a,inset 0 0 0 3px #00000022;position:relative}
+.tv-knob::after{content:"";position:absolute;left:50%;top:10%;width:3px;height:35%;margin-left:-1.5px;background:#3a2f24;border-radius:2px}
+.tv-knob.small{width:clamp(24px,4vw,36px)}
+.tv-led{width:9px;height:9px;border-radius:50%;background:#ff3b30;box-shadow:0 0 10px #ff3b30}
+.tv-legs{display:flex;justify-content:space-between;width:min(64%,460px);height:clamp(18px,3vw,30px)}
+.tv-legs i{width:clamp(14px,2.4vw,22px);background:linear-gradient(#4a2914,#2a160a);border-radius:0 0 6px 6px}
+.tv-legs i:first-child{transform:skewX(12deg)}.tv-legs i:last-child{transform:skewX(-12deg)}
+.den.off .tv-feed,.den.off .osd{animation:shut .38s ease-in forwards}
+@keyframes shut{60%{transform:scaleY(.02) scaleX(1);filter:brightness(3)}100%{transform:scale(0,0);filter:brightness(4)}}
+
+/* --- The remote --- */
+.side{display:grid;gap:clamp(16px,2.4vw,24px)}
+.remote{background:linear-gradient(#2b2a30,#17161b);border-radius:22px;padding:16px;box-shadow:inset 0 1px 0 #ffffff1a,0 18px 40px -18px #000;display:grid;gap:14px}
+.remote-name{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;font:20px/1 VT323,monospace;color:#9bd4a3}
+.remote-name input{font:500 16px Rubik,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:0;background:#0c1d10;color:#9dffad;box-shadow:inset 0 2px 6px #000}
+.remote-name input:focus{outline:2px solid #ffd84a}
+.remote-keys{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:10px}
+.rk{min-height:56px;border:0;border-radius:16px;background:linear-gradient(#55535c,#3a3940);color:#fff;font:700 17px Rubik,sans-serif;box-shadow:0 5px 0 #121116,inset 0 1px 0 #ffffff33;cursor:pointer;transition:transform .06s,box-shadow .06s}
+.rk:active{transform:translateY(4px);box-shadow:0 1px 0 #121116}
+.rk.play{background:linear-gradient(#ff5a4e,#d62d22);box-shadow:0 5px 0 #7d140d,inset 0 1px 0 #ffffff55;font-size:20px;letter-spacing:.06em}
+.rk:focus-visible{outline:3px solid #ffd84a;outline-offset:2px}
+
+/* --- The listings channel --- */
+.guide{background:#1a2fa0;border-radius:6px;overflow:hidden;box-shadow:0 0 0 3px #0c1660,0 18px 40px -18px #000;font-family:VT323,monospace;color:#fff}
+.guide-head{display:flex;align-items:baseline;gap:10px;padding:10px 14px;background:#0c1660;font-size:20px;color:#b7c4ff}
+.guide-head b{font-weight:400;color:#ffd84a;font-size:26px;letter-spacing:.04em}
+.guide-clock{margin-left:auto;color:#fff;white-space:nowrap}
+.guide-head span:first-child{white-space:nowrap}
+.guide-list{list-style:none;margin:0;padding:0}
+.guide-row{width:100%;display:grid;grid-template-columns:2.6em minmax(0,auto) minmax(0,1fr);align-items:baseline;gap:4px 12px;padding:10px 14px;border:0;border-top:2px solid #0c1660;background:none;color:inherit;text-align:left;font:22px/1.1 VT323,monospace;cursor:pointer;min-height:48px}
+.guide-row:hover{background:#2440c4}
+.guide-row:focus-visible{outline:3px solid #ffd84a;outline-offset:-3px}
+.guide-row.now{background:#ffd84a;color:#1a1a40}
+.gr-n{color:#9fb0ff}.guide-row.now .gr-n{color:#5a4a00}
+.gr-t{font-size:26px;letter-spacing:.03em}
+.gr-tag{color:#c9d3ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.guide-row.now .gr-tag{color:#3a3a6a}
+.guide-now{padding:12px 14px 16px;border-top:2px solid #0c1660;display:grid;gap:10px}
+.guide-about{margin:0;font-size:20px;line-height:1.15;color:#e8ecff}
+.guide-facts{display:flex;flex-wrap:wrap;gap:6px}
+.guide-facts span{font-size:18px;padding:2px 10px;background:#0c1660;color:#ffd84a;white-space:nowrap}
+@media(max-width:560px){.guide-head span:first-child{display:none}.guide-row{grid-template-columns:2.2em minmax(0,1fr)}.gr-tag{grid-column:2}}
+html.pad .rk:focus,html.pad .guide-row:focus{outline:4px solid #ffd84a}
+
+/* --- A plug-in game's full-screen host --- */
 .game-host{position:fixed;inset:0;z-index:5;background:#000;color:#fff}
 .game-host-error{margin:40vh auto 0;text-align:center;font:600 18px system-ui,sans-serif}
