@@ -12,6 +12,7 @@ import { ANY_BOY, BOYS, castBoys, isPick } from './roster.ts';
 import { MAX_PLAYERS, newSeed } from './rules.ts';
 import { Session } from './session.ts';
 import './boys.css';
+import { volumeSlider } from './audio.ts';
 
 export function mount(root: HTMLElement, api: GameApi): () => void {
   const app = new App(root, api);
@@ -132,7 +133,7 @@ class App {
     const rooms = el('div', 'bd-rooms');
     const back = el('button', 'bd-btn ghost', '← Back to the games');
     back.onclick = () => this.api.exit();
-    card.append(this.picker(() => this.menu()), solo, host, row, rooms, back);
+    card.append(this.picker(() => this.menu()), solo, host, row, rooms, volumeSlider(() => {}), back);
     this.screen(card);
     void this.api.party
       .list()

@@ -130,6 +130,23 @@ texels so shadows don't crawl. Grass sways and smoke rises in their shaders off 
 `rising`); the bus kicks up dust at speed (fx.ts `dust`). "Fancy" also has ambient occlusion (`GTAOPass`), ACES tone
 mapping, soft shadows, light shafts from the moon and film grain (post.ts `GRADE`), and steep ground is bare rock.
 
+## The fun layer (added on Shota's site)
+
+- **The look** (post.ts): a comic-book finish on "Fancy": the `INK` pass draws black ink lines where the depth jumps
+  or the surface turns (reading the AO pass's depth and normals), lifts the darks into bright cartoon colour, squeezes
+  the light into bands and puts halftone dots in the shadows (`COMIC`). The grade adds comic action lines at speed
+  (`uRush`), an impact flash (`uFlash`) and the disco wave's colour spin (`uDisco`). Kills burst in paint with a comic
+  word on a starburst (`Session.noticeKills`, `Hud.comic`); the bus has a neon underglow and light strips (neon.ts).
+- **Combos** (rules.ts `COMBO`, `comboTier`): the crew's kills chain within `COMBO.window`; the director pays a tier
+  and sends fx `combo`; every screen counts its own chain for the HUD.
+- **Nitro** (`NITRO`): kills and yeets fill a meter on each screen; the driver burns it (Shift / L3) for more power
+  and flames out the back.
+- **Chaos waves** (`CHAOS`, `chaosOf`): every wave after a leg's first picks a rule from the seed, the leg and the
+  wave, so all screens agree with no message: big heads (`Horde.headScale`), disco, low gravity (paintballs and
+  jumps), paint storm (no ammo used, three times the pellets), turbo bus. All of them are local, so none can desync.
+- Sound: a volume slider on the menu and the pause screen (audio.ts `volumeSlider`, kept in localStorage).
+- Tests: `tests/boys-day-fun.test.ts`.
+
 ## Files
 
 | File | What |

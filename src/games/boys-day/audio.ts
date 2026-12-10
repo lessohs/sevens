@@ -3,11 +3,63 @@
 
 export type Sound = 'pop' | 'splat' | 'horn' | 'yeet' | 'fore' | 'groan' | 'cash' | 'fix' | 'reels' | 'win' | 'swing' | 'thunk' | 'bump' | 'jingle' | 'reload' | 'lose' | 'thunder' | 'bell' | 'cough' | 'burp' | 'boom' | 'bite' | 'whoosh' | 'scare' | 'scream' | 'spit' | 'gush' | 'ram' | 'honk' | 'hiss';
 
+/** How loud everything is overall, 0-1, chosen by the player (menu or pause screen) and kept between visits. */
+const VOL_KEY = 'boys-day:volume';
+/** The old fixed level was too loud: new players start at 40% of it. */
+const VOL_DEFAULT = 0.4;
+/** The master gain at volume 1 (the level the game was mixed at). */
+const MIX = 0.5;
+
+export function getVolume(): number {
+  try {
+    const v = localStorage.getItem(VOL_KEY);
+    if (v !== null && isFinite(+v)) return Math.min(1, Math.max(0, +v));
+  } catch {
+    /* storage blocked */
+  }
+  return VOL_DEFAULT;
+}
+
+export function saveVolume(v: number) {
+  try {
+    localStorage.setItem(VOL_KEY, String(Math.min(1, Math.max(0, v))));
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** A labelled 0-100% sound slider (keyboard, mouse, touch and the pad's left/right all move it). */
+export function volumeSlider(onChange: (v: number) => void): HTMLElement {
+  const wrap = document.createElement('label');
+  wrap.className = 'bd-volume';
+  const text = document.createElement('span');
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.min = '0';
+  input.max = '100';
+  input.step = '5';
+  input.value = String(Math.round(getVolume() * 100));
+  const show = () => (text.textContent = +input.value === 0 ? 'Sound: off' : `Sound: ${input.value}%`);
+  show();
+  input.addEventListener('input', () => {
+    show();
+    saveVolume(+input.value / 100);
+    onChange(+input.value / 100);
+  });
+  wrap.append(text, input);
+  return wrap;
+}
+
 export class Audio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private engine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
   private hornOn: { a: OscillatorNode; b: OscillatorNode; gain: GainNode } | null = null;
+
+  /** 0-1: the player's volume (the slider). */
+  setVolume(v: number) {
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(MIX * Math.min(1, Math.max(0, v)), this.ctx.currentTime, 0.03);
+  }
 
   /** Browsers only start audio after a click or key press. */
   wake() {
@@ -21,7 +73,7 @@ export class Audio {
       return;
     }
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.5;
+    this.master.gain.value = MIX * getVolume();
     this.master.connect(this.ctx.destination);
     this.wind();
   }

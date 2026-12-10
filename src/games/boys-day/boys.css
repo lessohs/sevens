@@ -994,3 +994,168 @@
   opacity: 0.85;
   text-shadow: 1px 1px 0 var(--bd-ink);
 }
+
+/* The sound slider (main menu and pause screen). */
+.boys-day .bd-volume {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 420px);
+  margin: 4px auto;
+  font-weight: 700;
+  color: var(--bd-cream);
+  text-align: center;
+}
+.boys-day .bd-volume input {
+  width: 100%;
+  height: 28px;
+  accent-color: var(--bd-sun);
+  cursor: pointer;
+}
+.boys-day .bd-volume input:focus-visible {
+  outline: 3px solid var(--bd-sun);
+  outline-offset: 3px;
+}
+
+/* Comic-book words on a starburst: kills, blasts, yeets. */
+.boys-day .bd-comic {
+  display: grid;
+  place-items: center;
+  text-shadow: none;
+  pointer-events: none;
+  z-index: 3;
+}
+.boys-day .bd-comic .bd-burst {
+  grid-area: 1 / 1;
+  align-self: stretch;
+  justify-self: stretch;
+  margin: -34px -46px;
+  clip-path: polygon(50% 0%, 59% 22%, 80% 6%, 75% 30%, 100% 28%, 82% 48%, 100% 68%, 76% 68%, 84% 94%, 60% 78%, 50% 100%, 40% 78%, 16% 94%, 24% 68%, 0% 68%, 18% 48%, 0% 28%, 25% 30%, 20% 6%, 41% 22%);
+  opacity: 0.95;
+}
+.boys-day .bd-comic .bd-word {
+  grid-area: 1 / 1;
+  position: relative;
+  font: italic 900 30px/1 'Impact', 'Arial Black', system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  color: #fff;
+  -webkit-text-stroke: 3px #120a1e;
+  paint-order: stroke fill;
+  text-shadow: 4px 4px 0 #120a1e;
+}
+.boys-day .bd-comic.big .bd-burst {
+  margin: -50px -64px;
+}
+.boys-day .bd-comic.big .bd-word {
+  font-size: 48px;
+  -webkit-text-stroke: 4px #120a1e;
+  color: #fff6c2;
+}
+
+/* The fun layer: the combo counter, the nitro meter and the chaos badge. */
+.boys-day .bd-combo {
+  position: absolute;
+  right: 22px;
+  top: 34%;
+  display: grid;
+  justify-items: end;
+  transform: rotate(-6deg) scale(0.6);
+  opacity: 0;
+  transition: transform 0.12s, opacity 0.2s;
+  pointer-events: none;
+}
+.boys-day .bd-combo.on {
+  opacity: 1;
+  transform: rotate(-6deg) scale(1);
+}
+.boys-day .bd-combo-n {
+  font: italic 900 64px/0.9 'Impact', 'Arial Black', system-ui, sans-serif;
+  color: #ffe14a;
+  -webkit-text-stroke: 4px #120a1e;
+  paint-order: stroke fill;
+  text-shadow: 5px 5px 0 #ff3d7f;
+}
+.boys-day .bd-combo-t {
+  font: italic 900 20px/1 'Impact', 'Arial Black', sans-serif;
+  color: #fff;
+  -webkit-text-stroke: 2px #120a1e;
+  paint-order: stroke fill;
+  letter-spacing: 0.2em;
+}
+.boys-day .bd-combo-bar,
+.boys-day .bd-nitro-bar {
+  width: 130px;
+  height: 9px;
+  margin-top: 6px;
+  border: 2px solid #120a1e;
+  border-radius: 6px;
+  background: rgba(18, 10, 30, 0.6);
+  overflow: hidden;
+}
+.boys-day .bd-combo-bar i,
+.boys-day .bd-nitro-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff3d7f, #ffe14a);
+}
+.boys-day .bd-nitro {
+  position: absolute;
+  right: 22px;
+  bottom: 64px;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  pointer-events: none;
+}
+.boys-day .bd-nitro-t {
+  font: italic 900 22px/1 'Impact', 'Arial Black', sans-serif;
+  color: #4fd8ff;
+  -webkit-text-stroke: 2px #120a1e;
+  paint-order: stroke fill;
+  letter-spacing: 0.12em;
+}
+.boys-day .bd-nitro-bar {
+  width: 170px;
+  height: 14px;
+}
+.boys-day .bd-nitro-bar i {
+  background: linear-gradient(90deg, #2a7bff, #4fd8ff, #fff);
+}
+.boys-day .bd-nitro.full .bd-nitro-bar i,
+.boys-day .bd-nitro.burn .bd-nitro-bar i {
+  background: linear-gradient(90deg, #ff3d00, #ffb000, #fff36b);
+  animation: bd-nitro-pulse 0.35s infinite alternate;
+}
+@keyframes bd-nitro-pulse {
+  to {
+    filter: brightness(1.6);
+  }
+}
+.boys-day .bd-nitro-k {
+  font-weight: 900;
+  font-size: 14px;
+  color: #ffe14a;
+  text-shadow: 2px 2px 0 #120a1e;
+  min-height: 17px;
+}
+.boys-day .bd-chaos {
+  position: absolute;
+  left: 50%;
+  top: 168px;
+  transform: translateX(-50%) rotate(-2deg);
+  padding: 4px 16px;
+  font: italic 900 20px/1.2 'Impact', 'Arial Black', sans-serif;
+  letter-spacing: 0.08em;
+  color: #120a1e;
+  background: repeating-linear-gradient(-45deg, #ffe14a 0 14px, #ffd000 14px 28px);
+  border: 3px solid #120a1e;
+  box-shadow: 4px 4px 0 #120a1e;
+  display: none;
+  pointer-events: none;
+}
+.boys-day .bd-chaos.on {
+  display: block;
+}
+@media (max-width: 700px) {
+  .boys-day .bd-combo-n { font-size: 44px; }
+  .boys-day .bd-chaos { top: 150px; font-size: 16px; }
+}

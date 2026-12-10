@@ -1287,3 +1287,55 @@ export function shuffled(rand: () => number): number[] {
   }
   return d;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The fun layer: combos, nitro and chaos waves.
+
+/**
+ * Kill combos: the whole crew's kills chain while each comes within `window` seconds of the last. Hitting a tier pays
+ * everyone `pay` × the tier's rank and the announcer shouts it.
+ */
+export const COMBO = {
+  window: 2.6,
+  pay: 4,
+  tiers: [
+    [2, 'DOUBLE KILL!'],
+    [3, 'TRIPLE KILL!'],
+    [5, 'MULTI-SPLAT!'],
+    [8, 'RAMPAGE!'],
+    [12, 'UNSTOPPABLE!'],
+    [20, 'PAINT-ASTROPHE!'],
+    [30, 'GODLIKE!'],
+    [50, 'BOYS DAY!!!'],
+  ] as const,
+} as const;
+
+/** The tier a chain of `n` kills has just reached (its index in `COMBO.tiers`), or −1 if `n` isn't a tier. */
+export function comboTier(n: number): number {
+  return COMBO.tiers.findIndex(([k]) => k === n);
+}
+
+/** Nitro: kills and yeets fill the meter (0-1); the driver burns a full one for a few seconds of rocket bus. */
+export const NITRO = { kill: 0.07, yeet: 0.12, time: 3.2, power: 1.75 } as const;
+
+/**
+ * Chaos waves: every wave after a leg's first rolls one crazy rule for everyone. Picked from the seed, the leg and
+ * the wave, so every screen in a co-op run agrees without a message.
+ */
+export const CHAOS = [
+  { id: 'bighead', name: 'BIG HEAD MODE', what: 'Every zombie’s head is enormous. Aim for the melons.' },
+  { id: 'disco', name: 'DISCO INFERNO', what: 'The world won’t stop changing colour. Keep shooting.' },
+  { id: 'lowg', name: 'LOW GRAVITY', what: 'Paintballs float for miles and you jump to the moon.' },
+  { id: 'storm', name: 'PAINT STORM', what: 'Bottomless hoppers and every shot comes out three at once.' },
+  { id: 'turbo', name: 'TURBO BUS', what: 'The engine’s been tampered with. Floor it.' },
+] as const;
+export type ChaosId = (typeof CHAOS)[number]['id'];
+
+/** The chaos rule for wave `round` of leg `stage` in run `seed` (an index into CHAOS), or −1 for none. */
+export function chaosOf(seed: number, stage: number, round: number): number {
+  if (round <= 0) return -1;
+  let h = (seed ^ Math.imul(stage + 1, 0x9e3779b1) ^ Math.imul(round + 7, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) % CHAOS.length;
+}

@@ -632,6 +632,8 @@ export const zTall = (k: ZKind) => (Z_LOOK[k].pose === 'crawl' ? 0.9 : Z_LOOK[k]
 
 export class Horde {
   readonly group = new THREE.Group();
+  /** How big the heads are drawn (1 normal; big head mode pumps it up). */
+  headScale = 1;
   private parts: Record<'body' | 'head' | 'armL' | 'armR' | 'legL' | 'legR' | 'eyes' | 'xx' | 'hat' | 'glow', THREE.InstancedMesh>;
   private dummy = new THREE.Object3D();
   private m = new THREE.Matrix4();
@@ -757,11 +759,14 @@ export class Horde {
     const nod = lying ? 0 : Math.sin(phase * 0.5);
     part(this.parts.body, 0, 0.95, 0, lurch, 0, w, 1, w * 0.9 + 0.1);
     const hy = 1.6 + nod * 0.03;
-    part(this.parts.head, 0, hy, -0.08, crawl || spider ? 0.9 : 0, nod * 0.2, look.head);
+    // Big head mode (a chaos wave) blows every head up; the head grows up off the neck.
+    const hd = look.head * this.headScale;
+    const hy2 = hy + (hd - look.head) * 0.22;
+    part(this.parts.head, 0, hy2, -0.08, crawl || spider ? 0.9 : 0, nod * 0.2, hd);
     const down = z.st === 'dead' || z.st === 'fly';
-    part(this.parts.eyes, 0, hy, -0.08 - (look.head - 1) * 0.29, crawl || spider ? 0.9 : 0, nod * 0.2, down || lying ? 0 : look.head);
-    part(this.parts.xx, 0, 1.6, -0.08 - (look.head - 1) * 0.29, 0, 0, down ? look.head : 0);
-    if (look.hat) part(this.parts.hat, 0, hy + look.hat[4] * look.head + 0.12, look.hat[4] < 0 ? -0.32 * w : -0.08, 0, nod * 0.2, look.hat[0] * look.head, look.hat[1] * look.head, look.hat[2] * look.head);
+    part(this.parts.eyes, 0, hy2, -0.08 - (hd - 1) * 0.29, crawl || spider ? 0.9 : 0, nod * 0.2, down || lying ? 0 : hd);
+    part(this.parts.xx, 0, 1.6 + (hd - look.head) * 0.22, -0.08 - (hd - 1) * 0.29, 0, 0, down ? hd : 0);
+    if (look.hat) part(this.parts.hat, 0, hy2 + look.hat[4] * hd + 0.12, look.hat[4] < 0 ? -0.32 * w : -0.08, 0, nod * 0.2, look.hat[0] * hd, look.hat[1] * hd, look.hat[2] * hd);
     else part(this.parts.hat, 0, 0, 0, 0, 0, 0);
     if (look.glow && !down) part(this.parts.glow, 0, look.glow[0] > 0.8 ? 1.1 : 1.0 + (z.k === 6 || z.k === 10 ? 0.6 : 0), z.k === 10 ? -0.3 : 0, 0, 0, look.glow[0] * (1 + Math.sin(t * 7 + z.id) * 0.12));
     else part(this.parts.glow, 0, 0, 0, 0, 0, 0);

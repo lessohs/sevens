@@ -68,6 +68,17 @@ export class Blasts {
     return b;
   }
 
+  /** One lick of flame (the nitro out of the exhaust): a short-lived fireball moving at (vx, vy, vz). */
+  flame(x: number, y: number, z: number, vx: number, vy: number, vz: number, size = 0.5) {
+    const b = this.take('fire');
+    b.mesh.position.set(x, y, z);
+    b.vx = vx;
+    b.vy = vy;
+    b.vz = vz;
+    b.life = 0.28;
+    b.size = size;
+  }
+
   /** A stack of barrels going up at (x, y, z). */
   boom(x: number, y: number, z: number) {
     for (let k = 0; k < 7; k++) {

@@ -45,6 +45,8 @@ export interface Frame {
   back: boolean;
   /** Minigames' sideways nudge (A/D, arrows, left stick or d-pad). */
   nudge: number;
+  /** Burn the nitro (Shift, or click the left stick). */
+  nitro: boolean;
 }
 
 const LOOK = { mouse: 0.0024, stick: 2.6 };
@@ -155,6 +157,7 @@ export class Input {
       charge: this.any(['Space', 'Enter']) || this.mouse || !!pd[0],
       back: !!pp[1],
       nudge,
+      nitro: this.any(['ShiftLeft', 'ShiftRight'], this.pressed) || !!pp[10],
     };
     this.dx = this.dy = 0;
     this.click = false;

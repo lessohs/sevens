@@ -169,6 +169,52 @@ export class Hud {
   }
 
   /** A word that pops out of a spot on screen and floats up. */
+  private comboEl: HTMLElement | null = null;
+  private nitroEl: HTMLElement | null = null;
+  private chaosEl: HTMLElement | null = null;
+
+  /**
+   * The fun layer's readouts: the kill chain (with a bar draining until it breaks), the nitro meter (with the key when
+   * you're the driver), and the wave's chaos rule.
+   */
+  extras(o: { chain: number; chainLeft: number; nitro: number; burning: boolean; driver: boolean; chaos: string }) {
+    if (!this.comboEl) {
+      this.comboEl = div('bd-combo', this.el, '');
+      div('bd-combo-n', this.comboEl, '');
+      div('bd-combo-t', this.comboEl, 'COMBO');
+      div('bd-combo-bar', this.comboEl, '').append(document.createElement('i'));
+      this.nitroEl = div('bd-nitro', this.el, '');
+      div('bd-nitro-t', this.nitroEl, 'NITRO');
+      div('bd-nitro-bar', this.nitroEl, '').append(document.createElement('i'));
+      div('bd-nitro-k', this.nitroEl, '');
+      this.chaosEl = div('bd-chaos', this.el, '');
+    }
+    const c = this.comboEl!;
+    c.classList.toggle('on', o.chain >= 2);
+    (c.children[0] as HTMLElement).textContent = `×${o.chain}`;
+    (c.children[2].firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, o.chainLeft)) * 100}%`;
+    const n = this.nitroEl!;
+    n.classList.toggle('full', o.nitro >= 1 && !o.burning);
+    n.classList.toggle('burn', o.burning);
+    (n.children[1].firstElementChild as HTMLElement).style.width = `${(o.burning ? 1 : Math.min(1, o.nitro)) * 100}%`;
+    (n.children[2] as HTMLElement).textContent = o.burning ? 'BURNING!' : o.nitro >= 1 ? (o.driver ? 'SHIFT / L3' : 'READY (driver)') : '';
+    this.chaosEl!.textContent = o.chaos;
+    this.chaosEl!.classList.toggle('on', !!o.chaos);
+  }
+
+  /** A comic-book word on a spiky starburst (kills, blasts, yeets): bigger, tilted, and it slams in. */
+  comic(text: string, x: number, y: number, color: string, big = false) {
+    const el = div(`bd-pop bd-comic${big ? ' big' : ''}`, this.el, '');
+    const burst = div('bd-burst', el, '');
+    burst.style.background = color;
+    div('bd-word', el, text);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.setProperty('--tilt', `${(Math.random() * 24 - 12).toFixed(1)}deg`);
+    this.pops.push({ el, t: 0 });
+    if (this.pops.length > 30) this.pops.shift()!.el.remove();
+  }
+
   pop(text: string, x: number, y: number, color: string, big = false) {
     const el = div(`bd-pop${big ? ' big' : ''}`, this.el, text);
     el.style.left = `${x}px`;
@@ -291,7 +337,11 @@ export class Hud {
     if (this.waveT > 0 && (this.waveT -= dt) <= 0) this.waveEl.classList.remove('show');
     this.pops = this.pops.filter((p) => {
       p.t += dt;
-      p.el.style.transform = `translate(-50%, ${-p.t * 70}px) scale(${1 + Math.min(p.t * 4, 0.4)})`;
+      if (p.el.classList.contains('bd-comic')) {
+        // Slams in big, settles, drifts up a little.
+        const k = p.t < 0.12 ? 2.6 - 1.6 * (p.t / 0.12) : 1 + (p.t - 0.12) * 0.12;
+        p.el.style.transform = `translate(-50%, calc(-50% - ${p.t * 30}px)) rotate(var(--tilt)) scale(${k})`;
+      } else p.el.style.transform = `translate(-50%, ${-p.t * 70}px) scale(${1 + Math.min(p.t * 4, 0.4)})`;
       p.el.style.opacity = String(Math.max(0, 1 - p.t / 1.1));
       if (p.t > 1.1) p.el.remove();
       return p.t <= 1.1;

@@ -9,6 +9,8 @@ import { TWISTS } from './checkpoints.ts';
 import { HAZARD, PARTS, ROAD, TRIAL, inTrial, makeRoute, nearby, roadNear, type Route } from './route.ts';
 import {
   BUS,
+  COMBO,
+  comboTier,
   BOOM,
   BOSS,
   CLING,
@@ -112,7 +114,7 @@ export interface Zombie {
   used: boolean;
 }
 
-export type FxKind = 'fish' | 'yeet' | 'fore' | 'splat' | 'gordie' | 'grab' | 'hurt' | 'shake' | 'heal' | 'bump' | 'round' | 'bite' | 'clear' | 'buy' | 'leg' | 'scrape' | 'roll' | 'boom' | 'planks' | 'golf' | 'leap' | 'scream' | 'pop' | 'spit' | 'ram' | 'scare' | 'mend' | 'train' | 'fall' | 'part' | 'floatie' | 'bridge' | 'crossed';
+export type FxKind = 'fish' | 'yeet' | 'fore' | 'splat' | 'gordie' | 'grab' | 'hurt' | 'shake' | 'heal' | 'bump' | 'round' | 'bite' | 'clear' | 'buy' | 'leg' | 'scrape' | 'roll' | 'boom' | 'planks' | 'golf' | 'leap' | 'scream' | 'pop' | 'spit' | 'ram' | 'scare' | 'mend' | 'train' | 'fall' | 'part' | 'floatie' | 'bridge' | 'crossed' | 'combo';
 export interface Fx {
   k: FxKind;
   x: number;
@@ -190,6 +192,7 @@ export class Director {
 
   /** One tick: `walkers` is everyone off the bus. */
   step(dt: number, bus: Bus, walkers: readonly Walker[] = []) {
+    this.chainT += dt;
     const run = this.run;
     if (run.phase === 'lost') {
       this.moveBodies(dt);
@@ -867,9 +870,22 @@ export class Director {
     for (let i = 0; i < Math.min(this.crew, MAX_PLAYERS); i++) this.pay(i, n);
   }
 
-  /** One more for the count. */
+  /** The crew's kill chain (`COMBO`): how long it is and how long since its last kill. */
+  private chain = 0;
+  private chainT = 99;
+
+  /** One more for the count, and for the chain: a tier pays everyone and the announcer shouts it. */
   private killed() {
     this.run.kills++;
+    this.chain = this.chainT <= COMBO.window ? this.chain + 1 : 1;
+    this.chainT = 0;
+    const tier = comboTier(this.chain);
+    if (tier >= 0) {
+      const pay = COMBO.pay * (tier + 1);
+      this.payAll(pay);
+      const b = this.lastBus;
+      this.fx.push({ k: 'combo', x: b?.x ?? 0, y: 0, z: b?.z ?? 0, n: this.chain });
+    }
   }
 
   /**

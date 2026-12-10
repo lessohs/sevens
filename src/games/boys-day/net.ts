@@ -62,7 +62,7 @@ export interface Act {
 export const ACT_MAX = { shots: 24, hits: 24, grabs: 6, swing: 8, boom: 16 } as const;
 
 // Every effect kind, listed so the compiler catches a new one that isn't (an unknown kind drops the whole message).
-const FX_KINDS: Record<FxKind, 1> = { fish: 1, yeet: 1, fore: 1, splat: 1, gordie: 1, grab: 1, hurt: 1, shake: 1, heal: 1, bump: 1, round: 1, bite: 1, clear: 1, buy: 1, leg: 1, scrape: 1, roll: 1, boom: 1, planks: 1, golf: 1, leap: 1, scream: 1, pop: 1, spit: 1, ram: 1, scare: 1, mend: 1, train: 1, fall: 1, part: 1, floatie: 1, bridge: 1, crossed: 1 };
+const FX_KINDS: Record<FxKind, 1> = { fish: 1, yeet: 1, fore: 1, splat: 1, gordie: 1, grab: 1, hurt: 1, shake: 1, heal: 1, bump: 1, round: 1, bite: 1, clear: 1, buy: 1, leg: 1, scrape: 1, roll: 1, boom: 1, planks: 1, golf: 1, leap: 1, scream: 1, pop: 1, spit: 1, ram: 1, scare: 1, mend: 1, train: 1, fall: 1, part: 1, floatie: 1, bridge: 1, crossed: 1, combo: 1 };
 const FX = Object.keys(FX_KINDS) as FxKind[];
 const PHASES: Phase[] = ['drive', 'stop', 'lost'];
 const DOS = ['ko', 'toke', 'drink', 'auto', 'manual', 'fall'] as const;

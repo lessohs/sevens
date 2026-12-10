@@ -10,7 +10,8 @@
 // A new leg is a new world: when the run's stage changes, every screen rebuilds the map for it from the seed.
 
 import * as THREE from 'three';
-import { Audio } from './audio.ts';
+import { Audio, volumeSlider } from './audio.ts';
+import { makeNeon } from './neon.ts';
 import { Blackjack, PokerTable } from './cards.ts';
 import { BIOMES, TWISTS } from './checkpoints.ts';
 import { Director, GORDIE_PAINT, packZombies, unpackZombies, type Fx, type Walker, type ZView } from './director.ts';
@@ -89,6 +90,11 @@ import {
   type RunState,
   type MiniKind,
   type Spot,
+  CHAOS,
+  COMBO,
+  NITRO,
+  chaosOf,
+  comboTier,
 } from './rules.ts';
 import { Sky } from './sky.ts';
 import { World } from './world.ts';
@@ -132,6 +138,22 @@ export class Session {
   private blasts = new Blasts();
   /** A punch to the field of view (explosions, smashes), easing off. */
   private kick = 0;
+  /** The screen's impact flash (0-1, easing off), and the last comic word's time (so they don't stack up). */
+  private flash = 0;
+  private lastWord = -1;
+  /** Each zombie's state last time we looked, to catch the moment one goes down. */
+  private zWas = new Map<number, string>();
+  /** The bus's neon: the glow on the road under it and the light strips down its sides (they cycle colour). */
+  private neon = makeNeon();
+  /** Nitro: the meter (0-1, filled by kills and yeets) and how long the burn has left (s). */
+  private nitro = 0;
+  private nitroT = 0;
+  /** The kill chain as this screen sees it (the host's director pays it; this is the counter on the HUD). */
+  private chain = 0;
+  private chainT = 99;
+  /** This wave's chaos rule (an index into CHAOS, −1 none), and how far big heads have grown (eases in and out). */
+  private chaos = -1;
+  private heads = 1;
   private audio = new Audio();
   private input: Input;
   private hud: Hud;
@@ -258,6 +280,7 @@ export class Session {
     this.world = new World(this.route);
 
     this.sky = new Sky(this.scene);
+    this.busModel.add(this.neon.group);
     this.scene.add(this.busModel, this.horde.group, this.paint.group, this.blasts.group, this.camera);
     // Shadows: the bus and the horde cast them (not the glass); the ground, road and scenery take them.
     this.busModel.traverse((o) => {
@@ -460,6 +483,7 @@ export class Session {
       case 'z':
         if (!fromHost) return;
         this.zs = unpackZombies(m.z);
+        this.noticeKills();
         for (const f of m.fx) this.showFx(f);
         for (const s of m.said) this.hud.say(s);
         break;
@@ -648,7 +672,13 @@ export class Session {
     this.place(dt);
     this.sendAll(dt);
     this.checkEnd();
-    this.post.feel(this.clock, Math.min(1, this.high / 3), this.hurt);
+    if (!idle) this.funLayer(dt, f);
+    // Action lines once the bus is really moving (and at a blast), and the impact flash easing off.
+    this.flash = Math.max(0, this.flash - dt * 3.2);
+    const rushLines = this.foot ? 0 : Math.min(1, Math.max(0, Math.abs(this.bus.v) - 15) / 12) + this.kick * 0.7;
+    this.post.feel(this.clock, Math.min(1, this.high / 3), this.hurt, Math.min(1.4, rushLines + (this.nitroT > 0 ? 0.8 : 0)), this.flash);
+    this.post.disco(this.chaosId() === 'disco' ? 1 : 0);
+    this.neon.update(this.clock, Math.abs(this.bus.v));
     this.post.render();
   }
 
@@ -676,7 +706,7 @@ export class Session {
       const was = { x: b.x, z: b.z, s: near.s };
       // In the air you can only steer, and only with the wings (the propeller keeps you going); without, you drop.
       const flying = this.air ? { ...drive, throttle: this.air.wings ? drive.throttle : 0, brake: 0, handbrake: false, steer: this.air.wings ? drive.steer : 0 } : drive;
-      stepBus(b, flying, dt, { grade, onRoad: this.air ? true : near.d < ROAD.half + 1, mud: haz?.kind === 'mud', fumes: this.run.fuel <= 0, power: powerOf(this.run), pull: this.air ? 0 : pullOf(this.clingLoad(), this.run) });
+      stepBus(b, flying, dt, { grade, onRoad: this.air ? true : near.d < ROAD.half + 1, mud: haz?.kind === 'mud', fumes: this.run.fuel <= 0, power: powerOf(this.run) * (this.nitroT > 0 ? NITRO.power : 1) * (this.chaosId() === 'turbo' ? 1.35 : 1), pull: this.air ? 0 : pullOf(this.clingLoad(), this.run) });
       if (this.trialDrive(dt, b, was)) return;
       if (this.run.down > 0) b.v *= Math.max(0, 1 - dt * 4);
       // Potholes: a jolt that kills speed (the host takes the damage).
@@ -858,6 +888,7 @@ export class Session {
     this.run = d.run;
     this.taken = d.taken;
     this.zs = d.zs.map((z) => ({ id: z.id, k: z.k, x: z.x, y: z.y, z: z.z, st: z.st, paint: z.paint }));
+    this.noticeKills();
     for (const f of d.fx) this.showFx(f);
     for (const s of d.said) this.hud.say(s);
     this.fxOut.push(...d.fx);
@@ -915,6 +946,7 @@ export class Session {
     }
     if (!this.foot) this.hp = Math.min(FOOT.hp, this.hp + regenOf(this.run) * dt);
     if (this.foot) {
+      if (this.chaosId() === 'lowg' && (this.footY > 0 || this.footVy > 0)) this.footVy += FOOT.gravity * dt * 0.7;
       const j = stepJump(this.footY, this.footVy, dt);
       this.footY = j.y;
       this.footVy = j.vy;
@@ -1331,13 +1363,14 @@ export class Session {
   private fire() {
     const gun = GUNS[this.gun];
     this.fireT = 1 / gun.rate;
-    this.ammo[this.gun]--;
+    const storm = this.chaosId() === 'storm';
+    if (!storm) this.ammo[this.gun]--;
     this.act.g = this.gun;
     const aim = this.aimDir();
-    for (let k = 0; k < gun.pellets; k++) {
+    for (let k = 0; k < gun.pellets * (storm ? 3 : 1); k++) {
       // A little spread: paintball markers aren't rifles (the Long Tom nearly is).
       const dir = aim.clone();
-      const spread = spreadOf(this.run, this.myPlace, this.gun);
+      const spread = spreadOf(this.run, this.myPlace, this.gun) * (storm ? 3 : 1);
       dir.x += (Math.random() - 0.5) * spread * 2;
       dir.y += (Math.random() - 0.5) * spread * 2;
       dir.z += (Math.random() - 0.5) * spread * 2;
@@ -1528,7 +1561,7 @@ export class Session {
     }
     this.blasts.update(dt, this.ground);
     this.busModel.updateMatrixWorld();
-    this.paint.update(dt, GUN.gravity, (ball, from) => this.testBall(ball, from), this.ground, (ball) => (ball.k === -1 || GUNS[ball.k].splash > 0) && this.burst(ball.p, ball.k));
+    this.paint.update(dt, GUN.gravity * (this.chaosId() === 'lowg' ? 0.25 : 1), (ball, from) => this.testBall(ball, from), this.ground, (ball) => (ball.k === -1 || GUNS[ball.k].splash > 0) && this.burst(ball.p, ball.k));
 
     const gunner = !this.driving && this.koT <= 0;
     // A few beers in, the world sways.
@@ -1664,6 +1697,98 @@ export class Session {
     return '';
   }
 
+  /** This wave's chaos rule's id, or null. */
+  private chaosId() {
+    return this.chaos >= 0 ? CHAOS[this.chaos].id : null;
+  }
+
+  /** Nitro, chaos waves and the combo readout, every frame. */
+  private funLayer(dt: number, f: Frame) {
+    // The wave's chaos rule (the same on every screen: it comes from the seed, the leg and the wave).
+    const want = this.run.phase === 'drive' ? chaosOf(this.seed, this.run.stage, this.run.round) : -1;
+    if (want !== this.chaos) {
+      this.chaos = want;
+      if (want >= 0) {
+        const c = CHAOS[want];
+        const W = this.stage.clientWidth;
+        const H = this.stage.clientHeight;
+        this.hud.comic(`CHAOS: ${c.name}!`, W / 2, H * 0.3, '#ffe14a', true);
+        this.hud.say(c.what);
+        this.audio.play('scare', 0.6);
+        this.flash = Math.max(this.flash, 0.5);
+      }
+    }
+    this.heads += ((this.chaosId() === 'bighead' ? 3.2 : 1) - this.heads) * Math.min(1, dt * 3);
+    this.horde.headScale = this.heads;
+    // Nitro: the driver burns a full meter for a few seconds of rocket bus.
+    if (f.nitro && this.driving && this.nitro >= 1 && this.nitroT <= 0) {
+      this.nitro = 0;
+      this.nitroT = NITRO.time;
+      this.flash = Math.max(this.flash, 0.7);
+      this.kick = Math.max(this.kick, 1);
+      this.audio.play('boom', 0.7);
+      this.audio.play('whoosh', 1);
+      this.api.rumble(1, 1, 500);
+      this.hud.comic('NITRO!!!', this.stage.clientWidth / 2, this.stage.clientHeight * 0.4, '#4fd8ff', true);
+    }
+    if (this.nitroT > 0) {
+      this.nitroT -= dt;
+      this.kick = Math.max(this.kick, 0.45);
+      this.shake = Math.max(this.shake, 0.25);
+      // Flames out of the back, flung behind as fast as the bus goes.
+      const b = this.bus;
+      const fw = fwdOf(b.h);
+      for (const s of [-0.7, 0.7]) {
+        const rx = Math.cos(b.h) * s;
+        const rz = -Math.sin(b.h) * s;
+        this.blasts.flame(b.x - fw.x * (BUS.length / 2 + 0.5) + rx, this.busY + 0.7 + Math.random() * 0.3, b.z - fw.z * (BUS.length / 2 + 0.5) + rz, -fw.x * (6 + Math.random() * 4), 0.6, -fw.z * (6 + Math.random() * 4), 0.45 + Math.random() * 0.35);
+      }
+    }
+    // The chain breaks after a pause.
+    this.chainT += dt;
+    if (this.chainT > COMBO.window) this.chain = 0;
+    this.hud.extras({
+      chain: this.chain,
+      chainLeft: 1 - this.chainT / COMBO.window,
+      nitro: this.nitro,
+      burning: this.nitroT > 0,
+      driver: this.driving,
+      chaos: this.chaos >= 0 ? `CHAOS: ${CHAOS[this.chaos].name}` : '',
+    });
+  }
+
+  /** Catches zombies going down since last time: each one bursts in paint, with a comic word now and then. */
+  private noticeKills() {
+    const now = new Map<number, string>();
+    for (const z of this.zs) {
+      now.set(z.id, z.st);
+      if (z.st !== 'dead' || this.zWas.get(z.id) === 'dead' || !this.zWas.has(z.id)) continue;
+      const gy = this.ground(z.x, z.z);
+      // A big ring of paint on the ground and a spray of drops flung up and out.
+      this.paint.splat(z.x, gy + 0.05, z.z, z.paint, true, 1.6 + Math.random() * 0.8);
+      for (let k = 0; k < 7; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 0.6 + Math.random() * 1.6;
+        this.paint.splat(z.x + Math.cos(a) * r, gy + 0.3 + Math.random() * 1.6, z.z + Math.sin(a) * r, z.paint, false, 0.35 + Math.random() * 0.4);
+      }
+      const near = Math.max(0, 1 - Math.hypot(z.x - (this.foot?.x ?? this.bus.x), z.z - (this.foot?.z ?? this.bus.z)) / 40);
+      this.flash = Math.max(this.flash, near * 0.18);
+      this.nitro = Math.min(1, this.nitro + NITRO.kill);
+      this.chain = this.chainT <= COMBO.window ? this.chain + 1 : 1;
+      this.chainT = 0;
+      if (this.clock - this.lastWord > 0.35) this.comicWord(z.x, gy + 1.6 + z.y, z.z, pick(['POW!', 'KAPOW!', 'SPLAT!', 'SPLOOSH!', 'THWACK!', 'BLAP!', 'ZONK!', 'SPLORT!']), pick(['#ff4fa8', '#4fd8ff', '#b8ff30', '#ffe14a', '#ff8a3a']), false);
+    }
+    this.zWas = now;
+  }
+
+  /** A big comic-book word on a starburst at a point in the world (if it's on screen). */
+  private comicWord(x: number, y: number, z: number, text: string, color: string, big: boolean) {
+    const at = new THREE.Vector3(x, y, z).project(this.camera);
+    if (at.z >= 1 || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) return;
+    this.lastWord = this.clock;
+    this.hud.comic(text, ((at.x + 1) / 2) * this.stage.clientWidth, ((1 - at.y) / 2) * this.stage.clientHeight, color, big);
+  }
+
   /** A popup or a splat from the director. */
   private showFx(f: Fx) {
     const at = new THREE.Vector3(f.x, f.y, f.z).project(this.camera);
@@ -1676,9 +1801,21 @@ export class Session {
     const vol = Math.max(0, 1 - Math.hypot(f.x - ear.x, f.z - ear.z) / 80);
     const mine = f.w === this.myPlace;
     if (f.k === 'yeet') {
-      if (onScreen) this.hud.pop(pick(['YEET!', 'YOINK!', 'BYE!', 'SPLAT!', 'BONK!']), sx, sy, '#ffe14a', true);
+      if (onScreen) this.hud.comic(pick(['YEET!', 'YOINK!', 'BYE!', 'BONK!', 'SMACK!']), sx, sy, '#ffe14a', true);
+      this.flash = Math.max(this.flash, 0.3);
+      this.nitro = Math.min(1, this.nitro + NITRO.yeet);
       this.audio.play('yeet', vol);
       this.paint.splat(f.x, this.ground(f.x, f.z) + 0.05, f.z, 3, true, 1.2);
+    } else if (f.k === 'combo') {
+      const tier = comboTier(f.n);
+      if (tier >= 0) {
+        const name = COMBO.tiers[tier][1];
+        this.hud.comic(name, W / 2, H * 0.36, ['#ffe14a', '#4fd8ff', '#ff4fa8', '#b8ff30', '#ff8a3a', '#c86bff', '#ff3d3d', '#ffffff'][tier], true);
+        this.hud.say(`${name} ${f.n} in a row: +${COMBO.pay * (tier + 1)} scrap each`);
+        this.audio.play(tier >= 3 ? 'win' : 'jingle', 0.8);
+        this.flash = Math.max(this.flash, 0.25 + tier * 0.08);
+        this.kick = Math.max(this.kick, 0.3 + tier * 0.06);
+      }
     } else if (f.k === 'fore') {
       if (onScreen) this.hud.pop('FORE!', sx, sy, '#7cff5b', true);
       this.audio.play('fore', vol);
@@ -1761,6 +1898,7 @@ export class Session {
       this.kick = Math.max(this.kick, 0.5);
       this.api.rumble(1, 0.6, 250);
       this.hud.pop(`RAMMED! −${f.n}`, sx, sy, '#ff5a5a', true);
+      this.flash = Math.max(this.flash, 0.6);
     } else if (f.k === 'mend') {
       if (onScreen) this.hud.pop('+ MEDIC', sx, sy, '#5affa0');
     } else if (f.k === 'leap') {
@@ -1812,6 +1950,7 @@ export class Session {
       this.audio.play('bump', 1);
       this.api.rumble(1, 1, 600);
       this.shake = 1.6;
+      this.flash = 1;
       this.hurt = Math.max(this.hurt, 0.8);
       if (this.foot) {
         // Standing next to a rolling bus is a bad place to be.
@@ -1835,6 +1974,8 @@ export class Session {
     const near = Math.max(0, 1 - Math.hypot(x - this.bus.x, z - this.bus.z) / 45);
     this.shake = Math.max(this.shake, near * 1.5);
     this.kick = Math.max(this.kick, near);
+    this.flash = Math.max(this.flash, 0.25 + near * 0.75);
+    this.comicWord(x, this.ground(x, z) + 2, z, pick(['KA-BOOM!', 'BLAMMO!', 'KRAKOOM!', 'WHUMP!']), '#ff7a1a', true);
     if (near > 0.2) this.api.rumble(near, near, 400);
   }
 
@@ -1900,13 +2041,14 @@ export class Session {
       this.post.setFancy(!this.post.fancy);
       label();
     };
+    const sound = volumeSlider((v) => this.audio.setVolume(v));
     const leave = document.createElement('button');
     leave.textContent = 'Leave the run  (Esc)';
     leave.onclick = () => this.onLeave();
     const how = document.createElement('p');
     how.textContent =
-      'Esc again leaves the run. Survive the highway: zombies pour out of the trees and leap onto the bus. Shoot them off, scrape them off on wrecks, blow them up with the red barrels, smash through barricades. P / View switches on the autopilot so everyone can shoot. Every leg ends at a pit stop: park in the ring, hop off (E/Ⓐ), shop at Chuck’s counter, hit balls on the range, fish off the dock. Every third pit stop is under siege: put the big one down first. No finish line: how far can you get? On foot or on the bus: WASD or the left stick walks, mouse or right stick aims, click/RT shoots, R/Ⓧ reloads, Q/D-pad→ next gun, G/D-pad↓ grenade, V/RB club. On the bus: Space/Ⓑ at the hatch for the roof, B/D-pad↑ the bus store, E/Ⓐ at the bong, the cooler or the card table, F/Ⓨ at the front to drive. Driving: W/S or RT/LT, A/D or the stick, Space/Ⓧ handbrake, H/LB horn, C/View chase cam, P autopilot.';
-    el.append(h, resume, looks, leave, how);
+      'Esc again leaves the run. NEW: chain kills fast for COMBOS (double kill up to BOYS DAY!!!, each pays scrap), kills and yeets fill the NITRO meter (driver: Shift / click the left stick for a rocket bus), and every wave after the first rolls a CHAOS rule (big heads, disco, low gravity, paint storm, turbo bus). Survive the highway: zombies pour out of the trees and leap onto the bus. Shoot them off, scrape them off on wrecks, blow them up with the red barrels, smash through barricades. P / View switches on the autopilot so everyone can shoot. Every leg ends at a pit stop: park in the ring, hop off (E/Ⓐ), shop at Chuck’s counter, hit balls on the range, fish off the dock. Every third pit stop is under siege: put the big one down first. No finish line: how far can you get? On foot or on the bus: WASD or the left stick walks, mouse or right stick aims, click/RT shoots, R/Ⓧ reloads, Q/D-pad→ next gun, G/D-pad↓ grenade, V/RB club. On the bus: Space/Ⓑ at the hatch for the roof, B/D-pad↑ the bus store, E/Ⓐ at the bong, the cooler or the card table, F/Ⓨ at the front to drive. Driving: W/S or RT/LT, A/D or the stick, Space/Ⓧ handbrake, H/LB horn, C/View chase cam, P autopilot.';
+    el.append(h, resume, sound, looks, leave, how);
     this.stage.append(el);
     // Hold on to it: this is what takes it off the screen again when you go back to the bus.
     this.pauseEl = el;
