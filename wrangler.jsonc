@@ -1,8 +1,22 @@
 {
-  // Sevens: a static site served by Cloudflare Workers (free plan), the same hosting Gambol uses.
-  // Everything in ./public is served as-is. A Worker script and a Durable Object can be added later
-  // for a shared leaderboard, the way Gambol does it.
+  // The whole site is one Cloudflare Worker on the free plan: it serves the built files (the game menu, the games,
+  // Sevens under /sevens/) and runs a tiny server for online co-op rooms (/ws and /api/*).
   "name": "sevens",
+  "main": "src/server/worker.ts",
   "compatibility_date": "2026-09-01",
-  "assets": { "directory": "./public" }
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    // The menu uses normal paths (/play/boys-day), so unknown paths serve index.html. The Worker only runs for co-op.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/ws", "/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "PARTY", "class_name": "PartyRoom" },
+      { "name": "DIRECTORY", "class_name": "Directory" }
+    ]
+  },
+  // SQLite-backed classes are the ones available on the free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PartyRoom", "Directory"] }]
 }

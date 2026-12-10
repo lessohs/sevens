@@ -1,0 +1,28 @@
+/* The game menu and the full-screen host a plug-in game runs in. Scoped under .menu / .game-host. */
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#120f24}
+*{box-sizing:border-box}
+.menu{min-height:100%;color:#f3eefc;font:16px/1.5 Rubik,system-ui,sans-serif;background:radial-gradient(120% 80% at 50% -10%,#3b2a6b 0%,#1a1435 55%,#120f24 100%);padding:clamp(18px,4vw,48px) max(4vw,16px) 48px}
+.menu-in{max-width:1180px;margin:0 auto}
+.menu-top{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:clamp(18px,3vw,32px)}
+.menu-top h1{margin:0;font-size:clamp(34px,6vw,52px);line-height:1;font-weight:800;letter-spacing:-.02em}
+.menu-top p{margin:6px 0 0;color:#b8acd6}
+.menu-name{display:grid;gap:4px;font-size:13px;color:#b8acd6}
+.menu-name input{font:500 16px Rubik,system-ui,sans-serif;width:200px;min-height:44px;padding:0 14px;border-radius:12px;border:1.5px solid #4a3d78;background:#1d1838;color:#fff}
+.menu-name input:focus{outline:3px solid #ffd35a;outline-offset:1px}
+.menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:clamp(14px,2vw,24px)}
+.tile{display:flex;flex-direction:column;border:0;padding:0;text-align:left;color:inherit;font:inherit;background:#221c42;border-radius:18px;overflow:hidden;cursor:pointer;box-shadow:0 10px 30px -16px #000c;transition:transform .15s,box-shadow .15s;text-decoration:none}
+.tile:hover,.tile:focus-visible{transform:translateY(-3px);box-shadow:0 0 0 3px #ffd35a,0 16px 34px -14px #000d;outline:none}
+.tile canvas{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.tile-body{padding:14px 16px 16px;display:grid;gap:6px}
+.tile h2{margin:0;font-size:24px;line-height:1.1;font-weight:800}
+.tile .tag{color:#d9cff0}
+.tile .about{color:#a99dc8;font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.pills span{font-size:12px;padding:3px 10px;border-radius:99px;background:#332a5e;color:#ddd3f5;white-space:nowrap}
+.tile .go{margin-top:8px;justify-self:start;font-weight:700;background:#ffd35a;color:#241a05;padding:8px 18px;border-radius:99px}
+.menu-foot{margin-top:28px;color:#7f74a3;font-size:13px}
+html.pad .tile:focus{box-shadow:0 0 0 4px #ffd35a}
+@media (prefers-reduced-motion:reduce){.tile{transition:none}}
+.game-host{position:fixed;inset:0;z-index:5;background:#000;color:#fff}
+.game-host-error{margin:40vh auto 0;text-align:center;font:600 18px system-ui,sans-serif}
