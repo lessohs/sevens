@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reaction, temperature } from '../src/games/blurble/temperature.ts';
+import table from '../src/games/blurble/heat.json';
 import { puzzles } from '../src/games/blurble/puzzles.ts';
 import {
   dayNumber,
+  restore,
+  reveal,
   practiceIds,
   nextPractice,
   fresh,
@@ -57,21 +61,23 @@ test('empty or duplicate guesses cannot burn hints, formatting is forgiving', ()
   for (const word of ['', '   ', '...', 'the pizza!', 'PIZZA'])
     assert.equal(typeof play(first, 1, word), 'string');
   const win = move(first, ' THE Pop-Corn!');
-  assert.equal(points(win), 90);
+  assert.equal(points(win), 100);
   assert.ok(finished(win));
   assert.equal(typeof play(win, 1, 'more'), 'string');
 });
-test('last hint must be guessed and shares never include guesses or solutions', () => {
+test('last hint allows unlimited guesses and shares never include guesses or solutions', () => {
   let round = move(fresh(), 'secret');
-  for (let i = 1; i < 9; i++) round = move(round, null);
+  for (let i = 0; i < 9; i++) round = move(round, null);
   assert.equal(typeof play(round, 1, null), 'string');
-  const loss = move(round, 'miss');
+  for (let i = 0; i < 100; i++) round = move(round, 'miss' + i);
+  assert.equal(finished(round), false);
+  const loss = reveal(round);
   const win = move(round, 'popcorn');
   assert.ok(finished(loss));
   assert.equal(points(loss), 0);
   assert.equal(points(win), 10);
   assert.match(result(1, loss), /X\/10/);
-  assert.match(result(1, win), /🟪⬜{8}🟩/u);
+  assert.match(result(1, win), /⬜{9}🟩/u);
   assert.doesNotMatch(result(1, win), /secret|popcorn/i);
 });
 test('unfinished games do not interrupt streaks until the day ends', () => {
@@ -79,7 +85,7 @@ test('unfinished games do not interrupt streaks until the day ends', () => {
   const history = { 1: win, 2: win, 3: move(fresh(), null) };
   assert.deepEqual(stats(history, 3), { Played: 2, Wins: 2, Streak: 2, 'Avg pts': 100 });
   assert.equal(stats(history, 4).Streak, 0);
-  assert.equal(stats({ ...history, 3: { won: false, turns: Array(10).fill('miss') } }, 3).Streak, 0);
+  assert.equal(stats({ ...history, 3: reveal({ ...fresh(), hints: 10 }) }, 3).Streak, 0);
 });
 
 test('32 practice puzzles never include today or the next two days, even across wraparound', () => {
@@ -106,4 +112,42 @@ test('practice resumes an unfinished puzzle, skips finished games and wraps afte
   assert.equal(nextPractice(ids, progress, ids[31]), ids[0]);
   delete progress[ids[1]];
   assert.equal(nextPractice(ids, progress, ids[15]), ids[1]);
+});
+
+test('temperature follows meaning and compares with the previous guess', () => {
+  let previous: number | undefined;
+  for (const [i, guess] of [
+    'mountain',
+    'restaurant',
+    'potato chips',
+    'movie theatre',
+    'kettle corn',
+    'pop corn',
+  ].entries()) {
+    const score = temperature(puzzleFor(1), guess);
+    const feedback = reaction(score, previous);
+    assert.equal(feedback.level, i, guess);
+    if (i && i < 5) assert.match(feedback.trend, /Warmer/);
+    previous = score;
+  }
+  assert.match(reaction(0, 50).trend, /Colder/);
+  assert.match(reaction(50, 50).trend, /Same/);
+  assert.equal(temperature(puzzleFor(1), 'cinemas'), 80);
+  assert.ok(temperature(puzzleFor(9), 'bird') > temperature(puzzleFor(9), 'fire'));
+  assert.equal(temperature(puzzleFor(1), 'flibbertigibbetsxyz'), 0);
+});
+test('all puzzles have semantic matches, and aliases always win', () => {
+  for (const p of puzzles) {
+    assert.ok(Object.hasOwn(table, p.answers[0]), p.answers[0]);
+    for (const guess of p.answers) assert.equal(temperature(p, guess), 100);
+  }
+});
+test('old saved games retain active hints, wins, losses and points', () => {
+  assert.deepEqual(restore({ turns: ['', 'test'], won: false }), { ...fresh(), guesses: ['test'], hints: 3 });
+  const win = restore({ turns: ['test', '', 'popcorn'], won: true })!;
+  assert.equal(points(win), 80);
+  assert.ok(finished(restore({ turns: Array(10).fill('x'), won: false })!));
+  assert.equal(restore({ guesses: ['hello'], won: false, hints: 11, revealed: false }), undefined);
+  assert.deepEqual(restore(win), win);
+  assert.deepEqual(reveal(fresh()), fresh());
 });

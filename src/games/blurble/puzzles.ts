@@ -1,5 +1,6 @@
 // One block per day. Wikipedia title | accepted variants, then theme and ten hints.
 // Append new entries so the first run stays in order. See scout.py for research.
+// For every new title, add its related words in associations.txt and run heat.py (see its header).
 const book = `
 Popcorn|movie theater popcorn|popped corn
 I do my best work under pressure.

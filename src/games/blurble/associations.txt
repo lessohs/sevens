@@ -1,0 +1,37 @@
+# Wikipedia title | Burning | Hot | Warm | optional Cold
+# Add a line for each new puzzle, then run heat.py to extend the semantic matches.
+Popcorn|kettle corn,caramel corn,maize,corn kernel,kernels,pop corn machine|movie theatre,movie theater,cinema,corn,kernel,butter,movie snack,concession stand,microwave|potato chips,potato chip,chips,pretzel,snack,movies,movie,candy,cereal,salty,crunchy,pizza,food|restaurant,dinner
+Eiffel Tower|eiffel,paris tower,tour de eiffel|paris,france,tower,parisian,louvre,gustave eiffel|monument,iron,steel,landmark,skyscraper,building,europe
+Octopus|squid,cephalopod,kraken,cuttlefish|tentacle,tentacles,sucker,ink,calamari,mollusk,blue ringed|seafood,jellyfish,crab,lobster,sea,ocean,underwater,fish
+Pencil|graphite,mechanical pencil,colored pencil,pencil crayon|eraser,pen,crayon,sharpener,lead,writing utensil|writing,drawing,sketch,school,paper,marker,ink,stationery
+Hot air balloon|air balloon,ballooning,balloon ride|basket,helium,blimp,airship,zeppelin,burner|flying,sky,parachute,flight,wind,air,airplane
+Honey|honeycomb,honey bee,beehive,beeswax|bee,bees,nectar,mead,maple syrup,beekeeping|sugar,sweet,syrup,sticky,pollen,flowers,food
+Lightning|thunderbolt,thunderstorm,bolt,thunder|electricity,electric shock,storm,flash,spark,voltage|weather,rain,tornado,cloud,sky,electric
+Piano|keyboard,pianist,harpsichord,organ|keys,musical instrument,synthesizer,steinway,mozart,beethoven|music,instrument,strings,guitar,violin,jazz
+Flamingo|pink bird,flamingoes,wading bird|heron,stork,ibis,spoonbill,pink,crane,bird|feather,shrimp,pond,swamp,zoo,animal,duck|flame,fire
+Bubble wrap|bubble,packing bubbles,air pillows|packaging,plastic wrap,packing peanuts,popping,packing|plastic,box,parcel,package,shipping,fragile
+Moon|lunar,full moon,crescent,new moon|satellite,moonlight,apollo,eclipse,tides,crater,moonstone|space,planet,earth,sun,star,night,sky,astronaut
+Zipper|zipper pull,zip fastener,fly|fastener,slider,clasp,button,velcro,teeth|jacket,jeans,clothes,pants,bag,suitcase,clothing
+Penguin|emperor,king penguin,antarctic bird|antarctica,flightless bird,flipper,tuxedo,puffin,waddle|bird,ice,snow,cold,seal,polar bear,animal
+Chocolate|cocoa,cacao,chocolate milk,cocoa bean|candy bar,truffle,brownie,hershey,fudge,bonbon,candy|sweet,sugar,dessert,milk,cake,food
+Giraffe|long neck,okapi,tallest animal|safari,acacia,neck,spots,tall|africa,zebra,elephant,zoo,mammal,animal
+Mirror|reflection,looking glass,rearview mirror|reflect,reflective,silvered glass,vanity,glass|bathroom,light,window,face,image
+Pineapple|ananas,tropical fruit,pineapple juice|pina colada,hawaiian pizza,bromelain,fruit,hawaii|coconut,banana,mango,juice,spiky,pizza,food
+Bicycle|cycling,cyclist,bmx,mountain bike,road bike,tricycle|pedal,pedals,handlebars,two wheels,bike ride,motorcycle|chain,helmet,wheel,transport,vehicle,scooter
+Jellyfish|jelly,medusa,box jellyfish,sea jelly|tentacles,sting,stinger,man of war,cnidarian|ocean,sea,fish,octopus,coral,water,animal
+Traffic light|stop signal,stop lights,traffic|intersection,stop sign,crosswalk,red light,green light,signal|car,road,driving,sign,stop,light
+Coconut|coconut palm,coconut milk,coconut water|palm tree,palm,pina colada,tropical fruit,coir|beach,island,fruit,pineapple,nut,tropical,food
+Statue of Liberty|liberty,liberty island,lady freedom|torch,new york,new york city,ellis island,statue,nyc|america,usa,monument,landmark,crown,copper,france
+Butterfly|moth,monarch,caterpillar,chrysalis|metamorphosis,cocoon,lepidoptera,wings,insect|flying,bug,flower,nectar,bee,animal
+Compass|magnetic needle,north,magnetic north|direction,directions,magnet,navigation,east,west,south|map,hiking,gps,travel,needle
+Ice cream|gelato,frozen yogurt,icecream sundae,soft serve,sundae|cone,sorbet,popsicle,milkshake,scoop,vanilla,frozen dessert|milk,sweet,dessert,ice,cream,freezer,food
+Kangaroo|wallaby,joey,marsupial|pouch,australia,hopping,koala,hop|bounce,jump,outback,mammal,animal,tail
+Rainbow|double rainbow,arc of colors,colour spectrum|prism,spectrum,leprechaun,pot of gold,refraction,colors,colours|rain,sky,sunlight,weather,light,arc
+Potato chip|lays,pringles,tortilla chips,crisps|potato,doritos,fries,salt and vinegar,crunchy,snack|popcorn,pretzel,salt,fried,food
+Snowflake|ice crystal,snow crystal,snow|blizzard,snowfall,frost,flake,ice|winter,cold,weather,crystal,cloud,frozen
+Tennis ball|tennis,tennis racket,yellow ball|racket,racquet,wimbledon,serve,ball,tennis court|sport,sports,baseball,golf ball,bounce,dog
+Banana|plantain,banana peel,cavendish|peel,monkey,fruit,potassium,yellow fruit|apple,yellow,tropical,smoothie,food
+Candle|wick,candlelight,birthday candle,tea light|wax,flame,beeswax,birthday cake,lantern|fire,light,smoke,match,birthday
+Dolphin|porpoise,bottlenose,orca|whale,echolocation,flipper,marine mammal,blowhole|ocean,sea,fish,mammal,swim,animal,shark
+Sauna|steam room,sweat lodge,finnish bath|steam,sweat,finland,hot tub,spa|hot,heat,bath,wood,relaxation
+Chopsticks|wooden sticks,eating sticks|sushi,noodles,sticks,rice,utensils,ramen|fork,spoon,food,eating,japan,china

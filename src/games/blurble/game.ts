@@ -1,9 +1,35 @@
 import { puzzles } from './puzzles.ts';
 
-export type Round = { turns: string[]; won: boolean };
-export const fresh = (): Round => ({ turns: [], won: false });
-export const finished = (round: Round) => round.won || round.turns.length === 10;
-export const points = (round: Round) => (round.won ? (11 - round.turns.length) * 10 : 0);
+export type Round = { guesses: string[]; hints: number; won: boolean; revealed: boolean };
+export const fresh = (): Round => ({ guesses: [], hints: 1, won: false, revealed: false });
+export const finished = (round: Round) => round.won || round.revealed;
+export const points = (round: Round) => (round.won ? (11 - round.hints) * 10 : 0);
+
+// Preserve streaks, scores and active hints from the original one-guess-per-hint game.
+export function restore(value: unknown): Round | undefined {
+  if (!value || typeof value !== 'object') return;
+  const r = value as Partial<Round> & { turns?: unknown };
+  const list = r.guesses ?? r.turns;
+  if (typeof r.won !== 'boolean' || !Array.isArray(list) || !list.every((g) => typeof g === 'string')) return;
+  if (r.guesses === undefined) {
+    if (list.length > 10) return;
+    return {
+      guesses: list.filter(Boolean),
+      hints: Math.min(10, Math.max(1, list.length + (r.won ? 0 : 1))),
+      won: r.won,
+      revealed: !r.won && list.length === 10,
+    };
+  }
+  if (
+    typeof r.revealed !== 'boolean' ||
+    typeof r.hints !== 'number' ||
+    !Number.isInteger(r.hints) ||
+    r.hints < 1 ||
+    r.hints > 10
+  )
+    return;
+  return { guesses: list, hints: r.hints, won: r.won, revealed: r.revealed };
+}
 export const dayNumber = (date: Date) =>
   1 + (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(2026, 11, 18)) / 86400000;
 export const puzzleFor = (day: number) =>
@@ -18,27 +44,31 @@ export function normalize(value: string) {
     .replace(/[^a-z0-9]/g, '');
 }
 
-// null is an intentional skip. Invalid submissions don't use up a clue.
+// Only explicit hint requests (null) spend points.
 export function play(round: Round, day: number, guess: string | null): Round | string {
-  if (finished(round)) return 'Already played today.';
-  const key = normalize(guess ?? '');
-  if (guess !== null) {
-    if (!key) return 'Type a guess or skip this hint.';
-    if (round.turns.some((t) => normalize(t) === key)) return 'You already tried that one.';
-  } else if (round.turns.length === 9) return 'Take one last guess!';
+  if (finished(round)) return 'This puzzle is finished.';
+  if (guess === null)
+    return round.hints === 10 ? 'All hints are open. Keep guessing!' : { ...round, hints: round.hints + 1 };
+  const key = normalize(guess);
+  if (!key) return 'Type a guess first.';
+  if (round.guesses.some((g) => normalize(g) === key)) return 'You already tried that one.';
   return {
-    turns: [...round.turns, guess?.trim() ?? ''],
-    won: puzzleFor(day).answers.some((answer) => normalize(answer) === key),
+    ...round,
+    guesses: [...round.guesses, guess.trim()],
+    won: puzzleFor(day).answers.some((a) => normalize(a) === key),
   };
 }
 
+export function reveal(round: Round) {
+  return round.hints === 10 && !finished(round) ? { ...round, revealed: true } : round;
+}
+
 export function result(day: number, round: Round) {
-  const n = round.turns.length;
+  const count = round.guesses.length;
   return [
-    'Blurble #' + day + ' · ' + (round.won ? n : 'X') + '/10',
-    round.turns.map((turn, i) => (round.won && i === n - 1 ? '🟩' : turn ? '🟪' : '⬜')).join('') +
-      '⬛'.repeat(10 - n),
-    points(round) + ' pts · Can you beat me?',
+    'Blurble #' + day + ' · ' + (round.won ? round.hints : 'X') + '/10 hints',
+    '⬜'.repeat(round.hints - 1) + (round.won ? '🟩' : '🟪') + '⬛'.repeat(10 - round.hints),
+    points(round) + ' pts · ' + count + (count === 1 ? ' guess' : ' guesses') + ' · Can you beat me?',
   ].join('\n');
 }
 
