@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="370">
+ <path fill="#b6a7ff" d="M87 138q1 7 6 8-5 1-6 8-1-7-6-8 5-1 6-8M325 276q1 5 5 6-4 1-5 6-1-5-5-6 4-1 5-6"/>
+ <path d="M40 51h.1m95 41h.1m70-50h.1m113 53h.1m65-60h.1M25 198h.1m100 12h.1m214-55h.1m-109 36h.1m45 38h.1M50 292h.1m52 32h.1m43-62h.1m57 80h.1m130-17h.1" stroke="#9388cd" stroke-width="3" stroke-linecap="round"/>
+ <path d="M92 22h.1m136 101h.1m42-35h.1m-90 92h.1m181 29h.1m-100 104h.1M14 69h.1m2 280h.1m360-63h.1M189 270h.1" stroke="white" stroke-width="2" stroke-linecap="round"/>
+</svg>
