@@ -1,9 +1,4 @@
 @font-face {
-  font-family: BlurbleTitan;
-  src: url('./titan-one-latin-400-normal.woff2');
-  font-display: swap;
-}
-@font-face {
   font-family: BlurbleNunito;
   src: url('./nunito-latin-wght-normal.woff2');
   font-weight: 200 1000;

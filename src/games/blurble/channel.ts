@@ -1,6 +1,6 @@
 import type { GameChannel } from '../types.ts';
 import detective from './detective.svg';
-import { mount } from './ui.ts';
+import './banner.css';
 
 const channel: GameChannel = {
   id: 'blurble',
@@ -44,6 +44,29 @@ const channel: GameChannel = {
     };
     requestAnimationFrame(frame);
   },
-  mount,
+  mount(root, api) {
+    // Keep the puzzle book and play screen off the Arcade menu's initial download.
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    root.textContent = 'Loading Blurble…';
+    import('./ui.ts')
+      .then(({ mount }) => {
+        if (disposed) return;
+        root.replaceChildren();
+        cleanup = mount(root, api);
+      })
+      .catch((error) => {
+        if (disposed) return;
+        console.error(error);
+        const back = document.createElement('button');
+        back.textContent = 'Blurble could not load. Back to Arcade';
+        back.onclick = () => api.exit();
+        root.replaceChildren(back);
+      });
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  },
 };
 export default channel;
