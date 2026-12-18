@@ -16,6 +16,8 @@ import {
   type Round,
 } from './game.ts';
 import { temperature, reaction } from './temperature.ts';
+import { cards, draw, endlessPuzzle, loadMatches, resume, type Session } from './endless.ts';
+import neighbourUrl from './neighbours.txt?url';
 import './style.css';
 
 const paths = {
@@ -32,6 +34,8 @@ const paths = {
 const icon = (name: keyof typeof paths) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
 const key = 'blurble:1';
+const endlessKey = 'blurble:endless:1';
+const endlessId = -1;
 const practiceKey = 'blurble:practice:1';
 function read(storageKey = key): Record<number, Round> {
   try {
@@ -59,6 +63,39 @@ export function mount(root: HTMLElement, api: GameApi) {
   let lastPractice: number | undefined;
   let round = history[day] ?? fresh();
   let saved = true;
+  let session: Session;
+  const abort = new AbortController();
+  function persistSession() {
+    try {
+      localStorage.setItem(endlessKey, JSON.stringify(session));
+    } catch {
+      saved = false;
+    }
+  }
+  function startEndless() {
+    if (!session) {
+      try {
+        session = resume(localStorage.getItem(endlessKey));
+      } catch {
+        session = draw();
+        saved = false;
+      }
+      persistSession();
+      fetch(neighbourUrl, { signal: abort.signal })
+        .then((response) => (response.ok ? response.text() : ''))
+        .then(loadMatches)
+        .catch(() => {}); // Built-in associations work offline.
+    }
+    select(endlessId);
+  }
+  function advance() {
+    session = draw(session);
+    persistSession();
+    select(endlessId);
+  }
+  function activePuzzle() {
+    return selected === endlessId ? endlessPuzzle(session.current) : puzzleFor(selected ?? day);
+  }
   page.innerHTML = `
  <div class="sky" aria-hidden="true"></div>
  <header>
@@ -81,7 +118,7 @@ export function mount(root: HTMLElement, api: GameApi) {
     dialog.close();
     selected = id;
     if (id !== undefined) lastPractice = id;
-    round = (id === undefined ? history[day] : practice[id]) ?? fresh();
+    round = id === endlessId ? session.round : ((id === undefined ? history[day] : practice[id]) ?? fresh());
     page.scrollTop = 0;
     render();
   }
@@ -89,7 +126,9 @@ export function mount(root: HTMLElement, api: GameApi) {
     const count = ids.filter((id) => practice[id]?.won).length;
     modal(
       'Practice',
-      `<p>${count} of 32 solved · Daily streaks stay separate.</p>
+      `<button class="infinite">∞ ${session ? 'Resume' : 'Play'} Endless</button>
+      <div class="pool">${cards.size.toLocaleString('en-US')} nouns · shuffled without repeats</div>
+      <p class="classic">Classic · ${count} of ${ids.length} solved</p>
       <div class="slots">${ids
         .map((id, i) => {
           const r = practice[id];
@@ -105,6 +144,7 @@ export function mount(root: HTMLElement, api: GameApi) {
         })
         .join('')}</div><div class="legend"><span>Started</span><span>Solved</span><span>Missed</span></div>`,
     );
+    get('.infinite').onclick = startEndless;
     dialog
       .querySelectorAll<HTMLButtonElement>('.slots button')
       .forEach((button, i) => (button.onclick = () => select(ids[i])));
@@ -114,7 +154,8 @@ export function mount(root: HTMLElement, api: GameApi) {
   };
   get('.practice').onclick = () => {
     if (selected !== undefined) picker();
-    else select(lastPractice ?? nextPractice(ids, practice));
+    else if (lastPractice !== undefined) select(lastPractice);
+    else startEndless();
   };
   get('.back').onclick = () => api.exit();
   function modal(title: string, content: string) {
@@ -137,7 +178,7 @@ export function mount(root: HTMLElement, api: GameApi) {
  <p>Find today’s mystery noun. It could be a thing, a place or a living creature. The answer can be more than one word.</p>
  <p>Guess as often as you like for free. The detective estimates how related your guess is to the answer and compares it with your last guess. Unfamiliar words can read as freezing.</p>
  <p>❄️ Freezing · 🧊 Cold · ☀️ Warm · 🔥 Hot · 🌋 Burning</p><p>Start at <b>100 points</b>. Only asking for another hint costs 10 points. After Hint 10 you can keep guessing or reveal the answer for zero.</p>
- <p>⬜ Hint used · 🟩 Solved · 🟪 Revealed</p><p>Daily changes at local midnight. Choose Practice for 32 extra rounds. Tap the puzzle number to switch. Practice never affects your streak.</p>`,
+ <p>⬜ Hint used · 🟩 Solved · 🟪 Revealed</p><p>Daily changes at local midnight. Practice shuffles ${cards.size.toLocaleString('en-US')} Endless nouns before repeating. Expect associations, definitions and letter clues. Tap the round number to return to any Classic puzzle. Practice never affects your streak.</p>`,
     );
   function escape(e: KeyboardEvent) {
     if (dialog.open && e.key === 'Escape') {
@@ -150,7 +191,7 @@ export function mount(root: HTMLElement, api: GameApi) {
 
   function turn(guess: string | null) {
     if (resetDay()) return;
-    const next = play(round, selected ?? day, guess);
+    const next = play(round, activePuzzle(), guess);
     if (typeof next === 'string') {
       get('.feedback').textContent = next;
       return;
@@ -160,6 +201,11 @@ export function mount(root: HTMLElement, api: GameApi) {
     if (!finished(round) && guess !== null) get('input').focus();
   }
   function save(next: Round) {
+    if (selected === endlessId) {
+      round = session.round = next;
+      persistSession();
+      return;
+    }
     const storageKey = selected === undefined ? key : practiceKey;
     const progress = selected === undefined ? history : practice;
     const id = selected ?? day;
@@ -171,10 +217,10 @@ export function mount(root: HTMLElement, api: GameApi) {
     }
   }
   function clue(i: number) {
-    return `<div class="clue"><b>${String(i + 1).padStart(2, '0')}</b><div>${puzzleFor(selected ?? day).hints[i]}</div></div>`;
+    return `<div class="clue"><b>${String(i + 1).padStart(2, '0')}</b><div>${activePuzzle().hints[i]}</div></div>`;
   }
   function render() {
-    const p = puzzleFor(selected ?? day);
+    const p = activePuzzle();
     const done = finished(round);
     const n = round.hints - 1;
     const count = round.guesses.length;
@@ -189,9 +235,12 @@ export function mount(root: HTMLElement, api: GameApi) {
     const training = selected !== undefined;
     get('.daily').setAttribute('aria-pressed', String(!training));
     get('.practice').setAttribute('aria-pressed', String(training));
+    const endless = selected === endlessId;
     if (selected !== undefined) {
-      get('.date').innerHTML =
-        `<button class="pick">Puzzle ${ids.indexOf(selected) + 1} / 32 · Choose puzzle ▾</button>`;
+      const label = endless
+        ? '∞ Endless #' + session.number + ' · Classic 32'
+        : 'Classic ' + (ids.indexOf(selected) + 1) + ' · More practice';
+      get('.date').innerHTML = `<button class="pick">${label} ▾</button>`;
       get('.pick').onclick = picker;
     } else
       get('.date').textContent =
@@ -200,14 +249,16 @@ export function mount(root: HTMLElement, api: GameApi) {
         '  •  ' +
         new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     get('.theme h2').textContent = p.theme;
+    get('.theme .label').innerHTML = icon('spark') + (endless ? 'Theme' : 'Theme riddle');
     get('.warning').textContent = saved ? '' : 'Storage unavailable. Progress lasts until you leave.';
     if (done) {
       panel.innerHTML = `<div class="end" role="status">${round.won ? '<div class="burst" aria-hidden="true">' + Array.from({ length: 16 }, (_, i) => '<i style="--angle:' + i * 22.5 + 'deg"></i>').join('') + '</div>' : ''}<div class="label">${round.won ? 'Case closed! Hint ' + round.hints + ' · ' + points(round) + ' points' : 'Answer revealed · 0 points'}</div>
  <h2>${p.answers[0]}</h2>
+ ${endless ? `<div class="solved">${session.solved + Number(round.won)} solved in Endless</div>` : ''}
  <div class="grid">${result(day, round).split('\n')[1]}</div>
  ${
    training
-     ? `<button class="primary">Next puzzle ${icon('arrow')}</button><button class="again">Play again</button>`
+     ? `<button class="primary">Next puzzle ${icon('arrow')}</button>${endless ? '' : '<button class="again">Play again</button>'}`
      : `<button class="primary">${icon('share')} Share result</button>
  <div class="feedback" role="status"></div>
  <div>Next puzzle in <time></time></div>`
@@ -215,11 +266,12 @@ export function mount(root: HTMLElement, api: GameApi) {
  ${log}<details><summary>All hints</summary>${p.hints.map((_, i) => clue(i)).join('')}</details>
  <a href="${p.source}" target="_blank" rel="noopener noreferrer">Explore ${p.answers[0]} on Wikipedia</a>`;
       if (training) {
-        get('.primary').onclick = () => select(nextPractice(ids, practice, selected));
-        get('.again').onclick = () => {
-          save(fresh());
-          select(selected);
-        };
+        get('.primary').onclick = endless ? advance : () => select(nextPractice(ids, practice, selected));
+        if (!endless)
+          get('.again').onclick = () => {
+            save(fresh());
+            select(selected);
+          };
       } else {
         countdown();
         get('.primary').onclick = async () => {
@@ -260,7 +312,7 @@ export function mount(root: HTMLElement, api: GameApi) {
  <form><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your guess" placeholder="Type your guess…" maxlength="70" enterkeyhint="go">
  <button class="primary">Guess ${icon('arrow')}</button></form>
  <div class="feedback" role="status"></div>
- <div class="below">${n < 9 ? `<button class="skip">Next hint · −10 pts ${icon('skip')}</button>` : '<button class="giveup">Reveal answer · 0 pts</button>'}</div>
+ <div class="below">${n < 9 ? `<button class="skip">Next hint · −10 pts ${icon('skip')}</button>` : '<button class="giveup">Reveal answer · 0 pts</button>'}${endless ? '<button class="pass">Skip noun »</button>' : ''}</div>
  ${log}
  ${
    n
@@ -270,6 +322,7 @@ export function mount(root: HTMLElement, api: GameApi) {
          .join('')}</details>`
      : ''
  }`;
+      if (endless) get('.pass').onclick = advance;
       if (latest) get('.tried').textContent = latest;
       get('form').onsubmit = (e) => {
         e.preventDefault();
@@ -308,7 +361,9 @@ export function mount(root: HTMLElement, api: GameApi) {
     if (today === day) return false;
     day = today;
     ids = practiceIds(day);
-    if (lastPractice !== undefined && !ids.includes(lastPractice)) lastPractice = undefined;
+    if (selected === endlessId) return false;
+    if (lastPractice !== undefined && lastPractice !== endlessId && !ids.includes(lastPractice))
+      lastPractice = undefined;
     select(selected === undefined ? undefined : (lastPractice ?? nextPractice(ids, practice)));
     return true;
   }
@@ -321,6 +376,14 @@ export function mount(root: HTMLElement, api: GameApi) {
       .join(':');
   }
   function onStorage(e: StorageEvent) {
+    if (e.key === endlessKey && e.newValue && session) {
+      session = resume(e.newValue);
+      if (selected === endlessId) {
+        round = session.round;
+        render();
+      }
+      return;
+    }
     if (e.key !== key && e.key !== practiceKey) return;
     const latest = read(e.key);
     Object.assign(e.key === key ? history : practice, latest);
@@ -341,6 +404,7 @@ export function mount(root: HTMLElement, api: GameApi) {
     if (!resetDay()) countdown();
   }, 1000);
   return () => {
+    abort.abort();
     clearInterval(timer);
     window.removeEventListener('storage', onStorage);
     window.removeEventListener('keydown', escape, true);

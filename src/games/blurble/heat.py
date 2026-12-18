@@ -2,6 +2,7 @@
 
 Install numpy, onnxruntime and tokenizers==0.22.2 in a separate Python environment.
 Run python heat.py /tmp/blurble-heat. Initial run downloads MiniLM and WordNet.
+Append --endless to rebuild Endless practice neighbours after editing endless.json.
 The model stays on the editor's machine. Only the nearest words ship.
 """
 from hashlib import sha256
@@ -98,6 +99,25 @@ if set(anchors) != set(titles):
     sys.exit('Check puzzle titles in associations.txt: ' + str(set(anchors) ^ set(titles)))
 center = matrix.mean(axis=0)
 matrix = unit(matrix - center)
+# Practice uses a smaller list per answer, loaded only when starting Endless.
+if '--endless' in sys.argv:
+    cards = [row.split('|') for row in json.loads(Path('endless.json').read_text())
+             if not row.startswith('#')]
+    ranked = []
+    for start in range(0, len(cards), 64):
+        batch = cards[start:start + 64]
+        names = [card[0] for card in batch]
+        associations = [f'{card[0]}: {card[1]}, {card[2]}' for card in batch]
+        definitions = [card[3] for card in batch]
+        target = unit(embed(names) - center) + unit(embed(associations) - center)
+        target += .85 * unit(embed(definitions) - center)
+        for title, scores in zip(names, target @ matrix.T):
+            top = np.argpartition(-scores, 160)[:160]
+            order = top[np.argsort(-scores[top])]
+            ranked.append(title + '|' + '|'.join(words[order]))
+    Path('neighbours.txt').write_text('\n'.join(ranked) + '\n')
+    sys.exit()
+
 output = Path('heat.json')
 existing = json.loads(output.read_text()) if output.exists() else {}
 table = {}

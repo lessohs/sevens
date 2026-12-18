@@ -45,7 +45,11 @@ export function normalize(value: string) {
 }
 
 // Only explicit hint requests (null) spend points.
-export function play(round: Round, day: number, guess: string | null): Round | string {
+export function play(
+  round: Round,
+  day: number | { answers: string[] },
+  guess: string | null,
+): Round | string {
   if (finished(round)) return 'This puzzle is finished.';
   if (guess === null)
     return round.hints === 10 ? 'All hints are open. Keep guessing!' : { ...round, hints: round.hints + 1 };
@@ -55,7 +59,7 @@ export function play(round: Round, day: number, guess: string | null): Round | s
   return {
     ...round,
     guesses: [...round.guesses, guess.trim()],
-    won: puzzleFor(day).answers.some((a) => normalize(a) === key),
+    won: (typeof day === 'number' ? puzzleFor(day) : day).answers.some((a) => normalize(a) === key),
   };
 }
 

@@ -151,3 +151,55 @@ test('old saved games retain active hints, wins, losses and points', () => {
   assert.deepEqual(restore(win), win);
   assert.deepEqual(reveal(fresh()), fresh());
 });
+
+import { readFileSync } from 'node:fs';
+import { cards, draw, endlessPuzzle, resume, loadMatches } from '../src/games/blurble/endless.ts';
+
+test('Endless gives each noun a turn, including after a reload and across a reshuffle', () => {
+  assert.ok(cards.size >= 1000);
+  let session = draw();
+  const seen = new Set<string>();
+  for (let i = 0; i < cards.size; i++) {
+    assert.ok(!seen.has(session.current));
+    seen.add(session.current);
+    if (i === 20) {
+      session.round = move(fresh(), 'hello');
+      assert.deepEqual(resume(JSON.stringify(session)), session);
+    }
+    const previous = session;
+    session = draw(previous);
+    assert.notEqual(previous.current, session.current);
+  }
+  assert.equal(session.remaining.length, cards.size - 1);
+  assert.equal(resume('bad json').number, 1);
+});
+
+test('every Endless noun has ten different clues, no answer leaks and working temperature matches', () => {
+  const text = readFileSync(new URL('../src/games/blurble/neighbours.txt', import.meta.url), 'utf8');
+  loadMatches(text);
+  const names = new Set(
+    text
+      .trim()
+      .split('\n')
+      .map((line) => line.split('|')[0]),
+  );
+  const reserved = new Set(puzzles.flatMap((p) => p.answers.map(normalize)));
+  for (const [name, card] of cards) {
+    const p = endlessPuzzle(name);
+    assert.ok(names.has(name), name);
+    assert.equal(new Set(p.hints).size, 10, name);
+    assert.equal(p.hints.length, 10);
+    for (const answer of p.answers) {
+      assert.ok(!reserved.has(normalize(answer)), name);
+      for (const h of [p.theme, ...p.hints]) {
+        assert.ok(h && !h.includes('undefined'));
+        assert.ok(!new RegExp('\\b' + answer + '\\b', 'i').test(h), name + ' ' + h);
+      }
+      assert.equal(temperature(p, answer), 100);
+      const win = play(fresh(), p, answer);
+      assert.ok(typeof win !== 'string' && win.won);
+    }
+    assert.equal(temperature(p, card.links[0]), 80, name);
+    assert.equal(temperature(p, card.links[1]), 95, name);
+  }
+});
