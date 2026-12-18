@@ -1,4 +1,5 @@
 import { normalize } from './game.ts';
+import { practiceScores, type Card } from './endless.ts';
 import table from './heat.json';
 
 const levels = [
@@ -40,10 +41,10 @@ function lookup(title: string) {
   return scores;
 }
 
-export function temperature(puzzle: { answers: string[] }, guess: string) {
+export function temperature(puzzle: { answers: string[]; practiceCard?: Card }, guess: string) {
   const key = normalize(guess);
   if (puzzle.answers.some((answer) => normalize(answer) === key)) return 100;
-  const scores = lookup(puzzle.answers[0]);
+  const scores = puzzle.practiceCard ? practiceScores(puzzle.practiceCard) : lookup(puzzle.answers[0]);
   const match = (word: string) =>
     scores.get(word) ?? scores.get(word.replace(/ies$/, 'y')) ?? scores.get(word.replace(/s$/, ''));
   const exact = match(key);

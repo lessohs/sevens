@@ -92,6 +92,7 @@
   justify-content: space-between;
 }
 .blurble header button,
+.blurble .slots button,
 .blurble dialog > button:first-child {
   border: 1.5px solid #ffffff38;
   border-radius: 50%;
@@ -855,4 +856,37 @@
     opacity: 0;
     translate: 0 8px;
   }
+}
+
+.blurble .infinite {
+  width: 100%;
+  margin: 22px auto 0;
+  background: var(--mint);
+  color: var(--ink);
+  border-radius: 15px;
+  font-size: 18px;
+}
+.blurble .classic {
+  color: var(--pale);
+  font-weight: 900;
+}
+.blurble .pass {
+  font-size: 14px;
+  color: var(--pale);
+}
+.blurble .solved {
+  color: var(--yellow);
+}
+@media (max-width: 410px) {
+  .blurble .below button {
+    padding: 0 5px;
+    font-size: 14px;
+  }
+}
+
+.blurble .pool {
+  text-align: center;
+  font-size: 14px;
+  color: var(--pale);
+  margin: 10px auto;
 }

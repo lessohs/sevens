@@ -8,7 +8,7 @@ const channel: GameChannel = {
   tagline: 'Unlimited guesses. Ten clues. Warmer or colder?',
   about:
     'Start with a riddle and uncover stranger-than-fiction facts. Follow the detective’s temperature readings and use fewer hints for more points, then challenge a friend without spoiling the answer.',
-  facts: ['1 player', 'Daily', 'Practice'],
+  facts: ['1 player', 'Daily', 'Endless practice'],
   order: 3,
   banner(canvas) {
     const ctx = canvas.getContext('2d')!;
