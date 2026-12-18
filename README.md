@@ -23,7 +23,7 @@ Boys Day and the online-room code come from the Gambol site (michael-fourie/atro
    with `api.party`), or, for a game that's its own web page, put the page in `public/<your-id>/` and give the
    channel `href: '/<your-id>/'` instead of `mount`.
 
-It appears on the menu by itself. Full rules: `CLAUDE.md`.
+It appears on the menu by itself. Full rules for people and coding agents: `AGENTS.md`.
 
 ## Hosting
 

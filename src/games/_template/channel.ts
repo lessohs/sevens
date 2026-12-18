@@ -1,5 +1,5 @@
 // A starting point for a new game. Copy this folder to src/games/<your-id>/ (lowercase letters, digits, dashes),
-// change the id and text, and write the game in mount(). It appears on the menu by itself. See CLAUDE.md.
+// change the id and text, and write the game in mount(). It appears on the menu by itself. See AGENTS.md.
 
 import type { GameChannel } from '../types.ts';
 
