@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { puzzles } from '../src/games/blurble/puzzles.ts';
 import {
   dayNumber,
+  practiceIds,
+  nextPractice,
   fresh,
   finished,
   play,
@@ -78,4 +80,30 @@ test('unfinished games do not interrupt streaks until the day ends', () => {
   assert.deepEqual(stats(history, 3), { Played: 2, Wins: 2, Streak: 2, 'Avg pts': 100 });
   assert.equal(stats(history, 4).Streak, 0);
   assert.equal(stats({ ...history, 3: { won: false, turns: Array(10).fill('miss') } }, 3).Streak, 0);
+});
+
+test('32 practice puzzles never include today or the next two days, even across wraparound', () => {
+  for (let day = 0; day <= puzzles.length * 2; day++) {
+    const ids = practiceIds(day);
+    assert.equal(ids.length, 32);
+    assert.equal(new Set(ids).size, 32);
+    for (const id of ids) {
+      assert.ok(id >= 1 && id <= 35);
+      for (let offset = 0; offset < 3; offset++) assert.notEqual(puzzleFor(id), puzzleFor(day + offset));
+      assert.equal(move(fresh(), puzzleFor(id).answers[0], id).won, true);
+    }
+  }
+});
+test('practice resumes an unfinished puzzle, skips finished games and wraps after the last', () => {
+  const ids = practiceIds(1);
+  const progress: Record<number, Round> = {};
+  for (const id of ids) {
+    assert.equal(nextPractice(ids, progress), id);
+    progress[id] = move(fresh(), null, id);
+    assert.equal(nextPractice(ids, progress), id);
+    progress[id] = move(progress[id], puzzleFor(id).answers[0], id);
+  }
+  assert.equal(nextPractice(ids, progress, ids[31]), ids[0]);
+  delete progress[ids[1]];
+  assert.equal(nextPractice(ids, progress, ids[15]), ids[1]);
 });
