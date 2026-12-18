@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { puzzles } from '../src/games/blurble/puzzles.ts';
+import {
+  dayNumber,
+  fresh,
+  finished,
+  play,
+  points,
+  result,
+  stats,
+  puzzleFor,
+  normalize,
+  type Round,
+} from '../src/games/blurble/game.ts';
+
+function move(round: Round, guess: string | null, day = 1) {
+  const next = play(round, day, guess);
+  assert.notEqual(typeof next, 'string');
+  return next as Round;
+}
+
+test('each daily puzzle has ten different hints, one theme, a source and working aliases', () => {
+  const names = new Set<string>();
+  for (const [i, p] of puzzles.entries()) {
+    assert.equal(puzzleFor(i + 1), p);
+    assert.ok(p.theme);
+    assert.equal(p.hints.length, 10);
+    assert.equal(new Set(p.hints).size, 10);
+    assert.match(p.source, /^https:\/\/en.wikipedia.org\/wiki\//);
+    const name = normalize(p.answers[0]);
+    assert.ok(!names.has(name));
+    names.add(name);
+    for (const hint of [p.theme, ...p.hints]) {
+      assert.ok(hint.trim());
+      assert.ok(!normalize(hint).includes(name), hint);
+    }
+    for (const answer of p.answers) {
+      assert.ok(normalize(answer));
+      assert.equal(points(move(fresh(), answer, i + 1)), 100);
+    }
+  }
+});
+test('same local calendar date, same puzzle until midnight including year and daylight changes', () => {
+  assert.equal(dayNumber(new Date(2026, 11, 18, 23, 59)), 1);
+  for (const date of [new Date(2026, 11, 31), new Date(2027, 2, 14), new Date(2027, 10, 7)]) {
+    const next = new Date(date);
+    next.setDate(date.getDate() + 1);
+    assert.equal(dayNumber(next), dayNumber(date) + 1);
+  }
+  assert.equal(puzzleFor(puzzles.length + 1), puzzleFor(1));
+});
+test('empty or duplicate guesses cannot burn hints, formatting is forgiving', () => {
+  const first = move(fresh(), 'Pizza');
+  for (const word of ['', '   ', '...', 'the pizza!', 'PIZZA'])
+    assert.equal(typeof play(first, 1, word), 'string');
+  const win = move(first, ' THE Pop-Corn!');
+  assert.equal(points(win), 90);
+  assert.ok(finished(win));
+  assert.equal(typeof play(win, 1, 'more'), 'string');
+});
+test('last hint must be guessed and shares never include guesses or solutions', () => {
+  let round = move(fresh(), 'secret');
+  for (let i = 1; i < 9; i++) round = move(round, null);
+  assert.equal(typeof play(round, 1, null), 'string');
+  const loss = move(round, 'miss');
+  const win = move(round, 'popcorn');
+  assert.ok(finished(loss));
+  assert.equal(points(loss), 0);
+  assert.equal(points(win), 10);
+  assert.match(result(1, loss), /X\/10/);
+  assert.match(result(1, win), /🟪⬜{8}🟩/u);
+  assert.doesNotMatch(result(1, win), /secret|popcorn/i);
+});
+test('unfinished games do not interrupt streaks until the day ends', () => {
+  const win = move(fresh(), 'Popcorn');
+  const history = { 1: win, 2: win, 3: move(fresh(), null) };
+  assert.deepEqual(stats(history, 3), { Played: 2, Wins: 2, Streak: 2, 'Avg pts': 100 });
+  assert.equal(stats(history, 4).Streak, 0);
+  assert.equal(stats({ ...history, 3: { won: false, turns: Array(10).fill('miss') } }, 3).Streak, 0);
+});
