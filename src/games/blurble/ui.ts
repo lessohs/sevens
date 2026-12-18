@@ -6,6 +6,8 @@ import {
   nextPractice,
   puzzleFor,
   fresh,
+  restore,
+  reveal,
   play,
   result,
   finished,
@@ -13,6 +15,7 @@ import {
   points,
   type Round,
 } from './game.ts';
+import { temperature, reaction } from './temperature.ts';
 import './style.css';
 
 const paths = {
@@ -33,18 +36,12 @@ const practiceKey = 'blurble:practice:1';
 function read(storageKey = key): Record<number, Round> {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
-    return Object.fromEntries(
-      Object.entries(stored).filter(([, value]) => {
-        const r = value as Round;
-        return (
-          r &&
-          typeof r.won === 'boolean' &&
-          Array.isArray(r.turns) &&
-          r.turns.length <= 10 &&
-          r.turns.every((t) => typeof t === 'string')
-        );
-      }),
-    ) as Record<number, Round>;
+    const rounds: Record<number, Round> = {};
+    for (const [id, data] of Object.entries(stored)) {
+      const restored = restore(data);
+      if (restored && Number.isInteger(Number(id))) rounds[Number(id)] = restored;
+    }
+    return rounds;
   } catch {
     return {};
   }
@@ -72,7 +69,7 @@ export function mount(root: HTMLElement, api: GameApi) {
  <h1 aria-label="Blurble">${[...'Blurble'].map((l) => '<span>' + l + '</span>').join('')}</h1>
  <nav aria-label="Game mode"><button class="daily">Daily</button><button class="practice">Practice</button></nav>
  <div class="date"></div>
- <div class="theme"><div class="label">${icon('spark')} Theme riddle</div><h2></h2><img alt="" src="${detective}"></div>
+ <div class="theme"><div class="label">${icon('spark')} Theme riddle</div><h2></h2><img alt="" src="${detective}"><span class="mood" aria-hidden="true"></span></div>
  <div class="play"></div>
  <div class="warning"></div>
  </section>
@@ -96,7 +93,14 @@ export function mount(root: HTMLElement, api: GameApi) {
       <div class="slots">${ids
         .map((id, i) => {
           const r = practice[id];
-          const state = !r?.turns.length ? 'New' : r.won ? 'Solved' : finished(r) ? 'Missed' : 'Started';
+          const state =
+            !r || (!r.guesses.length && r.hints === 1)
+              ? 'New'
+              : r.won
+                ? 'Solved'
+                : finished(r)
+                  ? 'Missed'
+                  : 'Started';
           return `<button class="${state}" aria-label="Puzzle ${i + 1}, ${state}" aria-current="${selected === id}">${i + 1}</button>`;
         })
         .join('')}</div><div class="legend"><span>Started</span><span>Solved</span><span>Missed</span></div>`,
@@ -131,9 +135,9 @@ export function mount(root: HTMLElement, api: GameApi) {
       'How to play',
       `
  <p>Find today’s mystery noun. It could be a thing, a place or a living creature. The answer can be more than one word.</p>
- <p>The theme riddle and first hint are free. Each miss or skip reveals a clearer hint. You get one guess per hint.</p>
- <p>Solve on Hint 1 for <b>100 points</b>. Each new hint costs 10 points. Hint 10 is your last shot.</p>
- <p>🟪 Miss · ⬜ Skip · 🟩 Solved</p><p>Daily changes at local midnight. Choose Practice for 32 extra rounds. Tap the puzzle number to switch. Practice never affects your streak.</p>`,
+ <p>Guess as often as you like for free. The detective estimates how related your guess is to the answer and compares it with your last guess. Unfamiliar words can read as freezing.</p>
+ <p>❄️ Freezing · 🧊 Cold · ☀️ Warm · 🔥 Hot · 🌋 Burning</p><p>Start at <b>100 points</b>. Only asking for another hint costs 10 points. After Hint 10 you can keep guessing or reveal the answer for zero.</p>
+ <p>⬜ Hint used · 🟩 Solved · 🟪 Revealed</p><p>Daily changes at local midnight. Choose Practice for 32 extra rounds. Tap the puzzle number to switch. Practice never affects your streak.</p>`,
     );
   function escape(e: KeyboardEvent) {
     if (dialog.open && e.key === 'Escape') {
@@ -153,11 +157,7 @@ export function mount(root: HTMLElement, api: GameApi) {
     }
     save(next);
     render();
-    if (!finished(round)) {
-      get('.feedback').textContent =
-        guess === null ? 'Skipped. Here’s your next hint.' : 'Not quite! Try this hint.';
-      if (guess !== null) get('input').focus();
-    }
+    if (!finished(round) && guess !== null) get('input').focus();
   }
   function save(next: Round) {
     const storageKey = selected === undefined ? key : practiceKey;
@@ -171,12 +171,21 @@ export function mount(root: HTMLElement, api: GameApi) {
     }
   }
   function clue(i: number) {
-    return `<div class="clue"><b>${String(i + 1).padStart(2, '0')}</b><div>${puzzleFor(selected ?? day).hints[i]}<small data-turn="${i}"></small></div></div>`;
+    return `<div class="clue"><b>${String(i + 1).padStart(2, '0')}</b><div>${puzzleFor(selected ?? day).hints[i]}</div></div>`;
   }
   function render() {
     const p = puzzleFor(selected ?? day);
     const done = finished(round);
-    const n = round.turns.length;
+    const n = round.hints - 1;
+    const count = round.guesses.length;
+    const latest = round.guesses.at(-1);
+    const score = latest ? temperature(p, latest) : undefined;
+    const previous = count > 1 ? temperature(p, round.guesses[count - 2]) : undefined;
+    const mood = score === undefined || round.revealed ? undefined : reaction(score, previous, count - 1);
+    page.dataset.heat = mood?.name ?? '';
+    get('.mood').textContent = mood?.icon ?? '';
+    const log = count ? `<details class="log"><summary>Guesses (${count})</summary><ol></ol></details>` : '';
+
     const training = selected !== undefined;
     get('.daily').setAttribute('aria-pressed', String(!training));
     get('.practice').setAttribute('aria-pressed', String(training));
@@ -193,7 +202,7 @@ export function mount(root: HTMLElement, api: GameApi) {
     get('.theme h2').textContent = p.theme;
     get('.warning').textContent = saved ? '' : 'Storage unavailable. Progress lasts until you leave.';
     if (done) {
-      panel.innerHTML = `<div class="end" role="status">${round.won ? '<div class="burst" aria-hidden="true">' + Array.from({ length: 16 }, (_, i) => '<i style="--angle:' + i * 22.5 + 'deg"></i>').join('') + '</div>' : ''}<div class="label">${round.won ? 'Solved in ' + n + '/10 · ' + points(round) + ' points' : 'Out of hints · 0 points'}</div>
+      panel.innerHTML = `<div class="end" role="status">${round.won ? '<div class="burst" aria-hidden="true">' + Array.from({ length: 16 }, (_, i) => '<i style="--angle:' + i * 22.5 + 'deg"></i>').join('') + '</div>' : ''}<div class="label">${round.won ? 'Case closed! Hint ' + round.hints + ' · ' + points(round) + ' points' : 'Answer revealed · 0 points'}</div>
  <h2>${p.answers[0]}</h2>
  <div class="grid">${result(day, round).split('\n')[1]}</div>
  ${
@@ -203,7 +212,7 @@ export function mount(root: HTMLElement, api: GameApi) {
  <div class="feedback" role="status"></div>
  <div>Next puzzle in <time></time></div>`
  }</div>
- <details><summary>All hints & guesses</summary>${p.hints.map((_, i) => clue(i)).join('')}</details>
+ ${log}<details><summary>All hints</summary>${p.hints.map((_, i) => clue(i)).join('')}</details>
  <a href="${p.source}" target="_blank" rel="noopener noreferrer">Explore ${p.answers[0]} on Wikipedia</a>`;
       if (training) {
         get('.primary').onclick = () => select(nextPractice(ids, practice, selected));
@@ -240,21 +249,59 @@ export function mount(root: HTMLElement, api: GameApi) {
  <div class="meter" aria-hidden="true">${p.hints.map((_, i) => `<i class="${i <= n ? 'lit' : ''}"></i>`).join('')}</div>
  <strong>${100 - 10 * n} pts</strong></div>
  <div role="status">${clue(n)}</div>
+ <div class="reading" role="status">${
+   mood
+     ? `
+ <div class="heathead"><strong>${mood.icon} ${mood.name}</strong><span class="tried"></span><b>${mood.trend}</b></div>
+ <div class="scale" aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${mood.level >= i ? 'on' : ''}"></i>`).join('')}</div>
+ <div class="remark">${mood.line}</div>`
+     : 'Unlimited guesses · I’ll tell you if you’re getting warmer!'
+ }</div>
  <form><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your guess" placeholder="Type your guess…" maxlength="70" enterkeyhint="go">
  <button class="primary">Guess ${icon('arrow')}</button></form>
- <div class="below">${n < 9 ? `<button class="skip">Skip hint ${icon('skip')}</button>` : '<strong>Last guess!</strong>'}
- <div class="feedback" role="status"></div></div>
- ${n ? `<details open><summary>Previous hints (${n})</summary>${round.turns.map((_, i) => clue(n - i - 1)).join('')}</details>` : ''}`;
+ <div class="feedback" role="status"></div>
+ <div class="below">${n < 9 ? `<button class="skip">Next hint · −10 pts ${icon('skip')}</button>` : '<button class="giveup">Reveal answer · 0 pts</button>'}</div>
+ ${log}
+ ${
+   n
+     ? `<details open><summary>Previous hints (${n})</summary>${p.hints
+         .slice(0, n)
+         .map((_, i) => clue(n - i - 1))
+         .join('')}</details>`
+     : ''
+ }`;
+      if (latest) get('.tried').textContent = latest;
       get('form').onsubmit = (e) => {
         e.preventDefault();
         turn(get<HTMLInputElement>('input').value);
       };
       if (n < 9) get('.skip').onclick = () => turn(null);
+      else
+        get('.giveup').onclick = () => {
+          modal(
+            'Reveal answer?',
+            '<p>You can keep guessing for 10 points. Revealing ends this puzzle with zero points.</p><button class="confirm">Reveal answer</button>',
+          );
+          get('.confirm').onclick = () => {
+            dialog.close();
+            save(reveal(round));
+            render();
+          };
+        };
     }
-    round.turns.forEach((guess, i) => {
-      const el = get(`[data-turn="${i}"]`);
-      el.textContent = guess ? (round.won && i === n - 1 ? 'Solved · ' : 'Miss · ') + guess : 'Skipped';
-    });
+    if (count) {
+      const details = get<HTMLDetailsElement>('.log');
+      details.ontoggle = () => {
+        const list = details.querySelector('ol')!;
+        if (!details.open || list.childElementCount) return;
+        for (const guess of [...round.guesses].reverse()) {
+          const entry = document.createElement('li');
+          const heat = reaction(temperature(p, guess));
+          entry.textContent = heat.icon + ' ' + heat.name + ' · ' + guess;
+          list.append(entry);
+        }
+      };
+    }
   }
   function resetDay() {
     const today = dayNumber(new Date());
@@ -281,7 +328,8 @@ export function mount(root: HTMLElement, api: GameApi) {
     const update = latest[selected ?? day];
     if (
       update &&
-      (selected !== undefined || (update.turns.length >= round.turns.length && !finished(round)))
+      (selected !== undefined ||
+        (update.guesses.length + update.hints >= round.guesses.length + round.hints && !finished(round)))
     ) {
       round = update;
       render();

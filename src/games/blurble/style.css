@@ -92,7 +92,7 @@
   justify-content: space-between;
 }
 .blurble header button,
-.blurble dialog button {
+.blurble dialog > button:first-child {
   border: 1.5px solid #ffffff38;
   border-radius: 50%;
   width: 46px;
@@ -400,7 +400,7 @@
   background: #090620cc;
   backdrop-filter: blur(6px);
 }
-.blurble dialog button {
+.blurble dialog > button:first-child {
   float: right;
   margin: -12px -12px 8px 8px;
 }
@@ -656,5 +656,203 @@
 @media (max-width: 345px) {
   .blurble .slots {
     grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.blurble {
+  --signal: var(--pale);
+}
+.blurble[data-heat='Freezing'] {
+  --signal: #97ecff;
+}
+.blurble[data-heat='Cold'] {
+  --signal: #a8c4ff;
+}
+.blurble[data-heat='Warm'] {
+  --signal: #ffe173;
+}
+.blurble[data-heat='Hot'] {
+  --signal: #ffad74;
+}
+.blurble[data-heat='Burning'] {
+  --signal: #ff858f;
+}
+.blurble .mood:not(:empty) {
+  position: absolute;
+  top: 0;
+  right: 1%;
+  font-size: clamp(21px, 4vw, 32px);
+  background: #291e50;
+  border: 2px solid var(--signal);
+  border-radius: 50%;
+  padding: 3px;
+  line-height: 1.25;
+  transform: translate(20%, -34%) rotate(9deg);
+}
+.blurble[data-heat='Freezing'] .theme img {
+  filter: hue-rotate(-65deg) drop-shadow(0 0 5px white);
+  animation: blurble-freeze 0.13s alternate infinite;
+}
+.blurble[data-heat='Cold'] .theme img {
+  filter: hue-rotate(-38deg);
+  transform: translateY(4px) rotate(5deg);
+  animation: none;
+}
+.blurble[data-heat='Warm'] .theme img {
+  transform: rotate(-8deg);
+  animation: none;
+}
+.blurble[data-heat='Hot'] .theme img {
+  filter: drop-shadow(0 0 8px orange);
+  animation-duration: 1s;
+}
+.blurble[data-heat='Burning'] .theme img {
+  filter: drop-shadow(0 -6px 8px orangered);
+  animation: blurble-leap 0.42s ease-in-out infinite alternate;
+}
+@keyframes blurble-freeze {
+  from {
+    transform: translateX(-1px) rotate(-1deg);
+  }
+  to {
+    transform: translateX(1px) rotate(1deg);
+  }
+}
+@keyframes blurble-leap {
+  to {
+    transform: translateY(-9px) rotate(-4deg);
+  }
+}
+.blurble .reading {
+  color: var(--signal);
+  margin: 18px 0 12px;
+  font-size: 15px;
+  animation: blurble-show 0.24s ease-out;
+}
+.blurble .heathead {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.blurble .heathead strong {
+  font-size: 18px;
+  font-weight: 1000;
+}
+.blurble .tried {
+  color: white;
+  text-align: left;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.blurble .scale {
+  display: flex;
+  gap: 5px;
+  margin: 7px 0;
+}
+.blurble .scale i {
+  height: 7px;
+  background: #97ecff;
+  border-radius: 8px;
+  flex: 1;
+  opacity: 0.16;
+}
+.blurble .scale i:nth-child(2) {
+  background: #85afff;
+}
+.blurble .scale i:nth-child(3) {
+  background: #ffe173;
+}
+.blurble .scale i:nth-child(4) {
+  background: #ffad74;
+}
+.blurble .scale i:nth-child(5) {
+  background: #ff626d;
+}
+.blurble .scale .on {
+  opacity: 1;
+}
+.blurble .remark {
+  color: #ede7ff;
+}
+.blurble form {
+  margin-top: 12px;
+}
+.blurble .feedback:not(:empty) {
+  padding-top: 6px;
+}
+.blurble .confirm {
+  margin: auto;
+  background: var(--mint);
+  color: var(--ink);
+  border-radius: 14px;
+}
+.blurble .log ol {
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 0 0 12px;
+}
+.blurble .log li {
+  padding: 5px 8px;
+}
+.blurble .log li:nth-child(odd) {
+  background: #ffffff0a;
+}
+@media (max-height: 850px) and (min-width: 681px) {
+  .blurble section {
+    padding-top: 24px;
+  }
+  .blurble h1 {
+    font-size: 64px;
+  }
+  .blurble .play {
+    margin-top: 25px;
+  }
+}
+@media (max-width: 680px) {
+  .blurble .reading {
+    font-size: 14px;
+  }
+  .blurble .heathead {
+    gap: 7px;
+  }
+  .blurble .heathead strong {
+    font-size: 16px;
+  }
+}
+
+.blurble:not([data-heat='']) .theme:after {
+  display: none;
+}
+.blurble[data-heat='Hot'] .theme:before,
+.blurble[data-heat='Burning'] .theme:before {
+  content: '';
+  z-index: 1;
+  position: absolute;
+  right: 7%;
+  bottom: 40%;
+  border: 2px solid var(--ink);
+  border-radius: 0 60% 60% 60%;
+  background: #80f1ff;
+  width: clamp(7px, 1vw, 12px);
+  aspect-ratio: 1;
+  transform: rotate(36deg);
+  animation: blurble-sweat 1.3s infinite;
+}
+@keyframes blurble-sweat {
+  0% {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 8px;
   }
 }
