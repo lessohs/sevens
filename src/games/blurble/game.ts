@@ -55,3 +55,22 @@ export function stats(history: Record<number, Round>, today: number) {
     'Avg pts': Math.round(games.reduce((sum, g) => sum + points(g), 0) / (games.length || 1)),
   };
 }
+
+// Shuffle the original book into 32 slots and keep new additions exclusive to Daily.
+// Swap only blocked slots, so the rest keep their numbers when the date changes.
+// Progress belongs to the puzzle ID, never its temporary slot.
+export function practiceIds(today: number) {
+  const reserved = new Set([today, today + 1, today + 2].map(puzzleFor));
+  const available = (id: number) => !reserved.has(puzzleFor(id));
+  const substitutes = [1, 2, 3].filter(available);
+  return Array.from({ length: 32 }, (_, i) => {
+    const id = 4 + ((i * 13 + 7) % 32);
+    return available(id) ? id : substitutes.shift()!;
+  });
+}
+
+export function nextPractice(ids: number[], progress: Record<number, Round>, current?: number) {
+  const start = current === undefined ? 0 : ids.indexOf(current) + 1;
+  const order = ids.slice(start).concat(ids.slice(0, start));
+  return order.find((id) => !progress[id] || !finished(progress[id])) ?? order[0];
+}

@@ -1,6 +1,18 @@
 import type { GameApi } from '../types.ts';
 import detective from './detective.svg';
-import { dayNumber, puzzleFor, fresh, play, result, finished, stats, points, type Round } from './game.ts';
+import {
+  dayNumber,
+  practiceIds,
+  nextPractice,
+  puzzleFor,
+  fresh,
+  play,
+  result,
+  finished,
+  stats,
+  points,
+  type Round,
+} from './game.ts';
 import './style.css';
 
 const paths = {
@@ -17,9 +29,10 @@ const paths = {
 const icon = (name: keyof typeof paths) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
 const key = 'blurble:1';
-function read(): Record<number, Round> {
+const practiceKey = 'blurble:practice:1';
+function read(storageKey = key): Record<number, Round> {
   try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? '{}');
+    const stored = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
     return Object.fromEntries(
       Object.entries(stored).filter(([, value]) => {
         const r = value as Round;
@@ -43,6 +56,10 @@ export function mount(root: HTMLElement, api: GameApi) {
   root.append(page);
   const history = read();
   let day = dayNumber(new Date());
+  const practice = read(practiceKey);
+  let ids = practiceIds(day);
+  let selected: number | undefined;
+  let lastPractice: number | undefined;
   let round = history[day] ?? fresh();
   let saved = true;
   page.innerHTML = `
@@ -53,6 +70,7 @@ export function mount(root: HTMLElement, api: GameApi) {
  </header>
  <section>
  <h1 aria-label="Blurble">${[...'Blurble'].map((l) => '<span>' + l + '</span>').join('')}</h1>
+ <nav aria-label="Game mode"><button class="daily">Daily</button><button class="practice">Practice</button></nav>
  <div class="date"></div>
  <div class="theme"><div class="label">${icon('spark')} Theme riddle</div><h2></h2><img alt="" src="${detective}"></div>
  <div class="play"></div>
@@ -62,6 +80,38 @@ export function mount(root: HTMLElement, api: GameApi) {
   const get = <T extends HTMLElement = HTMLElement>(s: string) => page.querySelector<T>(s)!;
   const panel = get('.play');
   const dialog = get<HTMLDialogElement>('dialog');
+  function select(id?: number) {
+    dialog.close();
+    selected = id;
+    if (id !== undefined) lastPractice = id;
+    round = (id === undefined ? history[day] : practice[id]) ?? fresh();
+    page.scrollTop = 0;
+    render();
+  }
+  function picker() {
+    const count = ids.filter((id) => practice[id]?.won).length;
+    modal(
+      'Practice',
+      `<p>${count} of 32 solved · Daily streaks stay separate.</p>
+      <div class="slots">${ids
+        .map((id, i) => {
+          const r = practice[id];
+          const state = !r?.turns.length ? 'New' : r.won ? 'Solved' : finished(r) ? 'Missed' : 'Started';
+          return `<button class="${state}" aria-label="Puzzle ${i + 1}, ${state}" aria-current="${selected === id}">${i + 1}</button>`;
+        })
+        .join('')}</div><div class="legend"><span>Started</span><span>Solved</span><span>Missed</span></div>`,
+    );
+    dialog
+      .querySelectorAll<HTMLButtonElement>('.slots button')
+      .forEach((button, i) => (button.onclick = () => select(ids[i])));
+  }
+  get('.daily').onclick = () => {
+    if (selected !== undefined) select();
+  };
+  get('.practice').onclick = () => {
+    if (selected !== undefined) picker();
+    else select(lastPractice ?? nextPractice(ids, practice));
+  };
   get('.back').onclick = () => api.exit();
   function modal(title: string, content: string) {
     dialog.innerHTML = `<button aria-label="Close">${icon('close')}</button><h2 id="blurble-title">${title}</h2>${content}`;
@@ -70,7 +120,7 @@ export function mount(root: HTMLElement, api: GameApi) {
   }
   get('.tools button').onclick = () => {
     modal(
-      'Your stats',
+      'Daily stats',
       `<div class="numbers">${Object.entries(stats(history, day))
         .map(([label, value]) => `<div><strong>${value}</strong>${label}</div>`)
         .join('')}</div><p>Streak counts consecutive days solved. Scores are saved in this browser.</p>`,
@@ -83,7 +133,7 @@ export function mount(root: HTMLElement, api: GameApi) {
  <p>Find today’s mystery noun. It could be a thing, a place or a living creature. The answer can be more than one word.</p>
  <p>The theme riddle and first hint are free. Each miss or skip reveals a clearer hint. You get one guess per hint.</p>
  <p>Solve on Hint 1 for <b>100 points</b>. Each new hint costs 10 points. Hint 10 is your last shot.</p>
- <p>🟪 Miss · ⬜ Skip · 🟩 Solved</p><p>A new puzzle arrives at local midnight.</p>`,
+ <p>🟪 Miss · ⬜ Skip · 🟩 Solved</p><p>Daily changes at local midnight. Choose Practice for 32 extra rounds. Tap the puzzle number to switch. Practice never affects your streak.</p>`,
     );
   function escape(e: KeyboardEvent) {
     if (dialog.open && e.key === 'Escape') {
@@ -96,17 +146,12 @@ export function mount(root: HTMLElement, api: GameApi) {
 
   function turn(guess: string | null) {
     if (resetDay()) return;
-    const next = play(round, day, guess);
+    const next = play(round, selected ?? day, guess);
     if (typeof next === 'string') {
       get('.feedback').textContent = next;
       return;
     }
-    round = history[day] = next;
-    try {
-      localStorage.setItem(key, JSON.stringify({ ...read(), [day]: round }));
-    } catch {
-      saved = false;
-    }
+    save(next);
     render();
     if (!finished(round)) {
       get('.feedback').textContent =
@@ -114,50 +159,81 @@ export function mount(root: HTMLElement, api: GameApi) {
       if (guess !== null) get('input').focus();
     }
   }
+  function save(next: Round) {
+    const storageKey = selected === undefined ? key : practiceKey;
+    const progress = selected === undefined ? history : practice;
+    const id = selected ?? day;
+    round = progress[id] = next;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ ...read(storageKey), [id]: round }));
+    } catch {
+      saved = false;
+    }
+  }
   function clue(i: number) {
-    return `<div class="clue"><b>${String(i + 1).padStart(2, '0')}</b><div>${puzzleFor(day).hints[i]}<small data-turn="${i}"></small></div></div>`;
+    return `<div class="clue"><b>${String(i + 1).padStart(2, '0')}</b><div>${puzzleFor(selected ?? day).hints[i]}<small data-turn="${i}"></small></div></div>`;
   }
   function render() {
-    const p = puzzleFor(day);
+    const p = puzzleFor(selected ?? day);
     const done = finished(round);
     const n = round.turns.length;
-    get('.date').textContent =
-      'Daily #' +
-      day +
-      '  •  ' +
-      new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const training = selected !== undefined;
+    get('.daily').setAttribute('aria-pressed', String(!training));
+    get('.practice').setAttribute('aria-pressed', String(training));
+    if (selected !== undefined) {
+      get('.date').innerHTML =
+        `<button class="pick">Puzzle ${ids.indexOf(selected) + 1} / 32 · Choose puzzle ▾</button>`;
+      get('.pick').onclick = picker;
+    } else
+      get('.date').textContent =
+        'Daily #' +
+        day +
+        '  •  ' +
+        new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     get('.theme h2').textContent = p.theme;
     get('.warning').textContent = saved ? '' : 'Storage unavailable. Progress lasts until you leave.';
     if (done) {
       panel.innerHTML = `<div class="end" role="status">${round.won ? '<div class="burst" aria-hidden="true">' + Array.from({ length: 16 }, (_, i) => '<i style="--angle:' + i * 22.5 + 'deg"></i>').join('') + '</div>' : ''}<div class="label">${round.won ? 'Solved in ' + n + '/10 · ' + points(round) + ' points' : 'Out of hints · 0 points'}</div>
  <h2>${p.answers[0]}</h2>
  <div class="grid">${result(day, round).split('\n')[1]}</div>
- <button class="primary">${icon('share')} Share result</button>
+ ${
+   training
+     ? `<button class="primary">Next puzzle ${icon('arrow')}</button><button class="again">Play again</button>`
+     : `<button class="primary">${icon('share')} Share result</button>
  <div class="feedback" role="status"></div>
- <div>Next puzzle in <time></time></div></div>
+ <div>Next puzzle in <time></time></div>`
+ }</div>
  <details><summary>All hints & guesses</summary>${p.hints.map((_, i) => clue(i)).join('')}</details>
  <a href="${p.source}" target="_blank" rel="noopener noreferrer">Explore ${p.answers[0]} on Wikipedia</a>`;
-      countdown();
-      get('.primary').onclick = async () => {
-        const text = result(day, round) + '\n' + location.origin + '/play/blurble';
-        const feedback = get('.feedback');
-        try {
-          if (navigator.share) {
-            await navigator.share({ text });
-            return;
+      if (training) {
+        get('.primary').onclick = () => select(nextPractice(ids, practice, selected));
+        get('.again').onclick = () => {
+          save(fresh());
+          select(selected);
+        };
+      } else {
+        countdown();
+        get('.primary').onclick = async () => {
+          const text = result(day, round) + '\n' + location.origin + '/play/blurble';
+          const feedback = get('.feedback');
+          try {
+            if (navigator.share) {
+              await navigator.share({ text });
+              return;
+            }
+            await navigator.clipboard.writeText(text);
+            feedback.textContent = 'Result copied!';
+          } catch (error) {
+            if ((error as Error).name === 'AbortError') return;
+            const box = document.createElement('textarea');
+            box.readOnly = true;
+            box.value = text;
+            box.setAttribute('aria-label', 'Copy your result');
+            feedback.replaceChildren(box);
+            box.select();
           }
-          await navigator.clipboard.writeText(text);
-          feedback.textContent = 'Result copied!';
-        } catch (error) {
-          if ((error as Error).name === 'AbortError') return;
-          const box = document.createElement('textarea');
-          box.readOnly = true;
-          box.value = text;
-          box.setAttribute('aria-label', 'Copy your result');
-          feedback.replaceChildren(box);
-          box.select();
-        }
-      };
+        };
+      }
     } else {
       panel.innerHTML = `<div class="progress">
  <div class="label">${icon('bulb')} Hint ${n + 1} <span>/ 10</span></div>
@@ -184,14 +260,13 @@ export function mount(root: HTMLElement, api: GameApi) {
     const today = dayNumber(new Date());
     if (today === day) return false;
     day = today;
-    round = history[day] ?? fresh();
-    dialog.close();
-    page.scrollTop = 0;
-    render();
+    ids = practiceIds(day);
+    if (lastPractice !== undefined && !ids.includes(lastPractice)) lastPractice = undefined;
+    select(selected === undefined ? undefined : (lastPractice ?? nextPractice(ids, practice)));
     return true;
   }
   function countdown() {
-    if (!finished(round)) return;
+    if (selected !== undefined || !finished(round)) return;
     const now = new Date();
     const s = Math.ceil((new Date(now).setHours(24, 0, 0, 0) - now.getTime()) / 1000);
     get('time').textContent = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
@@ -199,11 +274,15 @@ export function mount(root: HTMLElement, api: GameApi) {
       .join(':');
   }
   function onStorage(e: StorageEvent) {
-    if (e.key !== key) return;
-    const latest = read();
-    Object.assign(history, latest);
-    const update = latest[day];
-    if (update && update.turns.length >= round.turns.length && !finished(round)) {
+    if (e.key !== key && e.key !== practiceKey) return;
+    const latest = read(e.key);
+    Object.assign(e.key === key ? history : practice, latest);
+    if ((selected === undefined) !== (e.key === key)) return;
+    const update = latest[selected ?? day];
+    if (
+      update &&
+      (selected !== undefined || (update.turns.length >= round.turns.length && !finished(round)))
+    ) {
       round = update;
       render();
     }

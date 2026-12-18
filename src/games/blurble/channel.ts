@@ -8,7 +8,7 @@ const channel: GameChannel = {
   tagline: 'One mystery noun. Ten curious clues.',
   about:
     'Start with a riddle and uncover stranger-than-fiction facts. Guess early for more points, then challenge a friend without spoiling the answer.',
-  facts: ['1 player', 'Daily', 'Word game'],
+  facts: ['1 player', 'Daily', 'Practice'],
   order: 3,
   banner(canvas) {
     const ctx = canvas.getContext('2d')!;

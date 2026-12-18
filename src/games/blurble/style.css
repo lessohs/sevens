@@ -556,3 +556,105 @@
     transform: rotate(var(--angle)) translateY(min(39vw, 260px)) rotate(280deg);
   }
 }
+
+.blurble nav {
+  display: flex;
+  width: fit-content;
+  margin: 22px auto 0;
+  border: 1px solid #8570bd;
+  background: #191337;
+  border-radius: 50px;
+  padding: 4px;
+}
+.blurble nav button {
+  min-height: 39px;
+  min-width: 110px;
+  color: var(--pale);
+  border-radius: 50px;
+  font-size: 16px;
+}
+.blurble nav [aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--mint);
+}
+.blurble .date {
+  margin: 0 0 19px;
+  line-height: 44px;
+}
+.blurble .pick {
+  margin: auto;
+  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: 0.075em;
+  color: var(--yellow);
+}
+.blurble .slots {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  clear: both;
+}
+.blurble .slots button {
+  margin: 0;
+  width: 100%;
+  border-radius: 12px;
+  height: 44px;
+  font-size: 16px;
+  min-width: 0;
+}
+.blurble .slots [aria-current='true'] {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+.blurble .legend {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  font-size: 14px;
+  margin-top: 18px;
+}
+.blurble .slots .Solved,
+.blurble .legend span:nth-child(2) {
+  color: var(--mint);
+  border-color: currentColor;
+}
+.blurble .slots .Started,
+.blurble .legend span:first-child {
+  color: var(--yellow);
+  border-color: currentColor;
+}
+.blurble .slots .Missed,
+.blurble .legend span:last-child {
+  color: #ff9fbe;
+  border-color: currentColor;
+}
+.blurble .end .again {
+  margin: 0;
+  height: 44px;
+  color: var(--pale);
+}
+@media (max-width: 680px) {
+  .blurble nav {
+    margin-top: 17px;
+  }
+  .blurble nav button {
+    min-height: 36px;
+    font-size: 15px;
+    min-width: 98px;
+  }
+  .blurble .date {
+    margin-bottom: 10px;
+  }
+  .blurble dialog {
+    padding: 22px;
+  }
+  .blurble .slots {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 7px;
+  }
+}
+@media (max-width: 345px) {
+  .blurble .slots {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
