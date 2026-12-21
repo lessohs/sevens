@@ -65,14 +65,63 @@ test('empty or duplicate guesses cannot burn hints, formatting is forgiving', ()
   assert.ok(finished(win));
   assert.equal(typeof play(win, 1, 'more'), 'string');
 });
-test('last hint allows unlimited guesses and shares never include guesses or solutions', () => {
+test('each hint allows five distinct guesses, even after a reload', () => {
+  let round = fresh();
+  for (let hint = 1; hint <= 10; hint++) {
+    assert.equal(round.guessesLeft, 5);
+    for (let i = 1; i <= 5; i++) {
+      const guess = 'miss' + hint + '-' + i;
+      round = move(round, guess);
+      assert.equal(round.guessesLeft, 5 - i);
+      assert.equal(round.hints, hint);
+      assert.deepEqual(restore(JSON.parse(JSON.stringify(round))), round);
+      assert.equal(finished(round), hint === 10 && i === 5);
+    }
+    assert.equal(typeof play(round, 1, 'popcorn'), 'string');
+    if (hint < 10) round = move(round, null);
+  }
+  assert.equal(round.revealed, true);
+  assert.equal(points(round), 0);
+  assert.match(result(1, round), /50 guesses/);
+  assert.equal(stats({ 1: round }, 1).Played, 1);
+});
+test('early hints reset the allowance and rejected guesses are free in every mode', () => {
+  for (const puzzle of [puzzleFor(1), puzzleFor(practiceIds(1)[0]), endlessPuzzle('elephant')]) {
+    const first = play(fresh(), puzzle, 'steka');
+    assert.ok(typeof first !== 'string');
+    assert.equal(first.guessesLeft, 4);
+    for (const guess of ['', '!', 'steak', 'steka'])
+      assert.equal(typeof play(first, puzzle, guess), 'string');
+    assert.equal(first.guessesLeft, 4);
+    const next = play(first, puzzle, null);
+    assert.ok(typeof next !== 'string');
+    assert.equal(next.guessesLeft, 5);
+    assert.equal(typeof play(next, puzzle, 'steak'), 'string');
+    const win = play(next, puzzle, puzzle.answers[0]);
+    assert.ok(typeof win !== 'string' && win.won);
+    assert.equal(points(win), 90);
+  }
+});
+test('saves from unlimited play keep their guesses and get five attempts on the current hint', () => {
+  const old = {
+    hints: 3,
+    guesses: ['one', 'two', 'three', 'four', 'five', 'six'],
+    won: false,
+    revealed: false,
+  };
+  assert.deepEqual(restore(old), { ...old, guessesLeft: 5 });
+  for (const guessesLeft of [-1, 6, 2.5]) assert.equal(restore({ ...old, guessesLeft }), undefined);
+});
+test('a fifth guess can win on the last hint and shares never include guesses or solutions', () => {
   let round = move(fresh(), 'secret');
   for (let i = 0; i < 9; i++) round = move(round, null);
   assert.equal(typeof play(round, 1, null), 'string');
-  for (let i = 0; i < 100; i++) round = move(round, 'miss' + i);
+  for (let i = 0; i < 4; i++) round = move(round, 'miss' + i);
   assert.equal(finished(round), false);
   const loss = reveal(round);
-  const win = move(round, 'popcorn');
+  const win = move(round, 'popcron');
+  assert.equal(win.guessesLeft, 0);
+  assert.equal(win.revealed, false);
   assert.ok(finished(loss));
   assert.equal(points(loss), 0);
   assert.equal(points(win), 10);

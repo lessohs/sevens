@@ -2,6 +2,7 @@ import type { GameApi } from '../types.ts';
 import detective from './detective.svg';
 import {
   dayNumber,
+  guessesPerHint,
   practiceIds,
   nextPractice,
   puzzleFor,
@@ -176,8 +177,8 @@ export function mount(root: HTMLElement, api: GameApi) {
       'How to play',
       `
  <p>Find today’s mystery noun. It could be a thing, a place or a living creature. The answer can be more than one word.</p>
- <p>Guess as often as you like for free. The detective estimates how related your guess is to the answer and compares it with your last guess. Unfamiliar words can read as freezing.</p>
- <p>❄️ Freezing · 🧊 Cold · 🌬️ Cool · 🌤️ Mild · ☀️ Warm · 🔥 Hot · 🌋 Burning</p><p>The number shows closeness out of 100. Clear typos are corrected when you submit. Short or ambiguous guesses stay as typed.</p><p>Start at <b>100 points</b>. Only asking for another hint costs 10 points. After Hint 10 you can keep guessing or reveal the answer for zero.</p>
+ <p>You get <b>${guessesPerHint} guesses per hint</b>. Blank or repeated guesses don’t count. Open the next hint whenever you like. Unused guesses don’t carry over.</p><p>The detective estimates how related your guess is to the answer and compares it with your last guess. Unfamiliar words can read as freezing.</p>
+ <p>❄️ Freezing · 🧊 Cold · 🌬️ Cool · 🌤️ Mild · ☀️ Warm · 🔥 Hot · 🌋 Burning</p><p>The number shows closeness out of 100. Clear typos are corrected when you submit. Short or ambiguous guesses stay as typed.</p><p>Start at <b>100 points</b>. Only asking for another hint costs 10 points. On Hint 10, running out of guesses or revealing the answer ends the game with zero points.</p>
  <p>⬜ Hint used · 🟩 Solved · 🟪 Revealed</p><p>Daily changes at local midnight. Practice shuffles ${cards.size.toLocaleString('en-US')} Endless nouns before repeating. Expect associations, definitions and letter clues. Tap the round number to return to any Classic puzzle. Practice never affects your streak.</p>`,
     );
   function escape(e: KeyboardEvent) {
@@ -202,7 +203,7 @@ export function mount(root: HTMLElement, api: GameApi) {
       get('.correction').textContent =
         'Autocorrected “' + guess.trim() + '” to “' + next.guesses.at(-1) + '”.';
     }
-    if (!finished(round) && guess !== null) get('input').focus();
+    if (!finished(round) && guess !== null) get(round.guessesLeft ? 'input' : '.skip').focus();
   }
   function save(next: Round) {
     if (selected === endlessId) {
@@ -256,7 +257,7 @@ export function mount(root: HTMLElement, api: GameApi) {
     get('.theme .label').innerHTML = icon('spark') + (endless ? 'Theme' : 'Theme riddle');
     get('.warning').textContent = saved ? '' : 'Storage unavailable. Progress lasts until you leave.';
     if (done) {
-      panel.innerHTML = `<div class="end" role="status">${round.won ? '<div class="burst" aria-hidden="true">' + Array.from({ length: 16 }, (_, i) => '<i style="--angle:' + i * 22.5 + 'deg"></i>').join('') + '</div>' : ''}<div class="label">${round.won ? 'Case closed! Hint ' + round.hints + ' · ' + points(round) + ' points' : 'Answer revealed · 0 points'}</div>
+      panel.innerHTML = `<div class="end" role="status">${round.won ? '<div class="burst" aria-hidden="true">' + Array.from({ length: 16 }, (_, i) => '<i style="--angle:' + i * 22.5 + 'deg"></i>').join('') + '</div>' : ''}<div class="label">${round.won ? 'Case closed! Hint ' + round.hints + ' · ' + points(round) + ' points' : round.guessesLeft ? 'Answer revealed · 0 points' : 'Out of guesses · 0 points'}</div>
  <h2>${p.answers[0]}</h2><div class="correction" role="status"></div>
  ${endless ? `<div class="solved">${session.solved + Number(round.won)} solved in Endless</div>` : ''}
  <div class="grid">${result(day, round).split('\n')[1]}</div>
@@ -300,6 +301,10 @@ export function mount(root: HTMLElement, api: GameApi) {
         };
       }
     } else {
+      const left = round.guessesLeft;
+      const counter = left
+        ? left + (left === 1 ? ' guess left' : ' guesses left')
+        : 'No guesses left on this hint';
       panel.innerHTML = `<div class="progress">
  <div class="label">${icon('bulb')} Hint ${n + 1} <span>/ 10</span></div>
  <div class="meter" aria-hidden="true">${p.hints.map((_, i) => `<i class="${i <= n ? 'lit' : ''}"></i>`).join('')}</div>
@@ -314,12 +319,20 @@ export function mount(root: HTMLElement, api: GameApi) {
    .map((_, i) => `<i class="${mood.level >= i ? 'on' : ''}"></i>`)
    .join('')}</div>
  <div class="remark">${mood.line}</div>`
-     : 'Unlimited guesses · I’ll tell you if you’re getting warmer!'
+     : 'I’ll tell you if you’re getting warmer!'
  }</div>
- <div class="correction" role="status"></div><form><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your guess" placeholder="Type your guess…" maxlength="70" enterkeyhint="go">
- <button class="primary">Guess ${icon('arrow')}</button></form>
+ <div class="correction" role="status"></div>
+ <div class="attempts" role="status" data-low="${left <= 1}">
+ <span aria-hidden="true">${Array.from({ length: guessesPerHint }, (_, i) => `<i class="${i < left ? 'available' : ''}"></i>`).join('')}</span>${counter}
+ </div>
+ ${
+   left
+     ? `<form><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your guess" placeholder="Type your guess…" maxlength="70" enterkeyhint="go">
+ <button class="primary">Guess ${icon('arrow')}</button></form>`
+     : ''
+ }
  <div class="feedback" role="status"></div>
- <div class="below">${n < 9 ? `<button class="skip">Next hint · −10 pts ${icon('skip')}</button>` : '<button class="giveup">Reveal answer · 0 pts</button>'}${endless ? '<button class="pass">Skip noun »</button>' : ''}</div>
+ <div class="below">${n < 9 ? `<button class="skip${left ? '' : ' primary'}">Next hint · −10 pts ${icon('skip')}</button>` : '<button class="giveup">Reveal answer · 0 pts</button>'}${endless ? '<button class="pass">Skip noun »</button>' : ''}</div>
  ${log}
  ${
    n
@@ -331,16 +344,17 @@ export function mount(root: HTMLElement, api: GameApi) {
  }`;
       if (endless) get('.pass').onclick = advance;
       if (latest) get('.tried').textContent = latest;
-      get('form').onsubmit = (e) => {
-        e.preventDefault();
-        turn(get<HTMLInputElement>('input').value);
-      };
+      if (left)
+        get('form').onsubmit = (e) => {
+          e.preventDefault();
+          turn(get<HTMLInputElement>('input').value);
+        };
       if (n < 9) get('.skip').onclick = () => turn(null);
       else
         get('.giveup').onclick = () => {
           modal(
             'Reveal answer?',
-            '<p>You can keep guessing for 10 points. Revealing ends this puzzle with zero points.</p><button class="confirm">Reveal answer</button>',
+            '<p>You still have a chance to earn 10 points. Revealing ends this puzzle with zero points.</p><button class="confirm">Reveal answer</button>',
           );
           get('.confirm').onclick = () => {
             dialog.close();
