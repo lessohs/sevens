@@ -3,6 +3,7 @@
 Install numpy, onnxruntime and tokenizers==0.22.2 in a separate Python environment.
 Run python heat.py /tmp/blurble-heat. Initial run downloads MiniLM and WordNet.
 Append --endless to rebuild Endless practice neighbours after editing endless.json.
+Append --vocabulary to rebuild the spelling dictionary.
 The model stays on the editor's machine. Only the nearest words ship.
 """
 from hashlib import sha256
@@ -87,6 +88,11 @@ if not vectors.exists():
     np.savez(vectors, words=words, matrix=embed(words))
 data = np.load(vectors)
 words, matrix = data['words'], data['matrix']
+if '--vocabulary' in sys.argv:
+    protected = sorted(w for w in words if len(w) >= 4 and ' ' not in w)
+    Path('vocabulary.json').write_text(json.dumps(' '.join(protected)) + '\n')
+    sys.exit()
+
 book = Path('puzzles.ts').read_text().split('`')[1]
 titles = [block.splitlines()[0].split('|')[0] for block in book.strip().split('\n\n')]
 # Blend the title with the associations to disambiguate short words.
@@ -99,6 +105,22 @@ if set(anchors) != set(titles):
     sys.exit('Check puzzle titles in associations.txt: ' + str(set(anchors) ^ set(titles)))
 center = matrix.mean(axis=0)
 matrix = unit(matrix - center)
+# Measure agreement between name and context. A vague link to one context
+# should not beat a strong match to both. Keep actual scores, not just ranks.
+def similarities(title_vectors, contexts):
+    direct = title_vectors @ matrix.T
+    context = unit(contexts) @ matrix.T
+    combined = .45 * direct + .55 * context - .12 * np.abs(direct - context)
+    return np.clip(np.rint((combined - .08) * 146), 1, 85).astype(int)
+
+
+def pack(scores, size):
+    top = np.argpartition(-scores, size)[:size]
+    # Bucket once per distinct score to keep the download small.
+    return '|'.join(str(int(s)) + ':' + ','.join(sorted(words[top[scores[top] == s]]))
+                    for s in np.unique(scores[top])[::-1])
+
+
 # Practice uses a smaller list per answer, loaded only when starting Endless.
 if '--endless' in sys.argv:
     cards = [row.split('|') for row in json.loads(Path('endless.json').read_text())
@@ -109,12 +131,9 @@ if '--endless' in sys.argv:
         names = [card[0] for card in batch]
         associations = [f'{card[0]}: {card[1]}, {card[2]}' for card in batch]
         definitions = [card[3] for card in batch]
-        target = unit(embed(names) - center) + unit(embed(associations) - center)
-        target += .85 * unit(embed(definitions) - center)
-        for title, scores in zip(names, target @ matrix.T):
-            top = np.argpartition(-scores, 160)[:160]
-            order = top[np.argsort(-scores[top])]
-            ranked.append(title + '|' + '|'.join(words[order]))
+        context = unit(embed(associations) - center) + unit(embed(definitions) - center)
+        for title, scores in zip(names, similarities(unit(embed(names) - center), context)):
+            ranked.append(title + '|' + pack(scores, 240))
     Path('neighbours.txt').write_text('\n'.join(ranked) + '\n')
     sys.exit()
 
@@ -123,16 +142,13 @@ existing = json.loads(output.read_text()) if output.exists() else {}
 table = {}
 for title in titles:
     groups = anchors[title]
-    if title in existing and existing[title][1] == groups:
+    if title in existing and ':' in existing[title][0] and existing[title][1] == groups:
         table[title] = existing[title]
         continue
     positives = [word for group in groups[:3] for word in group]
     vectors = unit(embed([title] + positives) - center)
-    target = unit(.18 * vectors[:1] + vectors[1:].mean(0))
-    scores = matrix @ target[0]
-    order = np.argsort(-scores)
-    print(title, scores[order[[10, 100, 1000]]].round(2), ','.join(words[order[:12]]))
-    table[title] = ["|".join(words[order[:1100]]), groups]
+    scores = similarities(vectors[:1], vectors[1:].mean(0, keepdims=True))[0]
+    table[title] = [pack(scores, 1200), groups]
 
 # One line per puzzle keeps weekly edits reviewable.
 rows = [json.dumps(title) + ': ' + json.dumps(row) for title, row in table.items()]

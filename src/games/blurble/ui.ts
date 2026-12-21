@@ -15,7 +15,7 @@ import {
   points,
   type Round,
 } from './game.ts';
-import { temperature, reaction } from './temperature.ts';
+import { temperature, reaction, levels } from './temperature.ts';
 import { cards, draw, endlessPuzzle, loadMatches, resume, type Session } from './endless.ts';
 import neighbourUrl from './neighbours.txt?url';
 import './style.css';
@@ -177,7 +177,7 @@ export function mount(root: HTMLElement, api: GameApi) {
       `
  <p>Find today’s mystery noun. It could be a thing, a place or a living creature. The answer can be more than one word.</p>
  <p>Guess as often as you like for free. The detective estimates how related your guess is to the answer and compares it with your last guess. Unfamiliar words can read as freezing.</p>
- <p>❄️ Freezing · 🧊 Cold · ☀️ Warm · 🔥 Hot · 🌋 Burning</p><p>Start at <b>100 points</b>. Only asking for another hint costs 10 points. After Hint 10 you can keep guessing or reveal the answer for zero.</p>
+ <p>❄️ Freezing · 🧊 Cold · 🌬️ Cool · 🌤️ Mild · ☀️ Warm · 🔥 Hot · 🌋 Burning</p><p>The number shows closeness out of 100. Clear typos are corrected when you submit. Short or ambiguous guesses stay as typed.</p><p>Start at <b>100 points</b>. Only asking for another hint costs 10 points. After Hint 10 you can keep guessing or reveal the answer for zero.</p>
  <p>⬜ Hint used · 🟩 Solved · 🟪 Revealed</p><p>Daily changes at local midnight. Practice shuffles ${cards.size.toLocaleString('en-US')} Endless nouns before repeating. Expect associations, definitions and letter clues. Tap the round number to return to any Classic puzzle. Practice never affects your streak.</p>`,
     );
   function escape(e: KeyboardEvent) {
@@ -198,6 +198,10 @@ export function mount(root: HTMLElement, api: GameApi) {
     }
     save(next);
     render();
+    if (guess !== null && next.guesses.at(-1) !== guess.trim()) {
+      get('.correction').textContent =
+        'Autocorrected “' + guess.trim() + '” to “' + next.guesses.at(-1) + '”.';
+    }
     if (!finished(round) && guess !== null) get('input').focus();
   }
   function save(next: Round) {
@@ -253,7 +257,7 @@ export function mount(root: HTMLElement, api: GameApi) {
     get('.warning').textContent = saved ? '' : 'Storage unavailable. Progress lasts until you leave.';
     if (done) {
       panel.innerHTML = `<div class="end" role="status">${round.won ? '<div class="burst" aria-hidden="true">' + Array.from({ length: 16 }, (_, i) => '<i style="--angle:' + i * 22.5 + 'deg"></i>').join('') + '</div>' : ''}<div class="label">${round.won ? 'Case closed! Hint ' + round.hints + ' · ' + points(round) + ' points' : 'Answer revealed · 0 points'}</div>
- <h2>${p.answers[0]}</h2>
+ <h2>${p.answers[0]}</h2><div class="correction" role="status"></div>
  ${endless ? `<div class="solved">${session.solved + Number(round.won)} solved in Endless</div>` : ''}
  <div class="grid">${result(day, round).split('\n')[1]}</div>
  ${
@@ -304,12 +308,15 @@ export function mount(root: HTMLElement, api: GameApi) {
  <div class="reading" role="status">${
    mood
      ? `
- <div class="heathead"><strong>${mood.icon} ${mood.name}</strong><span class="tried"></span><b>${mood.trend}</b></div>
- <div class="scale" aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${mood.level >= i ? 'on' : ''}"></i>`).join('')}</div>
+ <div class="heathead"><strong>${mood.icon} ${mood.name} · ${score}</strong><span class="tried"></span><b>${mood.trend}</b></div>
+ <div class="scale" aria-hidden="true">${levels
+   .slice(0, -1)
+   .map((_, i) => `<i class="${mood.level >= i ? 'on' : ''}"></i>`)
+   .join('')}</div>
  <div class="remark">${mood.line}</div>`
      : 'Unlimited guesses · I’ll tell you if you’re getting warmer!'
  }</div>
- <form><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your guess" placeholder="Type your guess…" maxlength="70" enterkeyhint="go">
+ <div class="correction" role="status"></div><form><input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your guess" placeholder="Type your guess…" maxlength="70" enterkeyhint="go">
  <button class="primary">Guess ${icon('arrow')}</button></form>
  <div class="feedback" role="status"></div>
  <div class="below">${n < 9 ? `<button class="skip">Next hint · −10 pts ${icon('skip')}</button>` : '<button class="giveup">Reveal answer · 0 pts</button>'}${endless ? '<button class="pass">Skip noun »</button>' : ''}</div>
@@ -349,8 +356,9 @@ export function mount(root: HTMLElement, api: GameApi) {
         if (!details.open || list.childElementCount) return;
         for (const guess of [...round.guesses].reverse()) {
           const entry = document.createElement('li');
-          const heat = reaction(temperature(p, guess));
-          entry.textContent = heat.icon + ' ' + heat.name + ' · ' + guess;
+          const value = temperature(p, guess);
+          const heat = reaction(value);
+          entry.textContent = heat.icon + ' ' + heat.name + ' ' + value + ' · ' + guess;
           list.append(entry);
         }
       };

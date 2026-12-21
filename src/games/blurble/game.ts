@@ -1,3 +1,5 @@
+import { normalize, correct } from './spelling.ts';
+export { normalize } from './spelling.ts';
 import { puzzles } from './puzzles.ts';
 
 export type Round = { guesses: string[]; hints: number; won: boolean; revealed: boolean };
@@ -35,15 +37,6 @@ export const dayNumber = (date: Date) =>
 export const puzzleFor = (day: number) =>
   puzzles[(((day - 1) % puzzles.length) + puzzles.length) % puzzles.length];
 
-export function normalize(value: string) {
-  return value
-    .trim()
-    .normalize('NFD')
-    .toLowerCase()
-    .replace(/^(?:the|an?)\s+/, '')
-    .replace(/[^a-z0-9]/g, '');
-}
-
 // Only explicit hint requests (null) spend points.
 export function play(
   round: Round,
@@ -53,13 +46,15 @@ export function play(
   if (finished(round)) return 'This puzzle is finished.';
   if (guess === null)
     return round.hints === 10 ? 'All hints are open. Keep guessing!' : { ...round, hints: round.hints + 1 };
-  const key = normalize(guess);
+  const puzzle = typeof day === 'number' ? puzzleFor(day) : day;
+  const corrected = correct(guess, puzzle.answers);
+  const key = normalize(corrected);
   if (!key) return 'Type a guess first.';
   if (round.guesses.some((g) => normalize(g) === key)) return 'You already tried that one.';
   return {
     ...round,
-    guesses: [...round.guesses, guess.trim()],
-    won: (typeof day === 'number' ? puzzleFor(day) : day).answers.some((a) => normalize(a) === key),
+    guesses: [...round.guesses, corrected],
+    won: puzzle.answers.some((a) => normalize(a) === key),
   };
 }
 

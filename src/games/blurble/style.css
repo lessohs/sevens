@@ -763,13 +763,50 @@
   background: #85afff;
 }
 .blurble .scale i:nth-child(3) {
-  background: #ffe173;
+  background: #50dfd7;
 }
 .blurble .scale i:nth-child(4) {
-  background: #ffad74;
+  background: #bdec89;
 }
 .blurble .scale i:nth-child(5) {
+  background: #ffe173;
+}
+.blurble .scale i:nth-child(6) {
+  background: #ffad74;
+}
+.blurble .scale i:nth-child(7) {
   background: #ff626d;
+}
+.blurble[data-heat='Cool'] {
+  --signal: #7ae8eb;
+}
+.blurble[data-heat='Mild'] {
+  --signal: #c6ed96;
+}
+.blurble .correction:empty {
+  display: none;
+}
+.blurble .correction {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: var(--mint);
+}
+.blurble .heathead strong,
+.blurble .heathead b {
+  flex: none;
+}
+@media (max-width: 375px) {
+  .blurble .heathead {
+    flex-wrap: wrap;
+  }
+  .blurble .heathead .tried {
+    order: 3;
+    flex: 0 0 100%;
+    text-align: center;
+  }
+  .blurble .heathead b {
+    margin-left: auto;
+  }
 }
 .blurble .scale .on {
   opacity: 1;
