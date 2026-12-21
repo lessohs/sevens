@@ -32,8 +32,7 @@ const channel: GameChannel = {
         ctx.fillRect(x - s, y - 1, 2 * s, 2);
         ctx.fillRect(x - 1, y - s, 2, 2 * s);
       }
-      if (image.naturalWidth)
-        ctx.drawImage(image, w * 0.28, h * (0.06 + 0.025 * Math.sin(t)), w * 0.44, h * 0.52);
+      if (image.naturalWidth) ctx.drawImage(image, w * 0.28, h * 0.06, w * 0.44, h * 0.52);
       ctx.textAlign = 'center';
       ctx.font = w * 0.155 + 'px BlurbleTitan, sans-serif';
       ctx.fillStyle = '#261347';

@@ -205,13 +205,6 @@
   position: absolute;
   right: 1%;
   bottom: 2%;
-  animation: blurble-bob 5s ease-in-out infinite;
-  transform-origin: bottom;
-}
-@keyframes blurble-bob {
-  50% {
-    transform: translateY(-4px) rotate(2deg);
-  }
 }
 .blurble .theme:after {
   left: 94%;
@@ -723,37 +716,15 @@
 }
 .blurble[data-heat='Freezing'] .theme img {
   filter: hue-rotate(-65deg) drop-shadow(0 0 5px white);
-  animation: blurble-freeze 0.13s alternate infinite;
 }
 .blurble[data-heat='Cold'] .theme img {
   filter: hue-rotate(-38deg);
-  transform: translateY(4px) rotate(5deg);
-  animation: none;
-}
-.blurble[data-heat='Warm'] .theme img {
-  transform: rotate(-8deg);
-  animation: none;
 }
 .blurble[data-heat='Hot'] .theme img {
   filter: drop-shadow(0 0 8px orange);
-  animation-duration: 1s;
 }
 .blurble[data-heat='Burning'] .theme img {
   filter: drop-shadow(0 -6px 8px orangered);
-  animation: blurble-leap 0.42s ease-in-out infinite alternate;
-}
-@keyframes blurble-freeze {
-  from {
-    transform: translateX(-1px) rotate(-1deg);
-  }
-  to {
-    transform: translateX(1px) rotate(1deg);
-  }
-}
-@keyframes blurble-leap {
-  to {
-    transform: translateY(-9px) rotate(-4deg);
-  }
 }
 .blurble .reading {
   color: var(--signal);
@@ -910,20 +881,6 @@
   width: clamp(7px, 1vw, 12px);
   aspect-ratio: 1;
   transform: rotate(36deg);
-  animation: blurble-sweat 1.3s infinite;
-}
-@keyframes blurble-sweat {
-  0% {
-    opacity: 0;
-    translate: 0 -6px;
-  }
-  40% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    translate: 0 8px;
-  }
 }
 
 .blurble .infinite {
