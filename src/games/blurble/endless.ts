@@ -1,3 +1,6 @@
+import { anchor, unpack } from './scores.ts';
+import practice from './practice.json';
+import table from './heat.json';
 import rows from './endless.json';
 import { puzzles } from './puzzles.ts';
 import { fresh, normalize, restore, type Round } from './game.ts';
@@ -67,8 +70,33 @@ function catalogue() {
   return cards;
 }
 export const cards = catalogue();
+// Each row contains a first fact, specific associations (strongest first)
+// and broader connections. Keep this separate from accepted answers.
+const clues: Record<string, string[]> = practice;
+const reverse = new Map<string, Set<string>>();
+const topics = new Map<string, Set<string>>();
+function index(index: Map<string, Set<string>>, name: string, words: string[]) {
+  for (const word of words) {
+    const key = normalize(word);
+    const terms = index.get(key) ?? new Set<string>();
+    terms.add(normalize(name));
+    index.set(key, terms);
+  }
+}
+
+// Include even words that are currently reserved for Daily.
+for (const [name, [, terms, broad]] of Object.entries(clues)) {
+  index(reverse, name, terms.split(' '));
+  index(topics, name, broad.split(' '));
+}
+for (const [title, [, groups]] of Object.entries(table)) {
+  const [closest, near, related] = groups as string[][];
+  index(reverse, title, [...closest, ...near]);
+  index(topics, title, related);
+}
 const families = new Map<string, string[]>();
 for (const card of cards.values()) {
+  index(reverse, card.name, card.links);
   const family = families.get(card.category) ?? [];
   family.push(card.name);
   families.set(card.category, family);
@@ -78,30 +106,49 @@ for (const card of cards.values()) {
 // remain available immediately, even if the optional download fails.
 const neighbours = new Map<string, string>();
 export function loadMatches(text: string) {
+  cached = undefined;
   for (const line of text.trim().split('\n')) {
     const split = line.indexOf('|');
     if (split > 0) neighbours.set(line.slice(0, split), line.slice(split + 1));
   }
 }
 
+// Keep only the active round. Opening the history scores every guess again.
+let cached: { card: Card; scores: Map<string, number> } | undefined;
 export function practiceScores(card: Card) {
-  const scores = new Map<string, number>();
-  const ranked = neighbours.get(card.name);
-  ranked
-    ?.split('|')
-    .forEach((w, i) =>
-      scores.set(normalize(w), i < 8 ? 75 - i : i < 55 ? 63 - Math.floor(i / 2) : 28 - Math.floor(i / 7)),
-    );
-  for (const word of families.get(card.category)!)
-    scores.set(normalize(word), Math.max(48, scores.get(normalize(word)) ?? 0));
+  if (cached?.card === card) return cached.scores;
+  const scores = unpack(neighbours.get(card.name) ?? '');
+  for (const word of families.get(card.category)!) {
+    const k = normalize(word);
+    const evidence = scores.get(k) ?? 0;
+    scores.set(k, Math.max(evidence, 40 + Math.round(evidence * 0.6)));
+  }
+  const [, specific, broad] = clues[card.name];
+  function related(word: string, base: number) {
+    const key = normalize(word);
+    const raw = scores.get(key) ?? 0;
+    scores.set(key, Math.max(raw, base + Math.round(raw * 0.12)));
+  }
+
+  // Related topics provide weak evidence across categories, e.g. a cow
+  // and an elephant are both mammals, even if one belongs in farm animals.
+  const shared = new Map<string, number>();
+  for (const word of broad.split(' ')) {
+    related(word, 40);
+    for (const other of topics.get(word) ?? []) shared.set(other, (shared.get(other) ?? 0) + 1);
+  }
+  for (const [other, count] of shared) related(other, Math.min(38, 10 + 8 * count));
   for (const word of card.category.toLowerCase().split(/\W+/)) {
     if (word.length > 3) {
-      scores.set(normalize(word), 55);
-      scores.set(normalize(word.replace(/s$/, '')), 55);
+      related(word, 55);
+      related(word.replace(/s$/, ''), 55);
     }
   }
-  scores.set(normalize(card.links[0]), 80);
-  scores.set(normalize(card.links[1]), 95);
+  for (const word of reverse.get(normalize(card.name)) ?? []) related(word, 57);
+  specific.split(' ').forEach((word, i) => related(word, [80, 70, 60][Math.min(i, 2)]));
+  anchor(scores, card.links[0], 74);
+  anchor(scores, card.links[1], 90);
+  cached = { card, scores };
   return scores;
 }
 
@@ -168,22 +215,32 @@ export function endlessPuzzle(name: string) {
   const sibling = related[word.charCodeAt(0) % related.length];
   const repeats = new Set(word).size !== word.length;
   const [first, second] = card.links;
+  const [opener, terms] = clues[name];
+  const additional = terms
+    .split(' ')
+    .reverse()
+    .find(
+      (term) =>
+        ![...card.answers, first, second, sibling].some(
+          (other) => other && normalize(other) === normalize(term),
+        ),
+    );
   const pattern = [...word].map((letter, i) => (i % 2 === 1 ? letter : '_')).join(' ');
   return {
     answers: card.answers,
     theme: card.theme,
     hints: [
-      'My first connection is “' + first + '”.',
+      opener,
       repeats
         ? 'At least one letter in my name appears twice or more.'
         : 'No letter in my name appears twice.',
       sibling ? 'I share a category with “' + sibling + '”.' : 'My name contains the letter ' + word[1] + '.',
+      'Count just A, E, I, O and U in my name and you’ll find ' + (word.match(/[AEIOU]/g)?.length ?? 0) + '.',
       'Look in this category — ' + card.category.toLowerCase() + '.',
-      'My second connection is “' + second + '”.',
+      additional ? 'Think of “' + additional + '”.' : 'My last letter is ' + word.at(-1) + '.',
       'My name has ' + word.length + ' letters.',
-      'My last letter is ' + word.at(-1) + '.',
-      'My first letter is ' + word[0] + '.',
-      'Fill in the gaps — ' + pattern,
+      'I’m connected to “' + first + '”.',
+      'Think “' + second + '”. Fill in the gaps — ' + pattern,
       'The definition — ' + card.definition + '.',
     ],
     source: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(name[0].toUpperCase() + name.slice(1)),

@@ -1,6 +1,6 @@
 # Wikipedia title | Burning | Hot | Warm | optional Cold
 # Add a line for each new puzzle, then run heat.py to extend the semantic matches.
-Popcorn|kettle corn,caramel corn,maize,corn kernel,kernels,pop corn machine|movie theatre,movie theater,cinema,corn,kernel,butter,movie snack,concession stand,microwave|potato chips,potato chip,chips,pretzel,snack,movies,movie,candy,cereal,salty,crunchy,pizza,food|restaurant,dinner
+Popcorn|kettle corn,caramel corn,maize,corn,corn kernel,kernels,kernel,pop corn machine,popping corn,corn on the cob|movie theatre,movie theater,cinema,butter,cob,cornmeal,popping,popcorn maker,movie snack,concession stand,microwave|potato chips,potato chip,chips,pretzel,snack,movies,movie,candy,cereal,salty,crunchy,pizza,food|restaurant,dinner,steak,beef,meat
 Eiffel Tower|eiffel,paris tower,tour de eiffel|paris,france,tower,parisian,louvre,gustave eiffel|monument,iron,steel,landmark,skyscraper,building,europe
 Octopus|squid,cephalopod,kraken,cuttlefish|tentacle,tentacles,sucker,ink,calamari,mollusk,blue ringed|seafood,jellyfish,crab,lobster,sea,ocean,underwater,fish
 Pencil|graphite,mechanical pencil,colored pencil,pencil crayon|eraser,pen,crayon,sharpener,lead,writing utensil|writing,drawing,sketch,school,paper,marker,ink,stationery

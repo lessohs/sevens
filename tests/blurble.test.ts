@@ -118,21 +118,23 @@ test('temperature follows meaning and compares with the previous guess', () => {
   let previous: number | undefined;
   for (const [i, guess] of [
     'mountain',
-    'restaurant',
+    'steak',
+    'strawberry',
+    'rice',
     'potato chips',
-    'movie theatre',
-    'kettle corn',
+    'cinema',
+    'corn',
     'pop corn',
   ].entries()) {
     const score = temperature(puzzleFor(1), guess);
     const feedback = reaction(score, previous);
     assert.equal(feedback.level, i, guess);
-    if (i && i < 5) assert.match(feedback.trend, /Warmer/);
+    if (i && i < 7) assert.match(feedback.trend, /Warmer/);
     previous = score;
   }
   assert.match(reaction(0, 50).trend, /Colder/);
   assert.match(reaction(50, 50).trend, /Same/);
-  assert.equal(temperature(puzzleFor(1), 'cinemas'), 80);
+  assert.equal(temperature(puzzleFor(1), 'cinemas'), temperature(puzzleFor(1), 'cinema'));
   assert.ok(temperature(puzzleFor(9), 'bird') > temperature(puzzleFor(9), 'fire'));
   assert.equal(temperature(puzzleFor(1), 'flibbertigibbetsxyz'), 0);
 });
@@ -184,9 +186,14 @@ test('every Endless noun has ten different clues, no answer leaks and working te
       .map((line) => line.split('|')[0]),
   );
   const reserved = new Set(puzzles.flatMap((p) => p.answers.map(normalize)));
+  const firstHints = new Set<string>();
   for (const [name, card] of cards) {
     const p = endlessPuzzle(name);
     assert.ok(names.has(name), name);
+    assert.ok(!firstHints.has(p.hints[0]), name);
+    firstHints.add(p.hints[0]);
+    assert.match(p.hints[8], /Fill in/);
+    assert.match(p.hints[9], /definition/);
     assert.equal(new Set(p.hints).size, 10, name);
     assert.equal(p.hints.length, 10);
     for (const answer of p.answers) {
@@ -199,7 +206,56 @@ test('every Endless noun has ten different clues, no answer leaks and working te
       const win = play(fresh(), p, answer);
       assert.ok(typeof win !== 'string' && win.won);
     }
-    assert.equal(temperature(p, card.links[0]), 80, name);
-    assert.equal(temperature(p, card.links[1]), 95, name);
+    assert.equal(reaction(temperature(p, card.links[0])).level, 5, name);
+    assert.equal(reaction(temperature(p, card.links[1])).level, 6, name);
   }
+});
+
+test('typos use the corrected guess for wins, heat, duplicates and history without spending points', () => {
+  for (const typo of ['popcron', 'popcrn', 'poppcorn']) {
+    const win = move(fresh(), typo);
+    assert.equal(points(win), 100);
+    assert.deepEqual(win.guesses, ['popcorn']);
+  }
+  const first = move(fresh(), 'steka');
+  assert.deepEqual(first.guesses, ['steak']);
+  assert.equal(first.hints, 1);
+  assert.equal(reaction(temperature(puzzleFor(1), first.guesses[0])).name, 'Cold');
+  assert.equal(typeof play(first, 1, 'steak'), 'string');
+  const practice = play(fresh(), endlessPuzzle('elephant'), 'elphant');
+  assert.ok(typeof practice !== 'string' && practice.won);
+  assert.ok(move(fresh(), 'octupus', 3).won);
+});
+test('valid words, short words and ambiguous guesses stay distinct', () => {
+  for (const [name, guess] of [
+    ['desert', 'dessert'],
+    ['pear', 'bear'],
+    ['cat', 'bat'],
+    ['elephant', 'caat'],
+    ['elephant', 'test'],
+  ]) {
+    const r = play(fresh(), endlessPuzzle(name), guess);
+    assert.ok(typeof r !== 'string' && !r.won, guess);
+    assert.deepEqual(r.guesses, [guess]);
+  }
+});
+test('heat distinguishes different strengths of the same connection and trends within levels', () => {
+  const p = puzzleFor(1);
+  assert.ok(temperature(p, 'corn') > temperature(p, 'cornbread'));
+  assert.ok(temperature(p, 'cornbread') > temperature(p, 'steak'));
+  assert.equal(reaction(temperature(p, 'corn on the cob')).name, 'Burning');
+  assert.equal(reaction(temperature(p, 'kettle corn')).name, 'Burning');
+  assert.equal(reaction(temperature(p, 'movie theatre')).name, 'Hot');
+  assert.match(reaction(79, 78).trend, /Warmer/);
+  assert.match(reaction(78, 79).trend, /Colder/);
+});
+
+test('Practice weighs distinctive parts, shared categories and indirect associations differently', () => {
+  const p = endlessPuzzle('elephant');
+  assert.ok(temperature(p, 'tusks') > temperature(p, 'mammal'));
+  assert.ok(temperature(p, 'ivory') > temperature(p, 'cow'));
+  assert.ok(temperature(p, 'cow') > temperature(p, 'laptop'));
+  assert.equal(reaction(temperature(p, 'trunk')).name, 'Burning');
+  assert.ok(temperature(endlessPuzzle('apple'), 'pie') >= 55);
+  assert.ok(temperature(endlessPuzzle('pie'), 'apple') >= 55);
 });
