@@ -5,7 +5,7 @@ import './banner.css';
 const channel: GameChannel = {
   id: 'blurble',
   title: 'Blurble',
-  tagline: 'Unlimited guesses. Ten clues. Warmer or colder?',
+  tagline: 'Ten hints. Five guesses each. Warmer or colder?',
   about:
     'Start with a riddle and uncover stranger-than-fiction facts. Follow the detective’s temperature readings and use fewer hints for more points, then challenge a friend without spoiling the answer.',
   facts: ['1 player', 'Daily', 'Endless practice'],
