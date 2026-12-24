@@ -168,9 +168,10 @@ function turn(p: P, o: P, rate: number) {
   const l = rootLen(dx, dz);
   if (l < 1e-6) return;
   dx /= l; dz /= l;
+  // Someone right behind you: go round by the nearer shoulder, not straight through the middle (which goes nowhere).
+  if (dx * p.fx + dz * p.fz < -0.3) { const w = dx * -p.fz + dz * p.fx < 0 ? -1 : 1, sx = -p.fz * w, sz = p.fx * w; dx = sx; dz = sz; }
   let x = p.fx + (dx - p.fx) * rate, z = p.fz + (dz - p.fz) * rate;
-  let n = rootLen(x, z);
-  if (n < 0.05) { x = p.fx - p.fz * rate; z = p.fz + p.fx * rate; n = rootLen(x, z); }
+  const n = rootLen(x, z);
   p.fx = x / n; p.fz = z / n;
 }
 

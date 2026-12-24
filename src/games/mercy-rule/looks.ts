@@ -135,7 +135,8 @@ export function gearMaterial(maps: Maps, state?: SkinState, opts: Partial<THREE.
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uGlowMap: { value: maps.e ?? null } });
       sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', `uniform float uGlow, uTime, uNear;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( length( vViewPosition ) < uNear ) discard;`);
+        .replace('void main() {', `uniform float uGlow, uTime, uNear;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( length( vViewPosition ) < uNear || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
+ if ( uNear > .35 && ( length( vViewPosition ) - uNear ) / .16 < fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5 ) ) discard;`);
       if (maps.e) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'vec3 gl = texture2D( uGlowMap, vMapUv ).rgb; totalEmissiveRadiance += gl * gl * ( 1.6 + uGlow * ( 9. + 3. * sin( uTime * 31. ) ) );');
     };
     mat.customProgramCacheKey = () => `mr-gear-${maps.e ? 1 : 0}`;

@@ -130,7 +130,7 @@ export class World {
         fx.gore = this.look.gore;
         if (mine || me < 0) fx.strike(at, dir.setY(0.25), heavy, head, 1 - p[1 - e.who].hp / STATS[p[1 - e.who].id].hp + (p[e.who].id === 'nightjar' ? 0.25 : 0));
         o.hitFlash(heavy ? 0.9 : 0.5);
-        if (m?.zap) { fx.light(at, 0x46c8ff, 50, 0.25); fx.spray(at, UP, 24, 0x70d8ff); }
+        if (m?.zap) { fx.light(at, 0x46c8ff, 15, 0.22); fx.spray(at, UP, 24, 0x70d8ff); }
         if (mine) { this.bump(heavy ? 1.6 : 0.5, 0, (Math.random() - 0.5) * (heavy ? 1.6 : 0.6)); this.shock = Math.max(this.shock, heavy ? 0.42 : 0.12); }
         else if (me >= 0) {
           const re = p[me].re, k = heavy ? 1 : 0.55;
@@ -174,10 +174,10 @@ export class World {
       case 'zap': {
         const f = () => a.tip.lh, t = new THREE.Vector3(p[e.who].x + p[e.who].fx * 5, 1.35, p[e.who].z + p[e.who].fz * 5), hit = Math.hypot(p[0].x - p[1].x, p[0].z - p[1].z) < moveOf(p[e.who].id, 's1').rch;
         for (let i = 0; i < 3; i++) fx.bolt(f, () => (hit ? o.chest : t), 0.16 + i * 0.06, i ? 0.007 : 0.016);
-        fx.light(a.tip.lh, 0x46c8ff, 45, 0.3);
+        fx.light(a.tip.lh, 0x46c8ff, 20, 0.3);
         break;
       }
-      case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 40, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); } break;
+      case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); } break;
       case 'super': this.drama = 1; this.hype = 1; this.setShot('face', e.who); break;
       case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
       case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.8; this.flash = 0.16; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
@@ -234,6 +234,10 @@ export class World {
       const eye = this.eyeP.copy(base).lerp(ac.eye, pr);
       eye.addScaledVector(B.set(q.fx, 0, q.fz), -0.09 * (1 - rr));
       eye.y = Math.max(0.14, eye.y + 0.035);
+      // Big moves throw the head a long way; the eyes may lag behind it, but never far enough to end up in your own chest.
+      const lag = B.copy(eye).sub(ac.eye), far = lag.length();
+      if (far > 0.1) eye.copy(ac.eye).addScaledVector(lag, (0.1 + (far - 0.1) * 0.2) / far);
+      this.outside(eye, op);
       const br = Math.sin(this.time * 2.2) * 0.004;
       eye.y += br;
       // Look at them: mostly the face and chest, following a body that goes down.
@@ -259,6 +263,7 @@ export class World {
     cam.fov = this.fovNow;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
+    if (fp) actors[me].clear(cam, P[me].st === 'atk');
 
     // ---- mood
     const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
@@ -275,6 +280,14 @@ export class World {
   }
 
   private velSide(a: State, b: State, i: number) { const p = a.p[i], q = b.p[i]; return ((q.x - p.x) * -q.fz + (q.z - p.z) * q.fx) * 60; }
+  /** Keeps the camera out of their body when the two of you are tangled up. */
+  private outside(p: THREE.Vector3, o: Actor) {
+    const lo = A.setFromMatrixPosition(o.model.bones.pelvis.matrixWorld), ax = D.copy(o.headAt).sub(lo), k = clamp(B.copy(p).sub(lo).dot(ax) / Math.max(ax.lengthSq(), 1e-4), 0, 1.15);
+    const away = B.copy(p).sub(lo.addScaledVector(ax, k)), d = away.length(), r = 0.36 * o.scale;
+    if (d > r) return;
+    if (d < 0.02) away.set(0, 1, 0);
+    p.addScaledVector(away.normalize(), r - d);
+  }
   /** Keeps the camera inside the fence. */
   private fence(p: THREE.Vector3, r = 4.5) {
     for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4, x = Math.cos(a), z = Math.sin(a), d = p.x * x + p.z * z - r; if (d > 0) { p.x -= x * d; p.z -= z * d; } }

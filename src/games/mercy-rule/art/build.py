@@ -52,7 +52,39 @@ print('body', time.time() - T)
 def helper(name, *groups, mat, morph=True):
     f = base.faces(*groups); F = base.F[f]; vi, uv, Q = split(F, base.VT[base.FT[f]]); V = B.V0 / 10; n = normals(V, F); w = np.zeros((len(vi), nb)); w[:, names.index('head')] = 1
     g.mesh(name, V[vi], n[vi], tris(Q), uv, w, mat, {k: d[vi] / 10 for k, d in FACE.items()} if morph else None)
-helper('teeth', 'helper-upper-teeth', 'helper-lower-teeth', mat='teeth'); helper('tongue', 'helper-tongue', mat='tongue')
+def teeth():
+    """Two rows of separate teeth set in gums. The body model only has rough blocks there: they say where the rows sit and how the jaw carries them."""
+    TP, TN, TQ, TU, GP, GN, GQ = [], [], [], [], [], [], []; TM = {k: [] for k in FACE}; GM = {k: [] for k in FACE}
+    V = B.V0 / 10
+    for up, grp, wid, hei in ((1, 'helper-upper-teeth', [8.4, 6.6, 7.6, 7, 6.8, 9.5], [10, 8.6, 9.8, 8, 7.4, 6.8, 6.4]), (-1, 'helper-lower-teeth', [5.4, 5.9, 6.8, 7, 7.2, 10], [8.4, 8.6, 9.6, 8, 7.4, 6.8, 6.4])):
+        vi = np.unique(base.F[base.faces(grp)]); H = V[vi]; hw = np.abs(H[:, 0]).max() * (.74 if up > 0 else .62); zf = H[:, 2].max() - .0015; zb = H[np.abs(H[:, 0]) > hw * .9][:, 2].mean() if (np.abs(H[:, 0]) > hw * .9).any() else zf - .03
+        zb = np.clip(zb, zf - .030, zf - .024); bite = np.percentile(H[:, 1], 12 if up > 0 else 88)
+        # The row: a horseshoe, measured along its length.
+        th = np.linspace(-np.pi / 2, np.pi / 2, 401); ax = hw * np.sin(th); az = zb + (zf - zb) * np.cos(th) ** .92; sl = np.concatenate([[0], np.cumsum(np.hypot(np.diff(ax), np.diff(az)))]); mid = sl[-1] / 2; k = mid * .97 / (sum(wid) / 1000)
+        at = lambda q: np.stack([np.interp(q, sl, ax), 0 * q, np.interp(q, sl, az)], -1)
+        A = np.c_[H, np.ones(len(H))]; fit = {n: np.linalg.lstsq(A, d[vi] / 10, rcond=None)[0] for n, d in FACE.items()}; move = lambda X, n: np.c_[X, np.ones(len(X))] @ fit[n]
+        nu, nv = 12, 7; pu, pv = np.meshgrid(np.linspace(0, 2 * np.pi, nu + 1), np.linspace(-np.pi / 2, np.pi / 2, nv + 1), indexing='ij'); sp = lambda x, e: np.sign(x) * np.abs(x) ** e
+        c0, s0, cv, sv = np.cos(pu), np.sin(pu), np.cos(pv), np.sin(pv); L = np.stack([sp(cv, .45) * sp(c0, .62), sp(sv, .6), sp(cv, .45) * sp(s0, .62)], -1).reshape(-1, 3); n0 = np.stack([cv * c0, sv, cv * s0], -1).reshape(-1, 3)
+        grid = (np.arange(nu)[:, None] * (nv + 1) + np.arange(nv)[None])[..., None] + np.array([0, nv + 1, nv + 2, 1]); grid = grid.reshape(-1, 4)
+        for side in (-1, 1):
+            run = 0
+            for i, (w, h) in enumerate(zip(wid, hei)):
+                w, h = w * k / 1000, h * min(1.05, k) / 1000; q = np.array([mid + side * (run + w / 2)]); run += w; c = at(q)[0]; t = (at(q + 1e-4) - at(q - 1e-4))[0]; t /= np.linalg.norm(t); o = np.array([-t[2], 0, t[0]]); o *= np.sign(o[2] + 1e-6) if i < 3 else np.sign(o @ [np.sign(c[0]) or 1, 0, .2])
+                e = (L[:, 1] + 1) / 2; e = 1 - e if up > 0 else e; back = i > 2; dep = (.0032 if i < 2 else .0038 if i == 2 else .0046) * (1 - (0 if back else .55) * e)
+                X = c + t * (L[:, 0] * w * .485 * (.80 + .20 * smooth(0, .6, e)))[:, None] + o * (L[:, 2] * dep - .0012 * e)[:, None]; tip = .0012 * (i == 2) * (1 - np.abs(L[:, 0])) * smooth(.7, 1, e); lat = .0009 * (i == 1)
+                X[:, 1] = bite - up * (.0006 if up < 0 else -.0002) + up * ((1 - e) * h + lat * e - tip); N_ = t * n0[:, :1] + o * n0[:, 2:3]; N_[:, 1] = n0[:, 1]
+                TQ.append(grid + sum(map(len, TP))); TP.append(X); TN.append(N_); TU.append(np.stack([np.clip(e, .02, .98), np.full(len(e), max(.02, .94 - i / 6))], -1))
+                for n in FACE: TM[n].append(move(X, n))
+        # Gums: a soft ridge the teeth stand in, dipping between them.
+        m = 72; q = np.linspace(mid * (.06 if up > 0 else .5), mid * (1.94 if up > 0 else 1.5), m); c = at(q); t = np.gradient(c, axis=0); t /= np.linalg.norm(t, axis=1)[:, None]; o = np.stack([-t[:, 2], 0 * q, t[:, 0]], 1); o *= np.where((o * (c - [0, 0, zb - .004])).sum(1) < 0, -1, 1)[:, None]; r = 10; a = np.linspace(0, 2 * np.pi, r, endpoint=False); ca, sa = np.cos(a), np.sin(a)
+        X = c[:, None] + o[:, None] * (ca * .0046)[None, :, None]; X[..., 1] = bite + up * (.0128 * min(1.05, k) + sa * .0056)[None]; nn = o[:, None] * ca[None, :, None]; nn = nn + np.array([0, up, 0]) * sa[None, :, None]
+        i, j = np.meshgrid(np.arange(m - 1), np.arange(r), indexing='ij'); Q = np.stack([i * r + j, (i + 1) * r + j, (i + 1) * r + (j + 1) % r, i * r + (j + 1) % r], -1).reshape(-1, 4); GQ.append(Q + sum(map(len, GP))); X = X.reshape(-1, 3); GP.append(X); GN.append(nn.reshape(-1, 3))
+        for n in FACE: GM[n].append(move(X, n))
+    for name, mat, P_, N_, Q_, U_, M_ in (('teeth', 'teeth', TP, TN, TQ, TU, TM), ('tongue_gums', 'tongue', GP, GN, GQ, None, GM)):
+        P_ = np.concatenate(P_); N_ = np.concatenate(N_); N_ /= np.maximum(np.linalg.norm(N_, axis=1), 1e-9)[:, None]; Q_ = np.concatenate(Q_); w = np.zeros((len(P_), nb)); w[:, names.index('head')] = 1; T3 = tris(Q_)
+        fn = np.cross(P_[T3[:, 1]] - P_[T3[:, 0]], P_[T3[:, 2]] - P_[T3[:, 0]]); flip = (fn * N_[T3].sum(1)).sum(1) < 0; T3 = np.where(flip[:, None], T3[:, ::-1], T3)
+        g.mesh(name, P_, N_, T3, np.concatenate(U_) if U_ else np.zeros((len(P_), 2)), w, mat, {n: np.concatenate(v) for n, v in M_.items()})
+teeth(); helper('tongue', 'helper-tongue', mat='tongue')
 helper('lashes', 'helper-l-eyelashes-1', 'helper-l-eyelashes-2', 'helper-r-eyelashes-1', 'helper-r-eyelashes-2', mat='lashes')
 for k, c in (('l', B.eyeL), ('r', B.eyeR)):
     r = B.eye_r * .985; th = np.concatenate([np.linspace(0, .62, 14), np.linspace(.7, 1.9, 9)]); ph = np.linspace(0, 2 * np.pi, 33)

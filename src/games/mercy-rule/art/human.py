@@ -8,7 +8,7 @@ import gzip, json, os
 import numpy as np
 import scipy.sparse as sp
 
-DL = os.environ.get('MR_DL', '/tmp/claude-0/s/043071442716/scratchpad/dl')
+DL = os.environ.get('MR_DL', 'dl')
 DATA = DL + '/mpfb/src/mpfb/data'
 
 

@@ -45,16 +45,16 @@ export class Fx {
     g.setAttribute('at', dyn(this.pos, 3)); g.setAttribute('vel', dyn(this.vel, 3)); g.setAttribute('dat', dyn(this.data, 4)); g.setAttribute('col', dyn(this.col, 3));
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      vertexShader: `attribute vec3 at, vel, col; attribute vec4 dat; varying vec2 vP; varying vec3 vC; varying vec2 vK;
+      vertexShader: `attribute vec3 at, vel, col; attribute vec4 dat; varying vec2 vP; varying vec3 vC; varying vec2 vK; varying float vN;
         void main() { vP = position.xy; vC = col; vK = vec2( dat.z, dat.y ); if ( dat.y >= 1. ) { gl_Position = vec4( 2., 2., 2., 1. ); return; }
-          vec4 c = viewMatrix * vec4( at, 1. ); vec3 v = ( viewMatrix * vec4( vel, 0. ) ).xyz; float sp = length( v.xy ); vec2 d = sp > .01 ? v.xy / sp : vec2( 0., 1. ); float s = dat.x; float len = s + min( sp * dat.w, .5 );
-          if ( dat.z > 3.5 ) { d = vec2( 0., 1. ); len = s; } c.xy += d * position.y * len + vec2( d.y, -d.x ) * position.x * s; gl_Position = projectionMatrix * c; }`,
-      fragmentShader: `varying vec2 vP; varying vec3 vC; varying vec2 vK;
+          vec4 c = viewMatrix * vec4( at, 1. ); vec3 v = ( viewMatrix * vec4( vel, 0. ) ).xyz; float sp = length( v.xy ); vec2 d = sp > .01 ? v.xy / sp : vec2( 0., 1. ); float s = dat.x, nr = -c.z; if ( dat.z < 1.5 ) s = min( s, nr * .009 ); float len = s + min( sp * dat.w, dat.z < 1.5 ? nr * .05 : .5 );
+          if ( dat.z > 3.5 ) { d = vec2( 0., 1. ); len = s; } c.xy += d * position.y * len + vec2( d.y, -d.x ) * position.x * s; vN = smoothstep( .18, .55, -c.z ); gl_Position = projectionMatrix * c; }`,
+      fragmentShader: `varying vec2 vP; varying vec3 vC; varying vec2 vK; varying float vN;
         void main() { float r = length( vP ), a = vK.y, k = vK.x; vec3 c = vC; float al;
-          if ( k < .5 ) { al = smoothstep( 1., .5, r ) * ( 1. - a * a ); float h = smoothstep( .55, .1, length( vP - vec2( -.25, .35 ) ) ); gl_FragColor = vec4( c * ( .10 + .9 * h + .5 * smoothstep( .5, .95, r ) ) * al, al * .30 ); }
-          else if ( k < 1.5 ) { al = smoothstep( 1., .7, r ) * ( 1. - a * a * a ); float h = smoothstep( .4, .1, length( vP - vec2( -.3, .35 ) ) ); gl_FragColor = vec4( ( c + h * .35 ) * al, al ); }
+          if ( k < .5 ) { al = smoothstep( 1., .5, r ) * ( 1. - a * a ); float h = smoothstep( .55, .1, length( vP - vec2( -.25, .35 ) ) ); gl_FragColor = vec4( c * ( .10 + .9 * h + .5 * smoothstep( .5, .95, r ) ) * al, al * .30 ) * vN; }
+          else if ( k < 1.5 ) { al = smoothstep( 1., .7, r ) * ( 1. - a * a * a ); float h = smoothstep( .4, .1, length( vP - vec2( -.3, .35 ) ) ); gl_FragColor = vec4( ( c + h * .35 ) * al, al ) * vN; }
           else if ( k < 2.5 ) { al = pow( max( 0., 1. - r ), 1.4 ) * ( 1. - a ); gl_FragColor = vec4( c * al * 7., 0. ); }
-          else if ( k < 3.5 ) { al = pow( max( 0., 1. - r ), 1.6 ) * ( 1. - a ) * .22; gl_FragColor = vec4( c * al, al ); }
+          else if ( k < 3.5 ) { al = pow( max( 0., 1. - r ), 1.6 ) * ( 1. - a ) * .22 * vN; gl_FragColor = vec4( c * al, al ); }
           else if ( k < 4.5 ) { al = pow( max( 0., 1. - r ), 2.6 ) * ( 1. - a ) * ( 1. - a ); float sx = pow( max( 0., 1. - abs( vP.y ) * 14. ), 2. ) * max( 0., 1. - abs( vP.x ) ) + pow( max( 0., 1. - abs( vP.x ) * 18. ), 2. ) * max( 0., 1. - abs( vP.y ) ) * .6; gl_FragColor = vec4( c * ( al * 3. + sx * ( 1. - a ) * 1.6 ), 0. ); }
           else { float w = smoothstep( .22, 0., abs( r - .3 - .6 * sqrt( a ) ) ) * ( 1. - a ) * ( 1. - a ); gl_FragColor = vec4( c * w * 1.4, 0. ); } }`,
     });
@@ -115,8 +115,8 @@ export class Fx {
       this.burst('blood', at, dir, heavy ? 26 : 9, heavy ? 3.2 : 2, 0.42, heavy ? 0.011 : 0.008, 0.9, 0x5a0503);
       for (let i = 0; i < (heavy ? 3 : 1); i++) this.splat(at.x + dir.x * (0.4 + Math.random() * 1.2) + (Math.random() - 0.5) * 0.7, at.z + dir.z * (0.4 + Math.random() * 1.2) + (Math.random() - 0.5) * 0.7, 0.12 + Math.random() * (heavy ? 0.4 : 0.18));
     }
-    this.glow(at, heavy ? 0.42 : 0.22, heavy ? 0.13 : 0.08, 0xfff0d8);
-    this.burst('dust', at, dir, heavy ? 8 : 3, 0.8, 0.6, 0.16, 0.5, 0xb8c4d4, -0.2, 0);
+    this.glow(at, heavy ? 0.3 : 0.17, heavy ? 0.1 : 0.07, 0xfff0d8);
+    this.burst('dust', at, dir, heavy ? 4 : 1, 1.6, 0.6, 0.1, 0.4, 0x8c96a6, -0.2, 0);
     if (heavy) { this.ring(at, 0.34, 0.16, 0x51607a); this.light(at, 0xffe2c0, 16, 0.12); }
   }
 
@@ -214,7 +214,7 @@ export class Fx {
         const o = (k * 16 + i) * 9, a = t.p[i], b = t.p[Math.min(15, i + 1)];
         S.copy(a).sub(b).cross(D.copy(eye).sub(a));
         if (S.lengthSq() > 1e-10) S.normalize(); else S.set(0, 0, 0);
-        const w = t.w * (1 - i / 16) * Math.min(1, t.on * 2), c = t.on * (1 - i / 16) ** 1.8;
+        const w = t.w * Math.min(1, 0.25 + i / 5) * (1 - i / 16) * Math.min(1, t.on * 2), c = t.on * (1 - i / 16) ** 1.8 * Math.min(1, i / 4); // soft where it leaves the hand
         this.trailPos.set([a.x - S.x * w, a.y - S.y * w, a.z - S.z * w, a.x, a.y, a.z, a.x + S.x * w, a.y + S.y * w, a.z + S.z * w], o);
         this.trailCol.set([0, 0, 0, t.col.r * c, t.col.g * c, t.col.b * c, 0, 0, 0], o);
       }

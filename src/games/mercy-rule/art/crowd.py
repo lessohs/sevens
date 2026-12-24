@@ -34,7 +34,7 @@ for who in range(12):
         ps = {k: tuple(np.atleast_1d(np.asarray(v, float)) + rng.normal(0, .02 if k in ('lh', 'rh') else 0, np.atleast_1d(v).shape)) for k, v in ps.items()}; q, root = A.clip([(0, ps), (.1, ps)], lag=False); Wd = world(q)[0]; Jp = rig.fk(Wd, root[0]); X = sum(WB[:, [b]] * (qrot(np.broadcast_to(Wd[b], (len(P), 4)), P - rig.J[b]) + Jp[b]) for b in range(len(BONES)))
         me = bpy.data.meshes.new('b'); me.from_pydata([Z(v) for v in X], [], Q.tolist()); me.materials.append(m); me.shade_smooth(); ca = me.color_attributes.new('C', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.concatenate([C, np.ones((len(C), 1))], 1).astype(np.float32).ravel()); ob = bpy.data.objects.new('b', me); sc.collection.objects.link(ob); extra = []
         if j == 3: bpy.ops.mesh.primitive_cube_add(size=1); po = bpy.context.object; po.scale = (.075, .012, .15); po.location = Z((Jp[13] + Jp[9]) / 2 + [0, .10, .05]); po.data.materials.append(pm); extra.append(po)
-        ob.rotation_euler[2] = rng.normal(0, .15); sc.render.filepath = f'/tmp/claude-0/s/043071442716/scratchpad/work/st/_c{os.getpid()}.png'; bpy.ops.render.render(write_still=True); sheet.paste(Image.open(sc.render.filepath), (who * CW, j * CH)); [bpy.data.objects.remove(o) for o in [ob] + extra]
+        ob.rotation_euler[2] = rng.normal(0, .15); sc.render.filepath = f'_c{os.getpid()}.png'; bpy.ops.render.render(write_still=True); sheet.paste(Image.open(sc.render.filepath), (who * CW, j * CH)); [bpy.data.objects.remove(o) for o in [ob] + extra]
 os.unlink(sc.render.filepath); a = np.asarray(sheet).astype(float); al = a[..., 3:] / 255
 # bleed colour into the clear parts so edges don't go dark
 import cv2; c = a[..., :3] * al; w_ = al.copy()

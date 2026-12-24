@@ -20,6 +20,8 @@ Nothing in `assets/` is drawn by hand: `art/` builds it with Python (Blender's `
 `build.py <fighter> <folder> 2048` makes a fighter, `moves.py` the animations, `stage.py <folder> final` the arena and its light,
 `crowd.py` the crowd. Models are then squeezed with
 `gltf-transform meshopt in.glb out.glb --level high --quantize-position 14 --quantize-normal 10 --quantize-texcoord 14`.
+After packing the models, run `node art/lod.mjs <folder with the .glb files>`: it writes the `.lod` lists that slower machines and
+shadows use, and they must be made again whenever a `.glb` changes. Set `MR_DL` to the folder holding the source body and motion data.
 
 ## Credits
 

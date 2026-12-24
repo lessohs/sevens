@@ -259,3 +259,14 @@ test('three fast taps are three punches, however quick the fingers', () => {
     assert.deepEqual(ev.filter((e) => e.k === 'hit' && e.who === 0).map((e) => e.mv), ['l1', 'l2', 'l3'], `${id} every ${gap}`);
   }
 });
+
+test('you turn round to face someone who is directly behind you', () => {
+  for (const id of FIGHTERS) {
+    const s = newMatch(id, 'blackout', { rounds: 2, seconds: 90, intro: false });
+    for (let i = 0; i < 400 && s.phase !== 'fight'; i++) step(s, [0, 0], { rounds: 2, seconds: 90, intro: false });
+    const [a, b] = s.p;
+    a.x = 0; a.z = 0; a.fx = 0; a.fz = 1; b.x = 0; b.z = -1.2; b.fx = 0; b.fz = 1;
+    for (let i = 0; i < 24; i++) step(s, [0, 0], { rounds: 2, seconds: 90, intro: false });
+    assert.ok(a.fz < -0.9, `${id} is still looking the wrong way (${a.fz.toFixed(2)})`);
+  }
+});

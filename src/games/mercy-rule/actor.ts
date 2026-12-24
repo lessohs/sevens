@@ -82,10 +82,16 @@ export class Actor {
   /** A foot came down (for the sound). */
   onStep(f: () => void) { this.stepped = f; }
 
+  private near = 0;
+  /** Flips and high kicks can put your own hips right in front of your eyes: clothes nearer than that aren't drawn. */
+  clear(cam: THREE.Camera, on: boolean) {
+    const v = v1.setFromMatrixPosition(this.model.bones.pelvis.matrixWorld).applyMatrix4(cam.matrixWorldInverse), d = v.length(), front = clamp((-v.z / d - 0.55) / 0.27, 0, 1);
+    this.model.state.uNear.value = Math.max(this.near, on && this.near && front > 0 ? (d - 0.06) * Math.min(1, front * 4) + front * 0.1 : 0);
+  }
   /** First person: the head moves to its own layer, which your own eyes don't draw (its shadow and reflection stay). */
   headless(on: boolean) {
     for (const [n, m] of Object.entries(this.model.meshes)) if (HEAD.test(n)) m.layers.set(on ? 1 : 0);
-    this.model.state.uNear.value = on ? { blackout: 0.3, cormac: 0.19, nightjar: 0.13, anvil: 0 }[this.model.id] : 0;
+    this.near = this.model.state.uNear.value = on ? { blackout: 0.3, cormac: 0.19, nightjar: 0.13, anvil: 0.01 }[this.model.id] : 0;
   }
 
   private fingers() {
@@ -356,7 +362,7 @@ export class Actor {
     root.o.copy(root.p);
     const neck = v5.setFromMatrixPosition(B.neck_01.matrixWorld), back = v6.setFromMatrixPosition(B.spine_02.matrixWorld);
     for (let it = 0; it < n; it++) {
-      for (let i = 1; i < ch.length; i++) { const c = ch[i]; v1.copy(c.p).sub(c.o).multiplyScalar(0.965); c.o.copy(c.p); c.p.add(v1); c.p.y -= 9.8 * h * h; }
+      for (let i = 1; i < ch.length; i++) { const c = ch[i]; v1.copy(c.p).sub(c.o).multiplyScalar(0.965).clampLength(0, 3.2 * h); c.o.copy(c.p); c.p.add(v1); c.p.y -= 9.8 * h * h; }
       for (let k = 0; k < 3; k++) for (let i = 1; i < ch.length; i++) {
         const a = ch[i - 1], c = ch[i];
         v1.copy(c.p).sub(a.p);

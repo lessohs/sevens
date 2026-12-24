@@ -1,5 +1,5 @@
 // node lod.mjs <folder with the packed .glb files>: lighter copies of each fighter, as lists of the triangles to keep.
-// Needs @gltf-transform/core, @gltf-transform/extensions and meshoptimizer.
+// Run it again whenever a .glb changes. Needs @gltf-transform/core, @gltf-transform/extensions and meshoptimizer.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -17,7 +17,10 @@ for (const id of ['cormac', 'nightjar', 'anvil', 'blackout']) {
     if (!keep) continue;
     const idx = new Uint32Array(p.getIndices().getArray()), pos = p.getAttribute('POSITION'), n = pos.getCount(), xyz = new Float32Array(n * 3), v = [0, 0, 0];
     for (let i = 0; i < n; i++) { pos.getElement(i, v); xyz.set(v, i * 3); }
-    const lods = keep.map((k) => MeshoptSimplifier.simplify(idx, xyz, 3, Math.floor((idx.length * k) / 3) * 3, 0.02, ['Prune'])[0]);
+    // Leave alone whatever moves when the face changes (the inside of the mouth looks flat until it opens), and the edges of clothes.
+    const lock = new Uint8Array(n);
+    for (const t of p.listTargets()) { const d = t.getAttribute('POSITION'); if (d) for (let i = 0; i < n; i++) { d.getElement(i, v); if (Math.hypot(...v) > 0.0018) lock[i] = 1; } }
+    const lods = keep.map((k, shade) => MeshoptSimplifier.simplifyWithAttributes(idx, xyz, 3, new Float32Array(n), 1, [0], shade ? null : lock, Math.floor((idx.length * k) / 3) * 3, 0.02, !shade && mat === 'gear' ? ['Prune', 'LockBorder'] : ['Prune'])[0]);
     parts.push([mat, idx.length, ...lods.flatMap((l) => { const r = [at, l.length]; data.push(l); at += l.length; return r; })]);
   }
   const head = Buffer.from(JSON.stringify(parts)), pad = (4 - ((head.length + 4) % 4)) % 4, len = Buffer.alloc(4);

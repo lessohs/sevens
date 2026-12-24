@@ -66,6 +66,14 @@ async function lods(id: FighterId): Promise<Lod[]> {
     return parts.map(([mat, count, a, an, s, sn]) => ({ mat, count, low: list(a, an), shade: list(s, sn) }));
   } catch { return []; }
 }
+/** Teeth: yellower at the gum, paler at the edge, darker towards the back of the mouth. */
+function enamel(): THREE.DataTexture {
+  const n = 16, px = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const e = x / (n - 1), k = (0.5 + 0.38 * Math.min(1, e * 1.8)) * (1 - 0.72 * (y / (n - 1))); px.set([232 * k, (208 + 14 * e) * k, (164 + 36 * e) * k, 255], (y * n + x) * 4); }
+  const t = new THREE.DataTexture(px, n, n);
+  t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
 const SMALL = /^(eye_|teeth|tongue|lash|bead)/;
 
 export async function loadModel(id: FighterId): Promise<Model> {
@@ -83,8 +91,8 @@ export async function loadModel(id: FighterId): Promise<Model> {
     if (n === 'gear') return gearMaterial(gear!, state);
     if (n === 'eye_l') return eyeMaterial(id, id === 'anvil');
     if (n === 'eye_r') return eyeMaterial(id);
-    if (n === 'teeth') return new THREE.MeshPhysicalMaterial({ color: 0xcfc4b0, roughness: 0.3, specularIntensity: 0.8 });
-    if (n === 'tongue') return new THREE.MeshPhysicalMaterial({ color: 0x8c3a38, roughness: 0.4 });
+    if (n === 'teeth') return new THREE.MeshPhysicalMaterial({ map: enamel(), roughness: 0.28, specularIntensity: 0.7, envMapIntensity: 0.45 });
+    if (n === 'tongue') return new THREE.MeshPhysicalMaterial({ color: 0x742c2b, roughness: 0.34, envMapIntensity: 0.45 });
     if (n === 'lashes') return lashMaterial();
     if (n === 'hair') return hairMaterial(...HAIR[id]);
     if (n === 'rope') return cordMaterial('rope', 0x9a7c52);
