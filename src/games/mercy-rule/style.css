@@ -1,0 +1,154 @@
+/* Mercy Rule. Everything is under .mercy-rule. Painted-steel signage: bone lettering, safety yellow, red lead. */
+@font-face { font-family: 'MR Display'; src: url('./assets/fonts/big-shoulders-display-latin-900-normal.woff2') format('woff2'); font-weight: 900; font-display: swap; }
+@font-face { font-family: 'MR Display'; src: url('./assets/fonts/big-shoulders-display-latin-800-normal.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+@font-face { font-family: 'MR Text'; src: url('./assets/fonts/barlow-condensed-latin-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'MR Text'; src: url('./assets/fonts/barlow-condensed-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+
+.mercy-rule { --bone: #efe7d8; --dim: #b3aa9a; --yellow: #f3b52c; --red: #d8392b; --ink: #0c0d10; position: absolute; inset: 0; overflow: hidden; background: #050608; color: var(--bone); font: 500 18px/1.4 'MR Text', 'Arial Narrow', system-ui, sans-serif; user-select: none; -webkit-user-select: none; touch-action: none; }
+.mercy-rule * { box-sizing: border-box; }
+.mercy-rule canvas.mr-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mercy-rule.fighting { cursor: none; }
+.mercy-rule .mr-hide { display: none !important; }
+
+/* ---- over the fight */
+.mercy-rule .mr-hud { position: absolute; inset: 0; pointer-events: none; padding: max(18px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left)); transition: opacity .3s; }
+.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-touch { opacity: 0; }
+.mercy-rule .mr-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 18px; align-items: start; transition: opacity .3s; }
+.mercy-rule .mr-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; gap: 12px; }
+.mercy-rule .mr-name { font: 900 24px/1 'MR Display', Impact, sans-serif; letter-spacing: .01em; text-shadow: 0 1px 6px #000a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mercy-rule .mr-pips { color: var(--yellow); font-size: 15px; letter-spacing: 3px; text-shadow: 0 1px 4px #000; }
+.mercy-rule .mr-side.right .mr-row { flex-direction: row-reverse; }
+.mercy-rule .mr-bar { position: relative; height: 20px; background: #0b0c0ecc; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+.mercy-rule .mr-side.right .mr-bar { clip-path: polygon(0 0, 100% 0, 100% 100%, 12px 100%); }
+.mercy-rule .mr-bar i { position: absolute; inset: 2px; transform-origin: right; }
+.mercy-rule .mr-side.right .mr-bar i { transform-origin: left; }
+.mercy-rule .mr-ghost { background: #f3dcae; }
+.mercy-rule .mr-hp { background: linear-gradient(#ffffff38, #0000 45%, #0003), var(--c, #c9b27a); }
+.mercy-rule .mr-side.low .mr-hp { background: linear-gradient(#ffffff38, #0000 45%), var(--red); animation: mr-low .5s infinite alternate; }
+@keyframes mr-low { to { filter: brightness(1.6); } }
+.mercy-rule .mr-mid { text-align: center; min-width: 74px; }
+.mercy-rule .mr-clock { font: 900 46px/.86 'MR Display', Impact, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px #000b; }
+.mercy-rule .mr-clock.late { color: var(--red); }
+.mercy-rule .mr-roundn { font-size: 15px; font-weight: 600; color: var(--dim); text-shadow: 0 1px 4px #000; }
+.mercy-rule .mr-meter { position: absolute; bottom: max(22px, env(safe-area-inset-bottom)); width: min(27vw, 330px); height: 15px; background: #0b0c0ecc; transition: opacity .3s; }
+.mercy-rule .mr-meter.left { left: max(26px, env(safe-area-inset-left)); } .mercy-rule .mr-meter.right { right: max(26px, env(safe-area-inset-right)); width: min(16vw, 190px); height: 9px; }
+.mercy-rule .mr-meter i { position: absolute; inset: 2px; transform-origin: left; background: var(--c); opacity: .8; }
+.mercy-rule .mr-meter.right i { transform-origin: right; }
+.mercy-rule .mr-meter.half i { opacity: 1; }
+.mercy-rule .mr-meter.full i { background: var(--yellow); animation: mr-low .35s infinite alternate; }
+.mercy-rule .mr-meter::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #000b; }
+.mercy-rule .mr-meter span { position: absolute; bottom: 100%; left: 0; font-weight: 600; font-size: 15px; color: var(--bone); text-shadow: 0 1px 4px #000; } .mercy-rule .mr-meter.right span { left: auto; right: 0; }
+.mercy-rule .mr-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding-bottom: 14vh; }
+.mercy-rule .mr-center.low { place-content: end center; padding-bottom: 12vh; }
+.mercy-rule .mr-big { font: 900 clamp(54px, 13vw, 176px)/.84 'MR Display', Impact, sans-serif; letter-spacing: -.015em; opacity: 0; transform: scale(.94); transition: opacity .22s, transform .3s; text-shadow: 0 4px 30px #000c; text-wrap: balance; }
+.mercy-rule .mr-big.on { opacity: 1; transform: none; animation: mr-slam .2s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes mr-slam { from { transform: scale(1.7); opacity: 0; } }
+.mercy-rule .mr-big.hot { color: var(--yellow); } .mercy-rule .mr-big.blood { color: var(--red); } .mercy-rule .mr-big.calm { color: #cfe2ea; } .mercy-rule .mr-big.super { font-size: clamp(44px, 9vw, 120px); color: var(--bone); }
+.mercy-rule .mr-sub { font-size: clamp(18px, 2vw, 26px); font-weight: 600; min-height: 1.4em; text-shadow: 0 1px 8px #000; }
+.mercy-rule .mr-combo { position: absolute; left: max(30px, 5vw); top: 32%; opacity: 0; transform: translateX(-24px); transition: opacity .18s, transform .18s; text-shadow: 0 2px 14px #000c; }
+.mercy-rule .mr-combo.bad { left: auto; right: max(30px, 5vw); transform: translateX(24px); text-align: right; }
+.mercy-rule .mr-combo.on { opacity: 1; transform: none; }
+.mercy-rule .mr-combo b { display: block; font: 900 104px/.8 'MR Display', Impact, sans-serif; color: var(--yellow); animation: mr-pop .16s; } .mercy-rule .mr-combo.bad b { color: var(--red); }
+.mercy-rule .mr-combo span { font-weight: 600; font-size: 20px; white-space: pre; }
+@keyframes mr-pop { from { transform: scale(1.45); } }
+.mercy-rule .mr-calls { position: absolute; left: 0; right: 0; top: 24%; display: grid; justify-items: center; gap: 2px; }
+.mercy-rule .mr-call { font: 800 38px/1 'MR Display', Impact, sans-serif; text-shadow: 0 2px 12px #000d; animation: mr-call 1s both; } .mercy-rule .mr-call.good { color: var(--yellow); } .mercy-rule .mr-call.bad { color: #ff8d7d; }
+@keyframes mr-call { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+.mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: 13%; text-align: center; font-weight: 600; font-size: 24px; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
+.mercy-rule .mr-net { position: absolute; left: 0; right: 0; top: 96px; text-align: center; font-size: 17px; color: var(--bone); text-shadow: 0 1px 6px #000; }
+
+/* ---- phone buttons */
+.mercy-rule .mr-touch { display: none; position: absolute; inset: 0; }
+.mercy-rule .mr-hud.touching .mr-touch { display: block; }
+.mercy-rule .mr-stick { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(46px, env(safe-area-inset-bottom)); width: 148px; height: 148px; border-radius: 50%; background: #0b0c0e55; border: 2px solid #efe7d844; pointer-events: auto; touch-action: none; display: grid; place-items: center; }
+.mercy-rule .mr-knob { width: 62px; height: 62px; border-radius: 50%; background: #efe7d8aa; pointer-events: none; }
+.mercy-rule .mr-tbs { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(40px, env(safe-area-inset-bottom)); width: 268px; height: 214px; }
+.mercy-rule .mr-tb { position: absolute; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 15px; background: #0b0c0e80; border: 2px solid #efe7d866; pointer-events: auto; touch-action: none; }
+.mercy-rule .mr-tb.on { background: var(--bone); color: var(--ink); }
+.mercy-rule .mr-tb.guard { left: 0; bottom: 8px; width: 74px; height: 74px; border-color: #9fd0e8; } .mercy-rule .mr-tb.duck { left: 6px; bottom: 90px; width: 54px; height: 54px; }
+.mercy-rule .mr-tb.light { left: 88px; bottom: 0; } .mercy-rule .mr-tb.heavy { left: 162px; bottom: 26px; width: 72px; height: 72px; } .mercy-rule .mr-tb.kick { left: 90px; bottom: 72px; } .mercy-rule .mr-tb.throw { left: 164px; bottom: 106px; }
+.mercy-rule .mr-tb.special { left: 88px; bottom: 144px; border-color: var(--yellow); } .mercy-rule .mr-tb.super { left: 210px; bottom: 156px; width: 56px; height: 56px; border-color: var(--red); }
+.mercy-rule .mr-hud.touching .mr-meter { bottom: auto; top: 78px; width: 30vw; height: 9px; } .mercy-rule .mr-hud.touching .mr-meter span { display: none; }
+.mercy-rule .mr-pausebtn { position: absolute; z-index: 3; top: max(66px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: 44px; height: 44px; border: 0; background: none; color: var(--bone); font-size: 20px; opacity: .8; display: none; }
+.mercy-rule.fighting.touching .mr-pausebtn { display: block; }
+
+/* ---- menus */
+.mercy-rule .mr-screen { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; z-index: 2; animation: mr-in .25s both; padding: max(4vh, 24px) max(5vw, 22px); }
+@keyframes mr-in { from { opacity: 0; } }
+.mercy-rule .mr-screen.shade { background: linear-gradient(90deg, #06070af2 0, #06070ad0 34%, #06070a30 66%, #06070a00); }
+.mercy-rule .mr-screen.full { background: #06070ae6; }
+.mercy-rule h1, .mercy-rule h2, .mercy-rule h3 { font-family: 'MR Display', Impact, sans-serif; font-weight: 900; margin: 0; line-height: .86; text-wrap: balance; }
+.mercy-rule .mr-title { display: flex; flex-direction: column; min-height: 100%; justify-content: center; gap: 2.4vh; }
+.mercy-rule .mr-title h1 { font-size: min(17vw, 27vh, 250px); letter-spacing: -.02em; line-height: .8; margin-left: -.03em; text-transform: uppercase; }
+.mercy-rule .mr-title h1 span { display: block; }
+.mercy-rule .mr-title p { margin: 0; font-size: 24px; color: var(--dim); }
+.mercy-rule .mr-list { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.mercy-rule .mr-btn { appearance: none; border: 0; background: none; color: var(--bone); font: 800 clamp(25px, 4.1vh, 34px)/1.1 'MR Display', Impact, sans-serif; padding: clamp(4px, .8vh, 8px) 14px clamp(4px, .8vh, 8px) 0; cursor: pointer; text-align: left; transition: transform .12s, color .12s; }
+.mercy-rule .mr-btn:hover:not(:disabled), .mercy-rule .mr-btn:focus-visible { color: var(--yellow); outline: none; transform: translateX(8px); }
+.mercy-rule .mr-btn:focus-visible { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
+.mercy-rule .mr-btn:disabled { opacity: .4; cursor: default; }
+.mercy-rule .mr-btn.solid { background: var(--yellow); color: var(--ink); padding: 12px 26px; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+.mercy-rule .mr-btn.solid:hover:not(:disabled), .mercy-rule .mr-btn.solid:focus-visible { background: var(--bone); color: var(--ink); text-decoration: none; }
+.mercy-rule .mr-btn.small { font: 600 20px/1.2 'MR Text', sans-serif; color: var(--dim); } .mercy-rule .mr-btn.small:hover, .mercy-rule .mr-btn.small:focus-visible { color: var(--bone); }
+.mercy-rule .mr-sel { display: grid; grid-template-rows: 1fr auto; gap: 18px; min-height: 100%; }
+.mercy-rule .mr-who { align-self: center; max-width: 470px; }
+.mercy-rule .mr-who h2 { font-size: min(9vw, 14vh, 124px); color: var(--c); }
+.mercy-rule .mr-who .mr-real { font-size: 24px; font-weight: 600; margin: 8px 0 0; }
+.mercy-rule .mr-who .mr-from { color: var(--dim); margin: 0 0 14px; }
+.mercy-rule .mr-who blockquote { margin: 0 0 14px; font-size: 23px; font-weight: 600; line-height: 1.25; }
+.mercy-rule .mr-who p { margin: 0 0 12px; text-wrap: pretty; }
+.mercy-rule .mr-bars { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; align-items: center; margin: 10px 0; max-width: 340px; }
+.mercy-rule .mr-bars i { display: block; height: 9px; background: linear-gradient(90deg, var(--c) var(--v), #ffffff1c var(--v)); }
+.mercy-rule .mr-sp { list-style: none; margin: 0 0 14px; padding: 0; color: var(--bone); } .mercy-rule .mr-sp li { margin-bottom: 5px; }
+.mercy-rule .mr-cards { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.mercy-rule .mr-card { appearance: none; border: 0; padding: 0; cursor: pointer; background: #15171c; color: var(--bone); width: clamp(72px, min(11vw, 14vh), 138px); position: relative; transition: transform .14s; }
+.mercy-rule .mr-card img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; filter: saturate(.5) brightness(.62); transition: filter .14s; }
+.mercy-rule .mr-card span { position: absolute; left: 8px; bottom: 5px; font: 800 clamp(16px, 2vw, 23px)/1 'MR Display', Impact, sans-serif; text-shadow: 0 1px 6px #000; }
+.mercy-rule .mr-card::after { content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 4px; background: var(--c); transform: scaleX(0); transition: transform .14s; }
+.mercy-rule .mr-card.on, .mercy-rule .mr-card:hover, .mercy-rule .mr-card:focus-visible { transform: translateY(-6px); outline: none; } .mercy-rule .mr-card.on img, .mercy-rule .mr-card:hover img { filter: none; } .mercy-rule .mr-card.on::after, .mercy-rule .mr-card:focus-visible::after { transform: none; }
+.mercy-rule .mr-card em { position: absolute; right: 7px; top: 5px; font: 600 14px/1 'MR Text', sans-serif; color: var(--yellow); text-shadow: 0 1px 4px #000; }
+.mercy-rule .mr-foot { display: flex; gap: 22px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+.mercy-rule .mr-go { display: flex; gap: 18px; align-items: center; }
+.mercy-rule .mr-panel { max-width: 860px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+.mercy-rule .mr-panel h2 { font-size: clamp(48px, 7vw, 92px); }
+.mercy-rule .mr-panel p { margin: 0; font-size: 21px; max-width: 62ch; text-wrap: pretty; }
+.mercy-rule .mr-story p { font-size: 23px; line-height: 1.45; }
+.mercy-rule table { border-collapse: collapse; width: 100%; font-size: 19px; } .mercy-rule th { text-align: left; font-weight: 600; color: var(--dim); padding: 4px 12px 4px 0; } .mercy-rule td { padding: 5px 12px 5px 0; border-top: 1px solid #ffffff17; font-variant-numeric: tabular-nums; }
+.mercy-rule kbd { font: 600 16px/1 'MR Text', sans-serif; display: inline-block; min-width: 26px; text-align: center; padding: 5px 7px; margin-right: 3px; background: #efe7d8; color: #14151a; border-radius: 3px; }
+.mercy-rule .mr-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 8px 40px; }
+.mercy-rule .mr-cols > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid #ffffff17; padding: 7px 0; }
+.mercy-rule .mr-set { display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 14px 22px; align-items: center; font-size: 21px; max-width: 620px; }
+.mercy-rule .mr-set input[type=range] { width: 100%; accent-color: var(--yellow); height: 32px; }
+.mercy-rule .mr-seg { display: flex; flex-wrap: wrap; gap: 6px; } .mercy-rule .mr-seg button { appearance: none; border: 0; background: #ffffff14; color: var(--bone); font: 600 18px/1 'MR Text', sans-serif; padding: 11px 14px; cursor: pointer; } .mercy-rule .mr-seg button.on { background: var(--bone); color: var(--ink); } .mercy-rule .mr-seg button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+.mercy-rule .mr-field { font: 900 54px/1 'MR Display', Impact, sans-serif; width: 5.2ch; text-transform: uppercase; background: #ffffff10; border: 0; border-bottom: 4px solid var(--yellow); color: var(--bone); padding: 8px 12px; letter-spacing: .1em; border-radius: 0; } .mercy-rule .mr-field:focus { outline: none; background: #ffffff20; }
+.mercy-rule .mr-code { font: 900 clamp(90px, 18vw, 210px)/.8 'MR Display', Impact, sans-serif; letter-spacing: .04em; color: var(--yellow); user-select: text; -webkit-user-select: text; }
+.mercy-rule .mr-stats { display: flex; gap: 38px; flex-wrap: wrap; } .mercy-rule .mr-stats div { font-size: 18px; color: var(--dim); } .mercy-rule .mr-stats b { display: block; font: 900 60px/.9 'MR Display', Impact, sans-serif; color: var(--bone); }
+.mercy-rule .mr-err { color: #ff9a8c; min-height: 1.4em; }
+.mercy-rule .mr-load { position: absolute; inset: 0; z-index: 5; background: #050608; display: flex; flex-direction: column; justify-content: flex-end; padding: max(6vh, 28px) max(5vw, 22px); transition: opacity .5s; } .mercy-rule .mr-load.done { opacity: 0; pointer-events: none; }
+.mercy-rule .mr-load h1 { font-size: min(13vw, 30vh, 190px); margin-bottom: 18px; text-transform: uppercase; } .mercy-rule .mr-load p { margin: 0 0 10px; color: var(--dim); font-size: 21px; } .mercy-rule .mr-load div { height: 5px; background: #ffffff18; } .mercy-rule .mr-load i { display: block; height: 100%; background: var(--yellow); transform-origin: left; transform: scaleX(0); transition: transform .3s; }
+.mercy-rule .mr-task { position: absolute; left: 50%; transform: translateX(-50%); top: 108px; text-align: center; pointer-events: none; text-shadow: 0 1px 8px #000, 0 0 2px #000; font-size: 21px; width: min(92vw, 620px); } .mercy-rule .mr-task b { display: block; font: 900 36px/1.05 'MR Display', Impact, sans-serif; color: var(--yellow); } .mercy-rule .mr-task.ok b { color: #9be08a; }
+.mercy-rule .mr-vs { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; } .mercy-rule .mr-vs h2 { font-size: clamp(44px, 7vw, 96px); }
+
+
+.mercy-rule .mr-end h2 { font-size: min(15vw, 24vh, 190px); } .mercy-rule .mr-end p { max-width: 30ch; color: var(--bone); font-size: clamp(19px, 3.4vh, 28px); line-height: 1.35; text-shadow: 0 1px 8px #000; }
+
+@media (max-width: 720px), (max-height: 460px) {
+  .mercy-rule .mr-hud { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left)); }
+  .mercy-rule .mr-name { font-size: 17px; } .mercy-rule .mr-bar { height: 14px; } .mercy-rule .mr-clock { font-size: 34px; } .mercy-rule .mr-mid { min-width: 48px; } .mercy-rule .mr-roundn { display: none; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-top { gap: 8px; }
+  .mercy-rule .mr-hud.touching .mr-meter { top: 52px; } .mercy-rule .mr-combo b { font-size: 64px; } .mercy-rule .mr-combo span { font-size: 16px; } .mercy-rule .mr-call { font-size: 28px; } .mercy-rule .mr-prompt { bottom: auto; top: 86px; font-size: 19px; } .mercy-rule .mr-pausebtn { top: 44px; }
+  .mercy-rule .mr-btn { font-size: 27px; padding: 8px 12px 8px 0; } .mercy-rule .mr-who h2 { font-size: 52px; } .mercy-rule .mr-who blockquote { font-size: 20px; } .mercy-rule .mr-story p { font-size: 20px; } .mercy-rule .mr-task { top: 100px; font-size: 18px; } .mercy-rule .mr-task b { font-size: 27px; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .mercy-rule .mr-screen.shade { background: linear-gradient(0deg, #06070af5 0, #06070ae0 48%, #06070a30 84%, #06070a00); }
+  .mercy-rule .mr-tbs { transform: scale(.84); transform-origin: right bottom; right: 8px; } .mercy-rule .mr-stick { width: 118px; height: 118px; left: 10px; } .mercy-rule .mr-knob { width: 50px; height: 50px; }
+  .mercy-rule .mr-title { justify-content: flex-end; } .mercy-rule .mr-title h1 { font-size: min(34vw, 20vh); }
+  .mercy-rule .mr-sel { padding-top: 30vh; gap: 0; } .mercy-rule .mr-who { align-self: end; font-size: 17px; } .mercy-rule .mr-who p { margin-bottom: 8px; } .mercy-rule .mr-who blockquote { margin-bottom: 8px; }
+  .mercy-rule .mr-cards { flex-wrap: nowrap; width: 100%; } .mercy-rule .mr-card { flex: 1; width: auto; min-width: 0; } .mercy-rule .mr-card img { aspect-ratio: 1; }
+  .mercy-rule .mr-foot { gap: 14px; position: sticky; bottom: -24px; margin: 0 -22px -24px; padding: 14px 22px 22px; background: #06070af0; } .mercy-rule .mr-go { flex-wrap: wrap; gap: 10px 18px; }
+  .mercy-rule .mr-set { grid-template-columns: 110px 1fr; } .mercy-rule table { font-size: 16px; } .mercy-rule td, .mercy-rule th { padding-right: 7px; } .mercy-rule td:nth-child(5), .mercy-rule th:nth-child(5) { display: none; }
+}
+@media (max-height: 460px) {
+  .mercy-rule .mr-title { gap: 8px; } .mercy-rule .mr-title h1 { font-size: 76px; } .mercy-rule .mr-title h1 span { display: inline; } .mercy-rule .mr-title .mr-list { display: grid; grid-template-columns: auto auto; column-gap: 40px; justify-content: start; }
+  .mercy-rule .mr-tbs { transform: scale(.88); transform-origin: right bottom; bottom: 8px; } .mercy-rule .mr-stick { bottom: 14px; width: 128px; height: 128px; } .mercy-rule .mr-card { width: 64px; }
+}
+@media (prefers-reduced-motion: reduce) { .mercy-rule .mr-big.on, .mercy-rule .mr-combo b, .mercy-rule .mr-side.low .mr-hp, .mercy-rule .mr-meter.full i { animation: none; } }
