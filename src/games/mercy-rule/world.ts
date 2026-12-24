@@ -1,0 +1,334 @@
+// The picture of a fight: the arena, both bodies, the effects, and above all the camera. In the fight you look out of
+// your own fighter's eyes; intros, supers and endings cut away to see both.
+
+import * as THREE from 'three';
+import { Actor, damp } from './actor.ts';
+import { Fx } from './fx.ts';
+import { Post } from './post.ts';
+import type { Quality } from './quality.ts';
+import { type FighterId, STATS } from './roster.ts';
+import { type Ev, moveOf, type State } from './sim.ts';
+import { loadStage, type Stage } from './stage.ts';
+
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), M = new THREE.Matrix4();
+const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
+
+/** How much the eyes ride along with the recorded head (position, then turning) in each state. */
+const RIDE: Record<string, [number, number]> = { free: [0.35, 0], dash: [0.4, 0], duck: [0.9, 0], blk: [0.45, 0], bstun: [0.55, 0.06], parry: [0.45, 0.04], atk: [0.42, 0.05], thr: [0.6, 0.12], hit: [0.75, 0.2], stagger: [0.8, 0.24], crumple: [0.95, 0.3], air: [1, 0.55], down: [1, 0.6], getup: [1, 0.35], thrown: [1, 0.6], ko: [1, 0.8], tech: [0.6, 0.05], dizzy: [0.9, 0.35], win: [0.6, 0.1], intro: [0.5, 0] };
+
+export interface Look { fov: number; shake: number; blur: boolean; gore: boolean; bright: number }
+type Shot = { kind: 'face' | 'side' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number };
+
+export class World {
+  readonly cam = new THREE.PerspectiveCamera(64, 16 / 9, 0.045, 320);
+  readonly post: Post;
+  readonly fx = new Fx();
+  actors: Actor[] = [];
+  look: Look = { fov: 64, shake: 1, blur: true, gore: true, bright: 1 };
+  /** Seconds since the start; the arena's clock. */
+  time = 0;
+  /** Whose eyes: 0 or 1, or -1 to watch from outside. */
+  me = 0;
+  shot: Shot | null = null;
+  /** The select screen: turn the fighter by this much. */
+  turn = 0;
+  private cache = new Map<string, Promise<Actor>>();
+  private kick = new THREE.Vector3();
+  private kickV = new THREE.Vector3();
+  private shove = new THREE.Vector3();
+  private shoveV = new THREE.Vector3();
+  private shock = 0;
+  private hurt = 0;
+  private drama = 0;
+  private flash = 0;
+  private black = 1;
+  private dark = 1;
+  private aim = new THREE.Vector3(0, 1.4, 0);
+  private eyeP = new THREE.Vector3();
+  private ride = [0.35, 0];
+  private fovNow = 64;
+  private lastSt = '';
+  private castN = true;
+  private fp = false;
+  private hype = 0.25;
+
+  private constructor(readonly renderer: THREE.WebGLRenderer, readonly stage: Stage, private q: Quality) {
+    this.post = new Post(renderer, q);
+    stage.scene.add(this.fx.group);
+    // Your own head isn't drawn for you, but it should still throw a shadow.
+    const sm = renderer.shadowMap as THREE.WebGLRenderer['shadowMap'] & { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }, orig = sm.render;
+    sm.render = (l, s, c) => { const was = c.layers.mask; c.layers.enable(1); orig.call(sm, l, s, c); c.layers.mask = was; };
+  }
+
+  static async create(canvas: HTMLCanvasElement, q: Quality): Promise<World> {
+    const r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: false });
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.toneMapping = THREE.NoToneMapping;
+    r.outputColorSpace = THREE.LinearSRGBColorSpace;
+    r.info.autoReset = false;
+    return new World(r, await loadStage(r, q), q);
+  }
+
+  /** Loads a fighter once and keeps them (two copies for a mirror match). */
+  fighter(id: FighterId, copy = 0): Promise<Actor> {
+    const k = id + copy;
+    let a = this.cache.get(k);
+    if (!a) { a = Actor.load(id); this.cache.set(k, a); a.catch(() => this.cache.delete(k)); }
+    return a;
+  }
+
+  /** Puts these fighters in the cage. */
+  async cast(ids: FighterId[]): Promise<void> {
+    const list = await Promise.all(ids.map((id, i) => this.fighter(id, ids.indexOf(id) !== i ? 1 : 0)));
+    for (const a of this.actors) if (!list.includes(a)) a.group.removeFromParent();
+    this.actors = list;
+    this.castN = true;
+    for (const a of list) this.stage.scene.add(a.group);
+    // Every surface is prepared now, so nothing stutters the first time it's seen.
+    await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
+    list.forEach((a, i) => a.onStep(() => this.onStep?.(i, a)));
+  }
+  onStep: ((who: number, a: Actor) => void) | null = null;
+
+  resize(w: number, h: number, dpr: number) {
+    const q = this.q, k = Math.min(dpr, q.dpr) * q.scale;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)), false);
+    this.cam.aspect = w / Math.max(1, h);
+    this.post.resize(w * k, h * k, q);
+  }
+  setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; }
+
+  /** Fades from black. */
+  fade() { this.black = 1; this.post.cut(); }
+  setShot(kind: Shot['kind'] | null, who = 0) { this.shot = kind ? { kind, who, t: 0 } : null; this.post.cut(); }
+
+  private bump(pitch: number, yaw: number, roll: number) { this.kickV.x += pitch * this.look.shake; this.kickV.y += yaw * this.look.shake; this.kickV.z += roll * this.look.shake; }
+
+  /** What happened in the rules this step: sparks, shakes, cuts. */
+  event(e: Ev, s: State) {
+    const { fx, me } = this, p = s.p, a = this.actors[e.who], o = this.actors[1 - e.who];
+    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.fade(); this.shot = null; } return; }
+    const mine = e.who === me, dir = A.set(p[e.who].fx, 0.12, p[e.who].fz).clone();
+    const m = e.mv ? moveOf(p[e.who].id, e.mv) : null, at = o.mark(m?.v ?? 'H', a.chest, new THREE.Vector3());
+    switch (e.k) {
+      case 'hit': case 'counter': {
+        const heavy = !!e.heavy, head = (m?.v ?? 'H') === 'H' || m?.v === 'O';
+        fx.gore = this.look.gore;
+        if (mine || me < 0) fx.strike(at, dir.setY(0.25), heavy, head, 1 - p[1 - e.who].hp / STATS[p[1 - e.who].id].hp + (p[e.who].id === 'nightjar' ? 0.25 : 0));
+        o.hitFlash(heavy ? 0.9 : 0.5);
+        if (m?.zap) { fx.light(at, 0x46c8ff, 50, 0.25); fx.spray(at, UP, 24, 0x70d8ff); }
+        if (mine) { this.bump(heavy ? 1.6 : 0.5, 0, (Math.random() - 0.5) * (heavy ? 1.6 : 0.6)); this.shock = Math.max(this.shock, heavy ? 0.42 : 0.12); }
+        else if (me >= 0) {
+          const re = p[me].re, k = heavy ? 1 : 0.55;
+          this.bump(re === 'hf' ? 7 * k : re === 'hb' || re === 'hd' ? -6 * k : 2 * k, re === 'hl' ? 8 * k : re === 'hr' ? -8 * k : 0, re === 'hl' ? 6 * k : re === 'hr' ? -6 * k : (Math.random() - 0.5) * 3);
+          this.shock = Math.max(this.shock, heavy ? 1 : 0.6); this.hurt = Math.min(1, this.hurt + (e.d ?? 20) / 130);
+          if (heavy) this.flash = 0.07;
+        } else this.bump(heavy ? 1.2 : 0.4, 0, 0);
+        this.hype = Math.min(1, this.hype + (heavy ? 0.2 : 0.06));
+        break;
+      }
+      case 'armor': fx.guard(at, dir.negate(), true); break;
+      case 'block':
+        fx.guard(at.lerp(B.copy(a.chest).setY(at.y), 0.28), dir.negate(), !!e.heavy);
+        if (!mine) { this.bump(-1.6, (Math.random() - 0.5) * 3, 0); this.shoveV.z += e.heavy ? 1.6 : 0.8; this.shock = Math.max(this.shock, e.heavy ? 0.4 : 0.2); } else this.bump(0.5, 0, (Math.random() - 0.5) * 2);
+        break;
+      case 'parry': {
+        const mid = C.copy(a.chest).lerp(o.chest, 0.42).setY((a.eye.y + o.eye.y) / 2 - 0.1);
+        fx.parry(mid, dir);
+        this.shock = Math.max(this.shock, 0.5); this.flash = 0.1; this.hype = Math.min(1, this.hype + 0.3);
+        this.bump(1.4, 0, mine ? 3 : -3);
+        break;
+      }
+      case 'break': fx.ring(a.chest, 1.8, 0.4, 0xff5030); fx.light(a.chest, 0xff6030, 60, 0.35); fx.spray(a.chest, UP, 40, 0xff7040); this.flash = 0.35; this.shock = 0.9; this.drama = 0.6; break;
+      case 'tech': fx.guard(C.copy(a.chest).lerp(o.chest, 0.5), UP, true); this.bump(-2, 0, 2); break;
+      case 'slam': case 'land': {
+        const b = p[e.k === 'slam' ? 1 - e.who : e.who];
+        fx.splash(b.x, b.z, 2.4); fx.ring(C.set(b.x, 0.1, b.z), 0.7, 0.2, 0x9fb4d0);
+        const self = (e.k === 'slam' ? 1 - e.who : e.who) === me;
+        this.bump(self ? -9 : -2.4, 0, self ? 5 : (Math.random() - 0.5) * 2); this.shock = Math.max(this.shock, self ? 1 : 0.35);
+        if (self && e.k === 'slam') { this.hurt = Math.min(1, this.hurt + 0.6); this.flash = 0.05; }
+        this.hype = Math.min(1, this.hype + 0.15);
+        break;
+      }
+      case 'wall': {
+        this.stage.rattle(e.x!, e.y!, e.z!, clamp((e.d ?? 3) / 4, 0.5, 1.6));
+        if (e.who === me) { this.bump(6, 0, 3); this.shock = 0.8; }
+        break;
+      }
+      case 'step': fx.splash(p[e.who].x, p[e.who].z, 0.8); break;
+      case 'launch': this.hype = Math.min(1, this.hype + 0.2); break;
+      case 'zap': {
+        const f = () => a.tip.lh, t = new THREE.Vector3(p[e.who].x + p[e.who].fx * 5, 1.35, p[e.who].z + p[e.who].fz * 5), hit = Math.hypot(p[0].x - p[1].x, p[0].z - p[1].z) < moveOf(p[e.who].id, 's1').rch;
+        for (let i = 0; i < 3; i++) fx.bolt(f, () => (hit ? o.chest : t), 0.16 + i * 0.06, i ? 0.007 : 0.016);
+        fx.light(a.tip.lh, 0x46c8ff, 45, 0.3);
+        break;
+      }
+      case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 40, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); } break;
+      case 'super': this.drama = 1; this.hype = 1; this.setShot('face', e.who); break;
+      case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
+      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.8; this.flash = 0.3; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
+      case 'mercy': this.hype = 0.6; break;
+      case 'over': break;
+    }
+  }
+
+  /** Draws one frame. `a` is how far we are between the last two steps of the rules. */
+  frame(prev: State, s: State, a: number, dt: number) {
+    this.time += dt;
+    const { actors, me } = this, P = s.p;
+    const at = [0, 1].map((i) => {
+      const p = prev.p[i], c = P[i], far = Math.hypot(p.x - c.x, p.z - c.z) > 0.9 || prev.round !== s.round, k = far ? 1 : a;
+      const fx = p.fx + (c.fx - p.fx) * k, fz = p.fz + (c.fz - p.fz) * k, l = Math.hypot(fx, fz) || 1;
+      return { x: p.x + (c.x - p.x) * k, y: p.y + (c.y - p.y) * k, z: p.z + (c.z - p.z) * k, fx: fx / l, fz: fz / l, t: p.st === c.st && p.mv === c.mv && p.t <= c.t ? p.t + (c.t - p.t) * a : Math.max(0, c.t - 1 + a) };
+    });
+    // Close-ups, cuts.
+    if (this.shot) { this.shot.t += dt; if (this.shot.kind === 'face' && s.stop === 0) this.setShot(null); }
+    if (s.phase === 'intro') { const who = s.t < 102 ? 1 - Math.max(0, me) : Math.max(0, me); if (this.shot?.kind !== 'show' || this.shot.who !== who) this.setShot('show', who); }
+    else if (this.shot?.kind === 'show') { this.setShot(null); this.fade(); }
+    if (s.phase === 'ko' && s.winner >= 0 && s.t > (me === s.winner || me < 0 ? 62 : 96) && this.shot?.kind !== 'win') this.setShot('win', s.winner);
+    if (s.phase === 'over' && this.shot?.kind !== 'win' && this.shot?.kind !== 'pose') this.setShot('win', Math.max(0, s.winner));
+    const fp = me >= 0 && !this.shot;
+
+    actors.forEach((ac, i) => {
+      const o = actors[1 - i], see = o ? (this.shot?.kind === 'win' || this.shot?.kind === 'show' || this.shot?.kind === 'pose' ? this.cam.position : 1 - i === me && fp ? this.eyeP : o.eye) : this.cam.position;
+      ac.update(s, i, at[i], B.copy(see), o ? (l) => o.mark(l, ac.chest, D) : null, dt);
+    });
+    for (const [i, ac] of actors.entries()) {
+      // Streaks behind fast hands and feet.
+      const p = P[i], mv = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, col = p.id === 'blackout' ? 0x2a9fd0 : 0x8b95a5;
+      for (const side of [0, 1]) {
+        const limb = mv?.limb ?? '', on = mv && !s.stop && p.t > mv.s - 5 && p.t < (mv.last ?? mv.s + mv.a) + 3 && (limb[0] === (side ? 'r' : 'l') || mv.hits) ? (i === me && fp ? 0.16 : 0.42) : 0;
+        if (on || i * 2 + side < 4) this.fx.trail(i * 2 + side, ac.tip[(side ? 'r' : 'l') + (limb[1] === 'f' ? 'f' : 'h')], on, col, limb[1] === 'f' ? 0.1 : 0.07);
+      }
+    }
+
+    // ---- camera
+    const cam = this.cam;
+    for (const [x, v, st, dm] of [[this.kick, this.kickV, 190, 17], [this.shove, this.shoveV, 160, 16]] as const) { const n = Math.ceil(dt / 0.008), h = dt / n; for (let i = 0; i < n; i++) { v.addScaledVector(x, -st * h).multiplyScalar(Math.exp(-dm * h)); x.addScaledVector(v, h); } }
+    if (fp !== this.fp || this.castN) { actors.forEach((ac, i) => ac.headless(fp && i === me)); this.fp = fp; this.castN = false; this.post.cut(); this.lastSt = ''; }
+    cam.layers.set(0);
+    if (!fp) cam.layers.enable(1);
+    let fov = this.look.fov;
+    if (cam.aspect < 1) fov = Math.min(96, fov * 1.12);
+    this.post.lens.focus = 0;
+    if (fp) {
+      const p = P[me], q = at[me], ac = actors[me], op = actors[1 - me], st = STATS[p.id];
+      const r = RIDE[p.st] ?? RIDE.free, fast = r[0] > this.ride[0] ? 16 : 6;
+      const pr = this.ride[0] = damp(this.ride[0], r[0], fast, dt), rr = this.ride[1] = damp(this.ride[1], r[1], r[1] > this.ride[1] ? 12 : 5, dt);
+      // Where the eyes would be if they only glided, and where the body's head really is.
+      const base = A.set(q.x + q.fx * 0.13, st.eye, q.z + q.fz * 0.13);
+      const eye = this.eyeP.copy(base).lerp(ac.eye, pr);
+      eye.addScaledVector(B.set(q.fx, 0, q.fz), -0.09 * (1 - rr));
+      eye.y = Math.max(0.14, eye.y + 0.035);
+      const br = Math.sin(this.time * 2.2) * 0.004;
+      eye.y += br;
+      // Look at them: mostly the face and chest, following a body that goes down.
+      const want = C.copy(op.headAt).lerp(op.chest, 0.5).lerp(D.set(at[1 - me].x, 1.25, at[1 - me].z), 0.35);
+      if (this.lastSt === '') this.aim.copy(want);
+      this.aim.lerp(want, 1 - Math.exp(-dt * 13));
+      this.lastSt = p.st;
+      M.lookAt(eye, this.aim, UP);
+      Q1.setFromRotationMatrix(M);
+      Q2.copy(ac.headQ).multiply(FLIP);
+      Q1.slerp(Q2, rr);
+      const side = (this.velSide(prev, s, me)) * 0.012;
+      Q3.setFromEuler(E.set(this.kick.x * 0.32, this.kick.y * 0.32, this.kick.z * 0.32 - side));
+      cam.quaternion.copy(Q1).multiply(Q3);
+      cam.position.copy(eye).add(B.copy(this.shove).multiplyScalar(0.3).applyQuaternion(cam.quaternion));
+      this.fence(cam.position);
+      if (p.st === 'dash') fov += 5;
+      if (this.drama > 0.3 && p.mv === 'sup') fov += 6;
+      if (p.st === 'dizzy') Q3.setFromAxisAngle(B.set(0, 0, 1), Math.sin(this.time * 1.7) * 0.08), cam.quaternion.multiply(Q3);
+    } else fov = this.film(at);
+    this.fovNow = this.shot || me < 0 ? fov : damp(this.fovNow, fov, 9, dt);
+    cam.fov = this.fovNow;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+
+    // ---- mood
+    const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
+    this.shock = damp(this.shock, 0, 9, dt); this.hurt = damp(this.hurt, fp && low > 0.7 ? 0.28 + (low - 0.7) * 0.9 : 0, 2.6, dt);
+    this.drama = damp(this.drama, s.phase === 'finish' ? 0.5 : 0, s.stop ? 0 : 2.2, dt); this.flash = damp(this.flash, 0, 16, dt); this.black = damp(this.black, 0, 7, dt);
+    const calm = s.phase === 'fight' ? 0.3 : s.phase === 'finish' || s.phase === 'ko' ? 0.9 : 0.4;
+    this.hype = damp(this.hype, calm, 0.7, dt);
+    this.stage.hype.value = this.hype;
+    this.dark = damp(this.dark, this.shot?.kind === 'face' ? 0.5 : s.phase === 'finish' ? 0.62 : 1, 9, dt);
+    this.stage.setLight(this.dark);
+    const L = this.post.lens;
+    L.shock = this.shock * this.look.shake; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = this.black; L.blur = this.look.blur ? 1 : 0;
+    this.draw(dt);
+  }
+
+  private velSide(a: State, b: State, i: number) { const p = a.p[i], q = b.p[i]; return ((q.x - p.x) * -q.fz + (q.z - p.z) * q.fx) * 60; }
+  /** Keeps the camera inside the fence. */
+  private fence(p: THREE.Vector3, r = 4.5) {
+    for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4, x = Math.cos(a), z = Math.sin(a), d = p.x * x + p.z * z - r; if (d > 0) { p.x -= x * d; p.z -= z * d; } }
+  }
+
+  /** Film cameras, for everything that isn't first person. Returns the lens angle. */
+  private film(at: { x: number; y: number; z: number; fx: number; fz: number }[]): number {
+    const cam = this.cam, sh = this.shot ?? { kind: 'orbit', who: 0, t: this.time }, L = this.post.lens, i = Math.min(sh.who, this.actors.length - 1), ac = this.actors[i], q = at[i], t = sh.t;
+    L.focus = 0;
+    if (!ac) return 50;
+    const f = B.set(q.fx, 0, q.fz).clone(), r = new THREE.Vector3(-q.fz, 0, q.fx), h = ac.scale;
+    if (sh.kind === 'face') {
+      cam.position.copy(ac.headAt).addScaledVector(f, 0.92 - t * 0.35).addScaledVector(r, 0.34).add(D.set(0, -0.16, 0));
+      cam.lookAt(D.copy(ac.headAt).addScaledVector(r, -0.03).setY(ac.headAt.y + 0.02));
+      L.focus = 1; L.focusAt = cam.position.distanceTo(ac.headAt);
+      return 42;
+    }
+    if (sh.kind === 'show' || sh.kind === 'win') {
+      const win = sh.kind === 'win', a = (win ? 0.5 : i ? -0.95 : 0.95) + t * (win ? 0.07 : i ? 0.2 : -0.2), d = (win ? 2.15 : 1.75 - t * 0.22) * h, y = win ? 1.05 + Math.min(t * 0.05, 0.4) : 0.62 + t * 0.36;
+      cam.position.set(q.x, 0, q.z).addScaledVector(f, Math.cos(a) * d).addScaledVector(r, Math.sin(a) * d).setY(y * h);
+      this.fence(cam.position, 4.42);
+      cam.lookAt(D.copy(ac.chest).lerp(ac.headAt, win ? 0.45 : 0.35));
+      L.focus = 0.85; L.focusAt = cam.position.distanceTo(ac.headAt);
+      return win ? 46 : 44;
+    }
+    if (sh.kind === 'pose') {
+      // The select screen: they stand to one side, leaving room for the words.
+      const tall = cam.aspect < 1, a = 0.42 + Math.sin(t * 0.25) * 0.12, d = tall ? 3.5 : 2.75;
+      cam.position.set(q.x, 0, q.z).addScaledVector(f, Math.cos(a) * d).addScaledVector(r, Math.sin(a) * d).setY(1.28 * h);
+      this.fence(cam.position, 4.42);
+      D.set(q.x, (tall ? 0.72 : 1.12) * h, q.z);
+      if (!tall) D.addScaledVector(C.set(cam.position.z - q.z, 0, -(cam.position.x - q.x)).normalize(), -Math.min(1.15, 0.62 * cam.aspect));
+      cam.lookAt(D);
+      L.focus = 0.7; L.focusAt = d;
+      return 42;
+    }
+    const mx = (at[0].x + (at[1]?.x ?? at[0].x)) / 2, mz = (at[0].z + (at[1]?.z ?? at[0].z)) / 2;
+    if (sh.kind === 'side') {
+      const a = 0.3 + t * 0.3;
+      cam.position.set(mx, 0, mz).addScaledVector(r, Math.cos(a) * 2.7).addScaledVector(f, -Math.sin(a) * 2.7).setY(0.85 + t * 0.12);
+      this.fence(cam.position, 4.42);
+      cam.lookAt(mx, 1.05, mz);
+      return 58;
+    }
+    const a = t * 0.12;
+    cam.position.set(Math.sin(a) * 4, 1.7, Math.cos(a) * 4);
+    cam.lookAt(mx, 1.1, mz);
+    return 55;
+  }
+
+  draw(dt: number) {
+    const r = this.renderer;
+    r.info.reset();
+    this.fx.update(dt, this.cam);
+    this.stage.update(this.time, dt, this.cam);
+    r.shadowMap.autoUpdate = !this.stage.mirror(r, this.cam, []);
+    this.post.render(this.stage.scene, this.cam, this.time, dt);
+  }
+
+  dispose() {
+    for (const a of this.cache.values()) void a.then((x) => x.dispose()).catch(() => {});
+    this.fx.dispose();
+    this.post.dispose();
+    this.stage.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}
+const E = new THREE.Euler();
