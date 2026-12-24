@@ -1,0 +1,430 @@
+// Everything on the road that isn't the road: barriers, beams, pillars, laser walls, drones, mines, cells, rings,
+// pads and pickups, and the things villains leave there. Each kind is one instanced draw, refilled every frame from
+// what's near.
+
+import * as THREE from 'three';
+import { BEAM_Y, LOW_H } from '../core/course.ts';
+import type { Run } from '../core/run.ts';
+import { newFrame } from '../core/track.ts';
+import type { WorldId } from '../core/tracks.ts';
+import { trackMatrix } from './field.ts';
+import { skyMaterial, type Shared } from './glsl.ts';
+import { Kit, type Look } from './kit.ts';
+import type { Materials } from './materials.ts';
+
+/** A pool of one shape, refilled each frame. */
+class Pool {
+  readonly mesh: THREE.InstancedMesh;
+  private n = 0;
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, readonly cap: number, parent: THREE.Object3D, shadow = false) {
+    geo.setAttribute('aInst', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.InstancedMesh(geo, mat, cap);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = shadow;
+    parent.add(this.mesh);
+  }
+  begin() {
+    this.n = 0;
+  }
+  add(m: THREE.Matrix4, r = 1, g = 1, b = 1, a = 0) {
+    if (this.n >= this.cap) return;
+    m.toArray(this.mesh.instanceMatrix.array, this.n * 16);
+    const i = this.mesh.geometry.getAttribute('aInst') as THREE.InstancedBufferAttribute;
+    i.setXYZW(this.n++, r, g, b, a);
+  }
+  end() {
+    const m = this.mesh;
+    m.count = this.n;
+    m.visible = this.n > 0;
+    if (!this.n) return;
+    m.instanceMatrix.clearUpdateRanges();
+    m.instanceMatrix.addUpdateRange(0, this.n * 16);
+    m.instanceMatrix.needsUpdate = true;
+    const i = m.geometry.getAttribute('aInst') as THREE.InstancedBufferAttribute;
+    i.clearUpdateRanges();
+    i.addUpdateRange(0, this.n * 4);
+    i.needsUpdate = true;
+  }
+  dispose() {
+    this.mesh.geometry.dispose();
+    this.mesh.dispose();
+  }
+}
+
+interface Skin {
+  body: Look;
+  trim: Look;
+  dark: Look;
+  warn: string;
+  safe: string;
+}
+const SKINS: Record<WorldId, Skin> = {
+  halcyon: { body: { c: '#565a6a', rough: 0.4, metal: 0.7, pat: 'panel' }, trim: { c: '#8b90a2', rough: 0.3, metal: 0.8 }, dark: { c: '#1d1f29', rough: 0.5, metal: 0.6, pat: 'panel' }, warn: '#ff3a2a', safe: '#38e8ff' },
+  halo: { body: { c: '#a9acb0', rough: 0.45, metal: 0.6, pat: 'panel' }, trim: { c: '#d96a1c', rough: 0.4, metal: 0.4 }, dark: { c: '#33363d', rough: 0.5, metal: 0.7, pat: 'panel' }, warn: '#ff5a1c', safe: '#5fd0ff' },
+  abyss: { body: { c: '#2c5a5c', rough: 0.35, metal: 0.1, pat: 'organic' }, trim: { c: '#8a3f7c', rough: 0.4, metal: 0.1, pat: 'organic' }, dark: { c: '#122a30', rough: 0.4, metal: 0.2, pat: 'organic' }, warn: '#ff3f9a', safe: '#4dffd0' },
+  ember: { body: { c: '#8a5638', rough: 0.8, metal: 0.05, pat: 'rock' }, trim: { c: '#c9a06a', rough: 0.4, metal: 0.8, pat: 'panel' }, dark: { c: '#3a2620', rough: 0.7, metal: 0.2, pat: 'rock' }, warn: '#ff4a14', safe: '#59e6ff' },
+};
+const LIT = (c: string, g: number): Look => ({ c, glow: g, rough: 0.4 });
+
+/** Glowing see-through things share a shader; `kind` picks the drawing. */
+function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.AdditiveBlending) {
+  return skyMaterial(shared, {
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending,
+    vertexShader: `attribute vec4 aInst; flat varying vec4 vI; varying vec2 vUv; varying vec3 vP, vN, vL; varying vec3 vS;
+      void main(){ vI = aInst; vUv = uv; vL = position; vS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); vP = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `flat varying vec4 vI; varying vec2 vUv; varying vec3 vP, vN, vL; varying vec3 vS;
+      #define KIND ${kind}
+      void main(){
+        vec3 c = vec3(0.); float a = 0.; vec2 m = vUv * vS.xy; float al = clamp(vI.w, 0., 1.);
+        float fres = pow(1. - abs(dot(normalize(vN), normalize(cameraPosition - vP))), 2.);
+        #if KIND == 0
+          // Laser wall: tight horizontal beams with a hot core, and a lattice that crackles.
+          float y = fract(m.y / 1.5), d = abs(y - .5) * 1.5;
+          c = vI.rgb * (.05 / (d + .05)) * 1.5 + smoothstep(.07, .02, d) * 3.;
+          c += vI.rgb * (.10 + .35 * step(.86, vn2(vec2(m.x * .7 + uTime * 7., m.y * .7 - uTime * 3.))));
+          float e = min(m.x, vS.x - m.x); c += vI.rgb * smoothstep(.5, .0, e) * 4.;
+        #elif KIND == 1
+          // Speed ring's film: ripples running to the middle.
+          float r = length(vL.xy); float w = .5 + .5 * sin(r * 9. + uTime * 11.);
+          c = vI.rgb * (w * w * .35 + pow(r, 6.) * 1.2) * smoothstep(1., .96, r);
+        #elif KIND == 2
+          // Boost pad: chevrons rushing forward.
+          vec2 q = vec2(abs(vUv.x - .5) * 2., vUv.y); float k = fract(q.y * 4. - q.x * .8 - uTime * 3.4);
+          float ch = smoothstep(.45, .55, k) * smoothstep(1., .9, k); float e = smoothstep(1., .92, q.x) * smoothstep(0., .06, q.y) * smoothstep(1., .94, q.y);
+          c = vI.rgb * (ch * 3.2 + .25 + smoothstep(.86, .94, q.x) * 3.) * e;
+        #elif KIND == 3
+          // Shock front: a rolling wall of force, brightest along the ground.
+          float n = fbm2(vec2(m.x * .35 + vI.r, m.y * .5 - uTime * 6.)); float up = 1. - vUv.y;
+          c = vI.rgb * (pow(up, 3.) * 3.5 + smoothstep(.35, .8, n * (.4 + up)) * 2.4) + smoothstep(.9, 1., up) * 4.; c *= al;
+        #elif KIND == 4
+          // A sweeping blade of energy at head height.
+          float d = vUv.y; float n = vn2(vec2(m.x * .4 - uTime * 9., m.y * 1.2 + uTime * 5.));
+          c = vI.rgb * (pow(1. - d, 2.5) * 4. + .3 + .7 * n * (1. - d)) + smoothstep(.10, .0, d) * 5.; c *= al;
+        #elif KIND == 5
+          // Gravity well: a black heart with light falling in round it.
+          float rim = 1. - abs(dot(normalize(vN), normalize(cameraPosition - vP)));
+          float an = atan(vL.y, vL.x); float sw = .5 + .5 * sin(an * 3. + rim * 14. - uTime * 10.);
+          c = vI.rgb * pow(rim, 2.4) * (1.5 + 3. * sw) * al; a = smoothstep(.95, .55, rim) * al;
+        #elif KIND == 6
+          // Accretion disc.
+          float r = length(vUv - .5) * 2., an = atan(vUv.y - .5, vUv.x - .5);
+          float s = fbm2(vec2(an * 1.6 + r * 5. - uTime * 5., r * 9.)); float e = smoothstep(.36, .46, r) * smoothstep(1., .5, r);
+          c = mix(vI.rgb, vec3(1.), .25) * e * (s * 3.4 + .2) * al;
+        #elif KIND == 7
+          // Shield bubble / aura.
+          vec2 h = vec2(atan(vL.z, vL.x) * 5., vL.y * 5.); float hx = abs(fract(h.x + floor(h.y) * .5) - .5) + abs(fract(h.y) - .5);
+          c = vI.rgb * (fres * 2.6 + smoothstep(.8, .92, hx) * .22 * (.4 + fres)) * al;
+        #elif KIND == 8
+          // Speed cone (a craft at full tilt): thin shell of shocked air.
+          c = vI.rgb * smoothstep(1., .2, vUv.y) * pow(vUv.y, .4) * (.25 + .75 * smoothstep(.5, .9, vn2(vec2(vUv.x * 40., vUv.y * 4. - uTime * 12.)))) * al;
+        #endif
+        #if KIND == 5
+          gl_FragColor = vec4(c, a);
+        #else
+          gl_FragColor = vec4(haze(c, vP) * smoothstep(900., 500., length(vP - cameraPosition)), 1.);
+          gl_FragColor.rgb = max(gl_FragColor.rgb - haze(vec3(0.), vP), 0.);
+        #endif
+      }`,
+  });
+}
+
+const _m = new THREE.Matrix4();
+const _k = new THREE.Matrix4();
+const _e = new THREE.Euler();
+const _q = new THREE.Quaternion();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _c = new THREE.Color();
+
+export class Props {
+  readonly group = new THREE.Group();
+  private pools: Pool[] = [];
+  private own: THREE.Material[] = [];
+  private f = newFrame();
+  private warn = new THREE.Color();
+  private safe = new THREE.Color();
+  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'bubble', Pool>;
+  readonly mat: THREE.MeshStandardMaterial;
+
+  constructor(mats: Materials, shared: Shared, world: WorldId) {
+    const S = SKINS[world];
+    this.warn.set(S.warn);
+    this.safe.set(S.safe);
+    const mat = (this.mat = mats.uber({ field: true, panel: 5, rock: 9, rim: 0.65, env: 1.1, key2: 0.2 }));
+    const chrome = mats.uber({ field: true, env: 1.8, rim: 0.4, key: 'mirror', frag: 'diffuseColor.rgb = vec3(.92, .88, .96); metalnessFactor = 1.; roughnessFactor = .03; totalEmissiveRadiance = vec3(1., .35, .8) * (.05 + .5 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.) + 3. * smoothstep(.965, .99, max(abs(vObj.x) / 3.3, abs(vObj.y) / 4.2)));' });
+    const mk = (f: (k: Kit) => void) => {
+      const k = new Kit();
+      f(k);
+      return k.build();
+    };
+    const P = (g: THREE.BufferGeometry, cap: number, m: THREE.Material = mat, shadow = m === mat) => {
+      const q = new Pool(g, m, cap, this.group, shadow);
+      this.pools.push(q);
+      return q;
+    };
+    const E = (g: THREE.BufferGeometry, kind: number, cap: number, bl?: THREE.Blending) => {
+      const m = energy(shared, kind, bl);
+      if (kind === 5) {
+        m.blending = THREE.CustomBlending;
+        m.blendSrc = THREE.OneFactor;
+        m.blendDst = THREE.OneMinusSrcAlphaFactor;
+      }
+      this.own.push(m);
+      const q = new Pool(g, m, cap, this.group);
+      q.mesh.renderOrder = 55;
+      return this.pools.push(q), q;
+    };
+    const plane = (w = 1, h = 1) => new THREE.PlaneGeometry(w, h);
+    this.p = {
+      // Four metres of hurdle: a wedge of armour with a burning top edge.
+      low: P(mk((k) => {
+        k.box(3.96, LOW_H - 0.35, 1.5, S.body, 0, (LOW_H - 0.35) / 2, 0, { b: 0.16, tz: 0.45 });
+        k.box(4, 0.32, 0.55, LIT(S.warn, 4.5), 0, LOW_H - 0.2, 0, { b: 0.1 });
+        for (const x of [-1.3, 0, 1.3]) k.box(0.55, 1.1, 0.12, LIT(S.warn, 1.8), x, 0.95, 0.72, { b: 0.03, rz: 0.55, rx: -0.2 });
+        k.both(() => k.box(0.3, LOW_H + 0.1, 1.7, S.trim, 1.86, LOW_H / 2, 0, { b: 0.08, tz: 0.5 }));
+      }), 60),
+      // Four metres of overhead gantry, its belly lit as a line to get under.
+      beam: P(mk((k) => {
+        k.box(3.98, 3.4, 3, S.body, 0, BEAM_Y + 2.1, 0, { b: 0.35 });
+        k.box(4, 0.3, 2.2, LIT(S.warn, 5), 0, BEAM_Y + 0.22, 0, { b: 0.08 });
+        k.box(4, 0.7, 3.5, S.trim, 0, BEAM_Y + 3.9, 0, { b: 0.15 });
+        k.box(3.4, 1.5, 0.4, S.dark, 0, BEAM_Y + 2.1, 1.5, { b: 0.1 });
+        for (const x of [-1.1, 0, 1.1]) k.box(0.5, 1.0, 0.1, LIT(S.warn, 2.4), x, BEAM_Y + 2.1, 1.74, { b: 0.03, rz: -0.55 });
+        k.both(() => k.box(0.35, 5, 0.5, S.trim, 1.6, BEAM_Y + 6.4, 0, { b: 0.08, rz: 0.24 }));
+        k.box(3.98, 0.6, 1.4, S.dark, 0, BEAM_Y + 9, 0, { b: 0.15 });
+      }), 60),
+      // A blockhouse, unit half width 1.
+      pillar: P(mk((k) => {
+        if (world === 'ember') {
+          for (let i = 0; i < 6; i++) k.at(((i % 3) - 1) * 0.62, 0, ((i % 2) - 0.5) * 1.4, () => k.cyl(0.52, 0.16, 11 + ((i * 7) % 5), S.body, 0, 6 + ((i * 7) % 5) / 2, 0, { seg: 7 }), 0.06 * (i - 2), i, 0.05 * (i - 3));
+          k.box(1.9, 1.4, 3.2, S.dark, 0, 0.6, 0, { b: 0.3 });
+        } else if (world === 'abyss') {
+          for (let i = 0; i < 5; i++) { const x = (i - 2) * 0.4; k.tube([[x, -0.5, 0], [x * 1.1, 4, Math.sin(i) * 0.5], [x * 0.8 + 0.1, 9, Math.cos(i) * 0.7], [x * 1.15, 14 + (i % 3), 0]], (u) => 0.32 * (1 - u * 0.5), i % 2 ? S.body : S.trim, { side: 9 }); k.ball(0.32, LIT(S.warn, 3.5), x * 1.15, 14 + (i % 3), 0, { seg: 8 }); }
+          k.box(1.9, 1.2, 2.4, S.dark, 0, 0.5, 0, { b: 0.4 });
+        } else {
+          k.box(1.96, 13, 3.4, S.body, 0, 6.5, 0, { b: 0.14, tx: 0.92, tz: 0.8 });
+          k.box(2, 1.2, 4, S.dark, 0, 0.6, 0, { b: 0.12 });
+          k.box(1.7, 1.6, 2.4, S.trim, 0, 13.5, 0, { b: 0.12, tx: 0.7, tz: 0.7 });
+          for (let i = 0; i < 3; i++) k.box(1.7, 0.5, 0.3, S.dark, 0, 8.6 + i * 1.4, 1.5, { b: 0.06 });
+        }
+        // A light down each side so you can see what's left of the gap.
+        k.both(() => k.box(0.05, 11.5, 0.2, LIT(S.warn, 5), 0.985, 6.2, 1.55, { b: 0.01 }));
+        for (let i = 0; i < 3; i++) k.box(0.55, 0.5, 0.1, LIT(S.warn, 2.6), (i - 1) * 0.6, 3.2, 1.76, { b: 0.02, rz: 0.6 });
+      }), 60),
+      post: P(mk((k) => {
+        k.box(0.7, 12.4, 0.9, S.body, 0, 6.2, 0, { b: 0.14, tx: 0.7, tz: 0.7 });
+        k.box(1.1, 1.4, 1.4, S.trim, 0, 0.7, 0, { b: 0.2 });
+        for (let i = 0; i < 8; i++) k.box(0.3, 0.22, 1.0, LIT(S.warn, 4), 0, 0.75 + i * 1.5, 0, { b: 0.05 });
+      }), 60),
+      drone: P(mk((k) => {
+        // A freight drone: slab body, four ducted fans, hazard lights, somebody's shipping containers.
+        k.box(6.4, 1.5, 4.6, S.body, 0, 0, 0, { b: 0.4, tx: 0.85, tz: 0.85 });
+        k.box(5, 1.9, 3.2, S.trim, 0, -1.4, 0, { b: 0.12 });
+        k.box(5.1, 0.16, 3.3, S.dark, 0, -1.1, 0);
+        k.box(5.1, 0.16, 3.3, S.dark, 0, -1.8, 0);
+        k.box(2.2, 0.8, 1.2, S.dark, 0, 0.9, 1.6, { b: 0.2, tx: 0.7 });
+        k.box(1.9, 0.3, 0.1, LIT('#ffd9a0', 3), 0, 0.95, 2.15, { b: 0.05 });
+        for (const x of [-1, 1]) for (const z of [-1, 1]) {
+          k.ring(1.05, 0.2, S.trim, x * 3.4, 0.3, z * 2.2, { rx: Math.PI / 2, seg: 20, side: 7 });
+          k.cyl(0.95, 0.95, 0.06, LIT(S.warn, 2.2), x * 3.4, 0.2, z * 2.2, { seg: 16 });
+          k.box(0.35, 0.4, 0.35, LIT(S.warn, 7), x * 3.4, 0.62, z * 3.3, { b: 0.1 });
+        }
+        k.box(6.2, 0.18, 0.12, LIT(S.warn, 5), 0, -0.5, 2.2, { b: 0.04 });
+      }), 14),
+      mine: P(mk((k) => {
+        k.ball(1.15, S.dark, 0, 0, 0, { seg: 18 });
+        k.ring(1.2, 0.12, S.trim, 0, 0, 0, { rx: Math.PI / 2, seg: 24, side: 6 });
+        k.ball(0.5, LIT(S.warn, 7), 0, 0, 0.82, { seg: 12, sz: 0.7 });
+        k.ball(0.5, LIT(S.warn, 7), 0, 0, -0.82, { seg: 12, sz: 0.7 });
+        for (let i = 0; i < 12; i++) { const y = 1 - (i / 11) * 2; const r = Math.sqrt(Math.max(0, 1 - y * y)); const a = i * 2.4; k.at(0, 0, 0, () => k.cyl(0.16, 0.02, 0.85, S.trim, 0, 1.45, 0, { seg: 6 }), Math.acos(y) * Math.cos(a) * (r > 0 ? 1 : 1), 0, Math.acos(y) * Math.sin(a)); }
+      }), 40),
+      cell: P(mk((k) => {
+        k.lathe([[0, -1], [0.52, -0.1], [0.38, 0.32], [0, 1]], { c: S.safe, glow: 2.4, rough: 0.1 }, 0, 0, 0, { seg: 4 });
+        k.lathe([[0, -0.55], [0.24, 0], [0, 0.6]], { c: '#ffffff', glow: 5 }, 0, 0, 0, { seg: 4 });
+      }), 120),
+      ring: P(mk((k) => {
+        k.ring(4.5, 0.26, S.trim, 0, 0, 0, { seg: 48, side: 8 });
+        k.ring(4.2, 0.1, LIT(S.safe, 6), 0, 0, 0.1, { seg: 48, side: 6 });
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.box(1.3, 0.75, 0.9, S.body, Math.cos(a) * 4.6, Math.sin(a) * 4.6, 0, { rz: a + Math.PI / 2, b: 0.16 }); k.box(0.7, 0.12, 0.95, LIT(S.safe, 5), Math.cos(a) * 5.0, Math.sin(a) * 5.0, 0, { rz: a + Math.PI / 2, b: 0.03 }); }
+      }), 16),
+      repair: P(mk((k) => {
+        k.box(1.7, 0.62, 0.5, LIT('#6dff9a', 3), 0, 0, 0, { b: 0.1 });
+        k.box(0.62, 1.7, 0.5, LIT('#6dff9a', 3), 0, 0, 0, { b: 0.1 });
+        k.ring(1.5, 0.1, S.trim, 0, 0, 0, { seg: 30 });
+        k.ring(1.5, 0.05, LIT('#6dff9a', 6), 0, 0, 0, { seg: 30, ry: Math.PI / 2 });
+      }), 6),
+      ammo: P(mk((k) => {
+        for (const x of [-0.55, 0, 0.55]) { k.cyl(0.2, 0.2, 1.1, S.trim, x, -0.1, 0, { seg: 10 }); k.cyl(0.2, 0.02, 0.5, LIT('#ffb347', 5), x, 0.7, 0, { seg: 10 }); }
+        k.ring(1.5, 0.1, S.trim, 0, 0, 0, { seg: 30 });
+        k.ring(1.5, 0.05, LIT('#ffb347', 6), 0, 0, 0, { seg: 30, ry: Math.PI / 2 });
+      }), 6),
+      // A piece of the road itself, ragged and still lit.
+      slab: P(mk((k) => {
+        k.box(9, 1.7, 6, { c: '#4a4e5c', rough: 0.5, metal: 0.5, pat: 'panel' }, 0, 0.3, 0, { b: 0.2 });
+        for (let i = 0; i < 11; i++) k.box(1.6 + (i % 3) * 0.7, 1.4 + (i % 4) * 0.5, 1.6 + (i % 2), { c: '#6a5446', rough: 0.9, pat: 'rock' }, ((i * 37) % 80) / 10 - 4, -1 - (i % 3) * 0.4, ((i * 53) % 50) / 10 - 2.5, { b: 0.3, rx: i, ry: i * 2, rz: i * 0.4 });
+        k.both(() => k.box(0.3, 0.3, 6.2, LIT('#ffa63d', 5), 4.3, 1.2, 0, { b: 0.05 }));
+        for (let i = 0; i < 5; i++) k.tube([[(i - 2) * 1.7, 0, 2.8], [(i - 2) * 1.8, 0.2, 3.8], [(i - 2) * 2, -0.6 + (i % 2), 4.8]], 0.07, { c: '#a06a48', metal: 1, rough: 0.4 }, { side: 5 });
+      }), 6),
+      shard: P(mk((k) => {
+        const ice: Look = { c: '#8fdcff', rough: 0.05, metal: 0.3, glow: 0.7 };
+        for (let i = 0; i < 9; i++) { const a = i * 2.4; const l = i ? 5 + ((i * 13) % 5) : 12; k.at(Math.cos(a) * (i ? 1.1 : 0), -0.6, Math.sin(a) * (i ? 1.1 : 0), () => k.cyl(i ? 0.6 : 1.05, 0.04, l, ice, 0, l / 2, 0, { seg: 5 }), Math.sin(a) * (i ? 0.35 : 0), a, -Math.cos(a) * (i ? 0.35 : 0)); }
+      }), 12),
+      car: P(mk((k) => {
+        const c: Look = { c: '#ffffff', rough: 0.25, metal: 0.5 };
+        k.loft([{ z: -2.6, w: 0.7, h: 0.3, y: -0.1, n: 3 }, { z: -1.6, w: 1.2, h: 0.5, n: 3.4 }, { z: 0.8, w: 1.3, h: 0.6, n: 3.6 }, { z: 2.4, w: 1.1, h: 0.45, n: 3.4 }], c, { seg: 18 });
+        k.loft([{ z: -1.2, w: 0.7, h: 0.1, y: 0.4 }, { z: -0.3, w: 0.95, h: 0.42, y: 0.55, n: 3 }, { z: 1, w: 0.95, h: 0.42, y: 0.55, n: 3 }, { z: 1.8, w: 0.7, h: 0.1, y: 0.4 }], { c: '#0a1420', rough: 0.05, metal: 0.6 }, { seg: 16 });
+        k.both(() => { k.box(0.5, 0.16, 0.1, LIT('#fff2d0', 7), 0.65, 0.02, -2.4); k.box(0.7, 0.14, 0.1, LIT('#ff2a20', 7), 0.6, 0.1, 2.42); k.cyl(0.42, 0.42, 0.2, LIT('#6fe0ff', 3), 0.8, -0.55, 1.5, { seg: 14 }); k.cyl(0.42, 0.42, 0.2, LIT('#6fe0ff', 3), 0.8, -0.55, -1.4, { seg: 14 }); });
+      }), 8),
+      tent: P(mk((k) => {
+        const sk: Look = { c: '#1f4a52', rough: 0.25, metal: 0.1, pat: 'organic' };
+        const pts: [number, number, number][] = [[0, -6, 0], [0.5, 0, 0], [0.9, 5, 0.6], [0.1, 10, 1.6], [-1.2, 13.4, 2.6], [-1.4, 14.6, 4.4], [-0.3, 14.2, 5.4]];
+        k.tube(pts, (u) => 2.1 * Math.pow(1 - u, 0.6) + 0.2, sk, { side: 14, seg: 34 });
+        for (let i = 0; i < 11; i++) { const u = i / 11; k.ball(0.5 * (1 - u * 0.6), LIT('#45ffc8', 3.6), 0.9 * Math.sin(u * 3) + (i % 2 ? 0.7 : -0.7) * (1 - u * 0.6), u * 13, 1.7 * Math.pow(1 - u, 0.6) + u * 2.4, { seg: 8, sz: 0.5 }); }
+      }), 12),
+      moon: P(mk((k) => {
+        k.ball(3.5, { c: '#8d86a6', rough: 0.95, pat: 'rock' }, 0, 0, 0, { seg: 26 });
+        k.ring(4.6, 0.12, LIT('#b48bff', 5), 0, 0, 0, { rx: 1.2, seg: 44, side: 6 });
+      }), 8),
+      mirror: P(bevelPane(), 16, chrome),
+      laser: E(plane(), 0, 40),
+      film: E(new THREE.CircleGeometry(1, 40), 1, 16),
+      pad: E(plane(), 2, 16),
+      shock: E(plane(), 3, 8),
+      blade: E(plane(), 4, 6),
+      well: E(new THREE.SphereGeometry(1, 26, 18), 5, 6, THREE.NormalBlending),
+      disc: E(plane(2, 2), 6, 6),
+      bubble: E(new THREE.SphereGeometry(1, 28, 20), 7, 14),
+    };
+  }
+
+  /** The track's frame at s, then an offset, a turn and a scale. */
+  private place(run: Run, s: number, x: number, y: number, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0): THREE.Matrix4 {
+    trackMatrix(run.track, s, x, y, _m, this.f);
+    _k.compose(_p.set(0, 0, 0), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz));
+    return _m.multiply(_k);
+  }
+
+  sync(run: Run, time: number, view: number) {
+    const p = this.p;
+    for (const q of this.pools) q.begin();
+    const w = this.warn;
+    const g = this.safe;
+    const far = Math.min(view, 900);
+    for (let i = run.cursor; i < run.items.length; i++) {
+      const it = run.items[i];
+      const ds = it.s - run.s;
+      if (ds > far) break;
+      if (run.gone[i]) continue;
+      switch (it.kind) {
+        case 'low':
+        case 'beam': {
+          const n = Math.max(1, Math.round((it.w * 2) / 4));
+          const step = (it.w * 2) / n;
+          for (let j = 0; j < n; j++) (it.kind === 'low' ? p.low : p.beam).add(this.place(run, it.s, it.x - it.w + step * (j + 0.5), 0, step / 4, 1, 1));
+          break;
+        }
+        case 'pillar':
+          p.pillar.add(this.place(run, it.s, it.x, 0, it.w, 1, 1));
+          break;
+        case 'laser':
+          p.laser.add(this.place(run, it.s, it.x, 6, it.w * 2, 12, 1), w.r, w.g, w.b, 1);
+          p.post.add(this.place(run, it.s, it.x - it.w, 0));
+          p.post.add(this.place(run, it.s, it.x + it.w, 0));
+          break;
+        case 'mover': {
+          const x = run.itemX(it);
+          const v = Math.cos(run.time * it.rate * 2 + it.phase);
+          p.drone.add(this.place(run, it.s, x, 3.4 + Math.sin(time * 3 + it.phase) * 0.2, 1, 1, 1, 0, 0, -v * 0.22));
+          break;
+        }
+        case 'mine':
+          p.mine.add(this.place(run, it.s, it.x, it.y + Math.sin(time * 2.4 + it.s) * 0.3, 1.15 + 0.06 * Math.sin(time * 9 + it.s), undefined, undefined, time * 0.7, time + it.s, 0));
+          break;
+        case 'cell':
+          p.cell.add(this.place(run, it.s, it.x, it.y, 0.78, undefined, undefined, 0, time * 3.4 + it.s * 0.1, 0));
+          break;
+        case 'ring':
+          p.ring.add(this.place(run, it.s, it.x, it.y, 1, 1, 1, 0, 0, time * 0.7 + it.s));
+          p.film.add(this.place(run, it.s, it.x, it.y, 4.2, 4.2, 1), g.r, g.g, g.b, 1);
+          break;
+        case 'pad':
+          p.pad.add(this.place(run, it.s, it.x, 0.14, 9, 13, 1, -Math.PI / 2, 0, 0), g.r, g.g, g.b, 1);
+          break;
+        case 'repair':
+          p.repair.add(this.place(run, it.s, it.x, it.y, 1, 1, 1, 0, time * 2, 0));
+          break;
+        case 'ammo':
+          p.ammo.add(this.place(run, it.s, it.x, it.y, 1, 1, 1, 0, time * 2, 0));
+          break;
+      }
+    }
+    for (const b of run.bodies) {
+      if (!b.alive || b.s < run.s - 25) continue;
+      const live = b.t >= b.arm;
+      const grow = Math.min(1, b.t / Math.max(0.05, b.arm));
+      const pop = live ? Math.min(1, (b.t - b.arm) / 0.16) : 0;
+      switch (b.kind) {
+        case 'slab': {
+          const t = b.t * (live ? 5 : 1.4) + b.seed * 6;
+          p.slab.add(this.place(run, b.s, b.x, b.y, 1.05, undefined, undefined, t * 0.8, b.seed * 6, t * 0.5));
+          break;
+        }
+        case 'car': {
+          const t = b.t * (live ? 7 : 2) + b.seed * 6;
+          _c.setHSL(b.seed, 0.7, 0.5);
+          p.car.add(this.place(run, b.s, b.x, b.y, 1.5, undefined, undefined, t * 0.6, t * 0.4, t), _c.r, _c.g, _c.b, b.seed);
+          break;
+        }
+        case 'moon':
+          p.moon.add(this.place(run, b.s, b.x, b.y, 0.4 + 0.6 * grow, undefined, undefined, b.t, b.t * 1.4 + b.seed * 6, 0));
+          break;
+        case 'shard':
+          p.shard.add(this.place(run, b.s, b.x, 0, 1, live ? 0.25 + 0.75 * pop : 0.12 * grow, 1, 0, b.seed * 6, 0));
+          break;
+        case 'tentacle': {
+          const h = live ? 0.2 + 0.8 * pop : 0.08 * grow;
+          const sway = Math.sin(time * 3 + b.seed * 9) * 0.14;
+          p.tent.add(this.place(run, b.s, b.x, -1, 1, h, 1, sway * 0.5, b.x > 0 ? 0.6 : -0.6, sway));
+          break;
+        }
+        case 'mirror':
+          p.mirror.add(this.place(run, b.s, b.x, b.y, b.w / 3.3, grow, 1, 0, Math.sin(time * 1.4 + b.seed * 6) * 0.1, 0));
+          break;
+        case 'well': {
+          const k = grow * (1 + 0.06 * Math.sin(time * 12));
+          p.well.add(this.place(run, b.s, b.x, b.y, 2.3 * k), 0.78, 0.4, 1, live ? 1 : grow * 0.5);
+          p.disc.add(this.place(run, b.s, b.x, b.y, 7.5 * k, 7.5 * k, 1, 1.25, 0, 0.3), 0.78, 0.48, 1, live ? 1 : grow * 0.6);
+          break;
+        }
+        case 'shock':
+          if (b.t > b.arm - 0.25) for (let j = 0; j < 2; j++) p.shock.add(this.place(run, b.s + j * 1.4, 0, 1.7 + j * 0.6, b.w * 2, 3.4 + j * 1.2, 1), w.r, w.g, w.b, live ? 1 - j * 0.45 : 0.3);
+          break;
+        case 'sweep':
+          p.blade.add(this.place(run, b.s, 0, BEAM_Y + 6, b.w * 2.4, 12, 1), 1, 0.35, 0.3, live ? 1 : grow * 0.35);
+          break;
+        default:
+      }
+    }
+    for (const q of this.pools) q.end();
+  }
+
+  /** A shield bubble or aura, for this frame only (call between sync's begin and the draw). */
+  bubble(m: THREE.Matrix4, c: THREE.Color, a: number) {
+    this.p.bubble.add(m, c.r, c.g, c.b, a);
+    this.p.bubble.end();
+  }
+
+  dispose() {
+    for (const q of this.pools) q.dispose();
+    for (const m of this.own) m.dispose();
+    this.group.removeFromParent();
+  }
+}
+
+function bevelPane(): THREE.BufferGeometry {
+  const k = new Kit();
+  k.plate([[-3.3, -4], [-1.4, -4.2], [2.6, -4.1], [3.3, -2.2], [3.1, 3.2], [1.2, 4.2], [-2.4, 4], [-3.2, 1.6]], 0.3, { c: '#ffffff', rough: 0.03, metal: 1 }, 0, 0, 0, { b: 0.08 });
+  return k.build();
+}
