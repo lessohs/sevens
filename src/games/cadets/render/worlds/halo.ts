@@ -224,7 +224,7 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
     if (i === 4) continue;
     const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
     hx.box(2.6, 27, 3.4, HULL, Math.cos(a) * 23.5, Math.sin(a) * 23.5 + 9, 0, { rz: a, b: 0.5 });
-    hx.box(0.5, 24, 1, HOT(i % 2 ? '#5fc4ff' : '#ff8a3a', 5), Math.cos(a) * 21.8, Math.sin(a) * 21.8 + 9, 0, { rz: a, b: 0.1 });
+    hx.box(0.5, 24, 1, HOT(i % 2 ? '#5fc4ff' : '#ff8a3a', 2.2), Math.cos(a) * 21.8, Math.sin(a) * 21.8 + 9, 0, { rz: a, b: 0.1 });
     hx.box(1, 25.6, 13, DARK, Math.cos(a) * 25.4, Math.sin(a) * 25.4 + 9, 7, { rz: a, b: 0.2 });
     hx.box(2, 8, 5, RUST, Math.cos(a) * 24, Math.sin(a) * 24 + 9, 7, { rz: a, b: 0.4 });
   }
@@ -235,10 +235,13 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
 
   // The fleet that came too late, still shooting at something.
   const ships = new Field(capital(), hull, { back: 700, front: view + 1500 });
-  for (let s = 200; s < L + 1500; s += 1500) {
+  for (let s = 200; s < L + 1500; s += 900) {
     const side = r() < 0.5 ? -1 : 1;
     const o = place.at(s, side * range(r, 330, 700), range(r, 40, 260));
-    ships.add(s, o.x, o.y, o.z, o.yaw + range(r, -0.7, 0.7), range(r, 1.1, 2.4), [0.95, 0.95, 1.05], r(), range(r, -0.12, 0.12), range(r, -0.2, 0.2));
+    const yaw = o.yaw + range(r, -0.7, 0.7);
+    const k = range(r, 1.1, 2.4);
+    if (!place.clearAlong(o.x, o.z, yaw, 195 * k, 60 * k, o.y - 80 * k, o.y + 80 * k)) continue;
+    ships.add(s, o.x, o.y, o.z, yaw, k, [0.95, 0.95, 1.05], r(), range(r, -0.12, 0.12), range(r, -0.2, 0.2));
   }
   fields.push(ships.done(root));
   const shots = skyMaterial(shared, {

@@ -157,6 +157,18 @@ export class View {
     this.post.cut();
   }
 
+  /** Shaders for a world that isn't on screen yet (Survival builds the next one inside the warp). */
+  async prepare(stage: Stage) {
+    await this.renderer.compileAsync(stage.group, this.rig.cam, this.scene);
+  }
+  /** One frame with every villain in it, drawn while the screen is white, so none of them hitches later. */
+  prime(dt: number) {
+    this.action?.prime(true);
+    this.render(dt);
+    this.action?.prime(false);
+    this.post.cut();
+  }
+
   // -------------------------------------------------------------------------------------- the hangar
 
   openHangar(craft: CraftId, paint: string) {

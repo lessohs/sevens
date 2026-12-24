@@ -8,7 +8,7 @@ import { FLY } from '../core/run.ts';
 import { Music } from './music.ts';
 
 /** Sliders are 0..1; this curve makes halfway sound like half as loud. */
-const curve = (v: number) => v * v * 0.9;
+const curve = (v: number) => v * v * 1.7;
 
 export class Sound {
   private ctx: AudioContext | null = null;

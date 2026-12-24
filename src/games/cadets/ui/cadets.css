@@ -19,8 +19,8 @@
 .cadets .cx-fade{position:absolute;inset:0;background:#05070d;opacity:0;pointer-events:none}
 
 /* ------------------------------------------------------------------ HUD */
-.cadets .cx-hud{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .25s;text-shadow:0 1px 2px #000a,0 0 14px #0008;overflow:hidden}
-.cadets.flying .cx-hud{opacity:1}
+.cadets .cx-hud{position:absolute;inset:0;opacity:0;visibility:hidden;pointer-events:none;text-shadow:0 1px 2px #000a,0 0 14px #0008;overflow:hidden}
+.cadets.flying .cx-hud{opacity:1;visibility:visible;transition:opacity .25s}
 .cadets .cx-tl{position:absolute;left:calc(var(--e) + 8px);top:var(--et)}
 .cadets .cx-clock{display:block;font-size:clamp(30px,4.4vw,52px)}
 .cadets .cx-row{display:flex;align-items:center;gap:12px;margin-top:4px;min-height:22px}
@@ -107,7 +107,7 @@
 .cadets .cx-card b{display:block;font-size:clamp(34px,5.4vw,66px);color:var(--c);margin:5px 0 4px}
 .cadets .cx-card i{display:block;font:600 italic clamp(15px,1.5vw,19px)/1.2 var(--read)}.cadets .cx-card span{display:block;margin-top:9px;color:var(--dim);font-size:14px}
 .cadets .cx-card.boss b{font-size:clamp(46px,8vw,104px)}
-.cadets .cx-boss{position:absolute;left:50%;top:calc(var(--et) + 36px);width:min(56vw,760px);transform:translate(-50%,-14px);opacity:0;transition:.3s}
+.cadets .cx-boss{position:absolute;left:50%;top:calc(var(--et) + 36px);width:min(46vw,760px);transform:translate(-50%,-14px);opacity:0;transition:.3s}
 .cadets .cx-boss.on{opacity:1;transform:translate(-50%,0)}
 .cadets .cx-bn{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:5px}.cadets .cx-bn b{font-size:clamp(20px,2.5vw,32px)}.cadets .cx-bn span{color:var(--dim);font-size:13px}
 .cadets .cx-bb{position:relative;height:14px;background:#0a0f1ed0;transform:skewX(-9deg)}

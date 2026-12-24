@@ -42,7 +42,7 @@ export interface BossDef extends FoeDef {
 
 export const FOES: Record<FoeId, FoeDef> = {
   sidekick: {
-    id: 'sidekick', name: 'SIDEKICK', title: 'Eager. Replaceable.', tip: 'Free points', color: '#ff5a4d',
+    id: 'sidekick', name: 'SIDEKICK', title: 'Eager. Replaceable.', tip: 'Free points', color: '#ff8a4a',
     hp: 34, hold: 58, height: 7.5, w: 3.6, h: 4.6, score: 250, xp: 12, stay: 13, attacks: ['shot'], every: 2.6,
   },
   kelvane: {
@@ -54,7 +54,7 @@ export const FOES: Record<FoeId, FoeDef> = {
     hp: 820, hold: 64, height: 10.5, w: 6.4, h: 7, score: 1700, xp: 90, stay: 30, attacks: ['rip', 'rip', 'shock'], every: 3.2,
   },
   stutterstep: {
-    id: 'stutterstep', name: 'STUTTERSTEP', title: 'Four Places at Once', tip: 'Only one of them bleeds gold', color: '#ffe14a',
+    id: 'stutterstep', name: 'STUTTERSTEP', title: 'Four Places at Once', tip: 'Copies charge down the lanes. Be somewhere else', color: '#b6ff3a',
     hp: 520, hold: 56, height: 8, w: 4.4, h: 6, score: 1600, xp: 85, stay: 30, attacks: ['dash', 'volley', 'dash'], every: 3.0,
   },
   plumbline: {
@@ -74,7 +74,7 @@ export const FOES: Record<FoeId, FoeDef> = {
 export const BOSSES: Record<BossId, BossDef> = {
   highrise: {
     boss: true, id: 'highrise', name: 'HIGHRISE', title: 'Ninety Metres of Ego', tip: 'Hit the reactor in his chest', color: '#ff4a6a',
-    hp: 3500, hold: 128, height: 24, w: 16, h: 16, score: 20000, xp: 500, stay: Infinity, attacks: [], every: 3,
+    hp: 2900, hold: 128, height: 24, w: 16, h: 16, score: 20000, xp: 500, stay: Infinity, attacks: [], every: 3,
     phases: [
       { from: 1, line: 'MIND THE GAP', attacks: ['slam', 'cars', 'slam', 'shock'], every: 3.3 },
       { from: 0.62, line: 'ARMOUR BREACHED', attacks: ['sweep', 'slam', 'cars', 'shock'], every: 2.8 },
@@ -83,7 +83,7 @@ export const BOSSES: Record<BossId, BossDef> = {
   },
   syzygy: {
     boss: true, id: 'syzygy', name: 'SYZYGY', title: 'Empress of Falling Things', tip: 'Shoot the moons down before she throws them', color: '#b48bff',
-    hp: 3500, hold: 82, height: 15, w: 7, h: 10, score: 22000, xp: 550, stay: Infinity, attacks: [], every: 3,
+    hp: 2900, hold: 82, height: 15, w: 7, h: 10, score: 22000, xp: 550, stay: Infinity, attacks: [], every: 3,
     phases: [
       { from: 1, line: 'KNEEL', attacks: ['moons', 'wells', 'volley', 'moons'], every: 3.1 },
       { from: 0.64, line: 'UP IS A PRIVILEGE', attacks: ['flip', 'moons', 'sweep', 'wells'], every: 2.7 },
@@ -92,7 +92,7 @@ export const BOSSES: Record<BossId, BossDef> = {
   },
   fathom: {
     boss: true, id: 'fathom', name: 'OLD FATHOM', title: 'And His Whale', tip: 'When the whale breaches, dive', color: '#45ffc8',
-    hp: 3700, hold: 92, height: 17, w: 12, h: 11, score: 24000, xp: 600, stay: Infinity, attacks: [], every: 3,
+    hp: 3050, hold: 92, height: 17, w: 12, h: 11, score: 24000, xp: 600, stay: Infinity, attacks: [], every: 3,
     phases: [
       { from: 1, line: 'THE TIDE COMES IN', attacks: ['tentacles', 'shock', 'strikes', 'tentacles'], every: 3.1 },
       { from: 0.64, line: 'SHE’S HUNGRY', attacks: ['sweep', 'tentacles', 'gust', 'shock'], every: 2.7 },
@@ -101,7 +101,7 @@ export const BOSSES: Record<BossId, BossDef> = {
   },
   aureon: {
     boss: true, id: 'aureon', name: 'AUREON', title: 'Humanity’s Favourite Son', tip: 'Never fly toward the light', color: '#ffd76a',
-    hp: 4200, hold: 74, height: 13, w: 6, h: 9, score: 30000, xp: 800, stay: Infinity, attacks: [], every: 3,
+    hp: 3500, hold: 74, height: 13, w: 6, h: 9, score: 30000, xp: 800, stay: Infinity, attacks: [], every: 3,
     phases: [
       { from: 1, line: 'SMILE FOR ME', attacks: ['beams', 'dash', 'volley', 'beams'], every: 3.0 },
       { from: 0.68, line: 'I SAVED YOU PEOPLE', attacks: ['meteors', 'beams', 'sweep', 'dash'], every: 2.6 },

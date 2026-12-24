@@ -188,6 +188,12 @@ export function craftShape(id: CraftId): CraftShape {
     k.box(1.1, 0.75, 1.9, A, 0, 0.82, 1.1, { b: 0.16, tx: 0.62, tz: 0.72, sz: 0.2 });
     k.box(0.7, 0.3, 0.1, G(2.5), 0, 0.9, 0.18, { b: 0.04 });
     for (let j = 0; j < 4; j++) k.box(0.9 - j * 0.05, 0.05, 0.12, DARK, 0, 1.22 + j * 0.01, 0.8 + j * 0.26, { b: 0.02 });
+    // The back of it: a louvred heat sink with the reactor showing through.
+    k.box(1.5, 0.86, 0.16, DARK, 0, 0.1, 2.62, { b: 0.06 });
+    for (let j = 0; j < 5; j++) k.box(1.24, 0.05, 0.12, j % 2 ? METAL : HOT, 0, -0.2 + j * 0.15, 2.72, { b: 0.015, rx: 0.4 });
+    k.box(1.16, 0.6, 0.02, G(1.5), 0, 0.1, 2.69, { b: 0.005 });
+    k.box(0.5, 0.34, 0.5, DARK, 0, 0.86, 2.2, { b: 0.08 });
+    k.cyl(0.13, 0.13, 0.06, G(6), 0, 0.88, 2.48, { rx: Math.PI / 2, seg: 14 });
     sides((side, i) => {
       k.box(0.95, 0.95, 3.4, A, 1.95, 0, 0.1, { b: 0.16, tx: 0.72, tz: 0.8, sz: 0.2 });
       k.box(0.98, 0.16, 2.6, B, 1.95, 0.5, 0.3, { b: 0.05, tx: 0.8 });
@@ -335,7 +341,7 @@ export class CraftView {
     this.shape = craftShape(id);
     const { geo, pivots, jets } = this.shape;
     this.mat = mats.uber({
-      paint: this.paint, panel: 2.6, rim: 0.55, env: 1.35, key2: ghost ? 0 : 0.16, key: ghost ? 'ghost' : 'craft',
+      paint: this.paint, panel: 4.4, rim: 0.55, env: 1.35, key2: ghost ? 0 : 0.16, key: ghost ? 'ghost' : 'craft',
       transparent: ghost,
       uniforms: { uOver: { value: 0 } },
       frag: ghost
@@ -410,7 +416,7 @@ export class CraftView {
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       uniforms: { uCol: { value: this.paint.glow }, uPow: { value: 0 } },
       vertexShader: 'attribute vec2 aAge; varying vec2 vA; void main(){ vA = aAge; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec2 vA; uniform vec3 uCol; uniform float uPow; void main(){ float e = 1. - abs(vA.y * 2. - 1.); float f = pow(1. - vA.x, 1.6) * smoothstep(0., .06, vA.x); gl_FragColor = vec4(uCol * f * e * e * uPow * 1.6, 1.); }',
+      fragmentShader: 'varying vec2 vA; uniform vec3 uCol; uniform float uPow; void main(){ float e = 1. - abs(vA.y * 2. - 1.); float f = pow(clamp(1. - vA.x, 0., 1.), 1.6) * smoothstep(0., .06, vA.x); gl_FragColor = vec4(uCol * f * e * e * uPow * 1.6, 1.); }',
     });
     this.trail = new THREE.Mesh(tg, this.trailMat);
     this.trail.frustumCulled = false;

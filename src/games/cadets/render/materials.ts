@@ -214,7 +214,7 @@ if (cPat == 1 || cPat == 6 || cPat == 7) {
   // Bare plate is rugged; a painted hull is smooth, with fine shut lines.
   float coat = cPat == 1 ? 1. : .4;
   normal = cBump(normal, uv, t.xy * 2. - 1., .7 * far * coat);
-  cCavity = t.z * far * mix(.42, 1., coat);
+  cCavity = t.z * far * mix(.3, 1., coat);
   // Seams hold dirt; panels differ a little; edges beside a seam are scuffed to bare metal.
   diffuseColor.rgb *= (1. - .72 * cCavity) * mix(.96 + .08 * t.w, .84 + .3 * t.w, coat);
   roughnessFactor = clamp(roughnessFactor + (t.w - .5) * .28 * coat + cCavity * .3, .06, 1.);
@@ -248,7 +248,7 @@ if (cPat == 1 || cPat == 6 || cPat == 7) {
   vec2 g = dot(a, a) < dot(b, b) ? a : b;
   float e = max(abs(g.x), dot(abs(g), normalize(r)));
   float far = clamp(1.5 - fwidth(p.x) * 2.5, 0., 1.);
-  cCavity = smoothstep(.4, .49, e) * far;
+  cCavity = smoothstep(.4, .49, e) * far * .55;
   diffuseColor.rgb *= 1. - .7 * cCavity;
   roughnessFactor += cCavity * .3;
 }

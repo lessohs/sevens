@@ -9,6 +9,7 @@ import { MEDALS, medalFor, unlocked, unlockNeeds, type Medal, type Outcome, type
 import { Track } from '../core/track.ts';
 import { TRACKS, trackById, type TrackDef } from '../core/tracks.ts';
 import { accentOf, paintWorld } from './art.ts';
+import { pickNext, type Dir } from '../../../client/pad.ts';
 import { btn, el, icon, svg } from './dom.ts';
 import { KPH } from './hud.ts';
 
@@ -73,6 +74,26 @@ export class Menus {
       const b = (e.target as Element).closest?.('button');
       if (b && !b.dataset.quiet) this.host.soundOf('press');
     });
+  }
+
+  /** Arrow keys walk the buttons the way a controller's D-pad does. */
+  key(e: KeyboardEvent): boolean {
+    const dir = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as Record<string, Dir>)[e.key];
+    const cur = document.activeElement as HTMLElement | null;
+    if (!dir || !this.screen || (cur instanceof HTMLInputElement && (dir === 'left' || dir === 'right'))) return false;
+    const all = [...this.body.querySelectorAll<HTMLElement>('button:not([disabled]), input')].filter((b) => b.offsetWidth > 0);
+    const box = (b: HTMLElement) => {
+      const r = b.getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    };
+    if (!cur || !all.includes(cur)) (this.body.querySelector<HTMLElement>('[data-autofocus]') ?? all[0])?.focus();
+    else {
+      const rest = all.filter((b) => b !== cur);
+      rest[pickNext(box(cur), rest.map(box), dir)]?.focus();
+    }
+    document.activeElement?.scrollIntoView({ block: 'nearest' });
+    this.host.soundOf('tick');
+    return true;
   }
 
   /** Esc. False when there's nowhere further back (the game leaves). */

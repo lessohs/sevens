@@ -186,7 +186,7 @@ export class Hangar {
     const l = new Kit();
     l.cyl(5.5, 5.2, 0.5, STEEL, 0, 0.02, 0, { seg: 64 });
     l.cyl(4.7, 4.7, 0.05, { c: '#14161d', rough: 0.24, metal: 0.8, pat: 'panel' }, 0, 0.29, 0, { seg: 64 });
-    l.ring(5.05, 0.06, LIT('#48c4ff', 7), 0, 0.28, 0, { rx: Math.PI / 2, seg: 90, side: 6 });
+    l.ring(5.05, 0.05, LIT('#48c4ff', 3.6), 0, 0.28, 0, { rx: Math.PI / 2, seg: 90, side: 6 });
     l.ring(3.3, 0.02, LIT('#48c4ff', 2.4), 0, 0.32, 0, { rx: Math.PI / 2, seg: 80, side: 4 });
     for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; l.box(0.04, 0.02, i % 3 ? 0.2 : 0.5, LIT('#48c4ff', 2.4), Math.cos(a) * 3.8, 0.325, Math.sin(a) * 3.8, { ry: -a + Math.PI / 2, b: 0.005 }); }
     const lg = l.build();
@@ -207,7 +207,7 @@ export class Hangar {
         float lane = 0.; for (int i = -1; i <= 1; i++) lane += exp(-pow((p.x - float(i) * 6.) * .8, 2.)); lane *= .6 + .4 * cos(p.y * .9);
         c += vec3(.5, .62, .8) * lane * .05 * (.4 + worn) * (.3 + fr);
         c += vec3(1.3, .5, .22) * exp(-p.x * p.x * .012) * smoothstep(8., -46., p.y) * (.25 + fr) * (.5 + .7 * worn);
-        c += vec3(.12, .4, .6) * exp(-abs(length(p) - 5.6) * 1.6) * .8;
+        c += vec3(.12, .4, .6) * exp(-abs(length(p) - 5.6) * 1.3) * .3;
         float haz = step(.5, fract((p.x + p.y) * .7)) * step(abs(length(p) - 7.2), .28); c = mix(c, vec3(.95, .52, .05), haz * (.35 + .5 * worn));
         gl_FragColor = vec4(haze(c + line * .006, vP), .80 - .34 * fr * (1. - worn * .5) + line * .15);
       }`,
@@ -227,7 +227,7 @@ export class Hangar {
     const cone = skyMaterial(this.shared, {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       vertexShader: 'varying vec2 vQ; varying vec3 vN, vV; void main(){ vQ = uv; vec4 w = modelMatrix * vec4(position, 1.); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: 'varying vec2 vQ; varying vec3 vN, vV; void main(){ float e = pow(abs(dot(vN, vV)), 2.2); gl_FragColor = vec4(vec3(.55, .7, 1.) * e * pow(vQ.y, 1.7) * .13, 1.); }',
+      fragmentShader: 'varying vec2 vQ; varying vec3 vN, vV; void main(){ float e = pow(abs(dot(vN, vV)), 2.2); gl_FragColor = vec4(vec3(.55, .7, 1.) * e * pow(clamp(vQ.y, 0., 1.), 1.7) * .13, 1.); }',
     });
     const cg = new THREE.CylinderGeometry(1.5, 6.4, 15, 40, 1, true);
     const cm = new THREE.Mesh(cg, cone);
@@ -270,7 +270,7 @@ export class Hangar {
     if (this.twin) this.twin.root.visible = !id;
     if (!id) return;
     let m = this.models.get(id);
-    if (!m) this.models.set(id, (m = heroModel(id, this.mats, this.shared)));
+    if (!m) this.models.set(id, (m = heroModel(id, this.mats)));
     this.hero = new HeroView(m, this.mats, 3);
     this.hero.root.visible = true;
     this.hero.root.scale.setScalar(4.6 / (m.spec.tall / m.scale));
@@ -284,7 +284,7 @@ export class Hangar {
   frame(view: 'home' | 'craft' | 'back' | 'hero' | 'wide') {
     const g = this.goal;
     if (view === 'home') Object.assign(g, { y: 1.3, d: 15.5, h: 2.3, side: -0.35 });
-    else if (view === 'craft') Object.assign(g, { y: 1.0, d: 14, h: 4.2, side: 0.2 });
+    else if (view === 'craft') Object.assign(g, { y: 1.0, d: 20, h: 5.2, side: 0.2 });
     else if (view === 'back') Object.assign(g, { y: 1.0, d: 13, h: 3.2, side: 0.1 });
     else if (view === 'hero') Object.assign(g, { y: 2.9, d: 12.5, h: 2.6, side: 0 });
     else Object.assign(g, { y: 1.8, d: 21, h: 3, side: 0.5 });

@@ -11,6 +11,9 @@ const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 
+/** Metres ahead that can still throw a shadow into the lit patch round the player (view.ts sizes that patch). */
+const SHADOW_REACH = 210;
+
 export interface Spot {
   s: number;
   m: number[];
@@ -26,6 +29,8 @@ export class Field {
   private ss!: Float32Array;
   private lo = -1;
   private hi = -1;
+  private close = 0;
+  private full = 0;
 
   constructor(
     readonly geo: THREE.BufferGeometry,
@@ -74,6 +79,14 @@ export class Field {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.shadow;
     this.mesh.count = 0;
+    // The sun's shadow only covers the road around you: the far instances sit that pass out.
+    this.mesh.onBeforeShadow = () => {
+      this.full = this.mesh.count;
+      this.mesh.count = Math.min(this.full, this.close);
+    };
+    this.mesh.onAfterShadow = () => {
+      this.mesh.count = this.full;
+    };
     parent.add(this.mesh);
     return this;
   }
@@ -90,6 +103,9 @@ export class Field {
     let hi = Math.max(lo, this.hi < 0 ? 0 : this.hi);
     while (hi < n && ss[hi] <= to) hi++;
     while (hi > lo && ss[hi - 1] > to) hi--;
+    let near = lo;
+    while (near < hi && ss[near] < s + SHADOW_REACH) near++;
+    this.close = near - lo;
     if (lo === this.lo && hi === this.hi) return;
     this.lo = lo;
     this.hi = hi;
@@ -161,6 +177,11 @@ export class Placer {
           if (dx * dx + dz * dz < need * need) return false;
         }
       }
+    return true;
+  }
+  /** The same for something long: `half` metres either way from the middle along its own z, `r` across. */
+  clearAlong(x: number, z: number, yaw: number, half: number, r: number, y0 = -1e9, y1 = 1e9): boolean {
+    for (let t = -1; t <= 1.001; t += 0.25) if (!this.clear(x + Math.sin(yaw) * half * t, z + Math.cos(yaw) * half * t, r, y0, y1)) return false;
     return true;
   }
   /** Highest and lowest the track gets within r of a spot (for ground and roofs). null if it isn't near. */

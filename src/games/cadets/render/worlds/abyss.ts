@@ -46,8 +46,8 @@ function tree(seed: number, tint: string, glow: string): THREE.BufferGeometry {
       const w = 15 * Math.pow(1 - u, 1.7) + 4 + Math.sin(u * 9 + i) * 1.6;
       pts.push([Math.cos(a + u * 2.4) * w, u * H - 24, Math.sin(a + u * 2.4) * w]);
     }
-    k.tube(pts, (u) => 4.6 * (1 - u * 0.62), BARK, { side: 7, seg: 14 });
-    k.tube(pts.map(([x, y, z]) => [x * 1.28, y, z * 1.28] as [number, number, number]), (u) => 0.3 * (1 - u * 0.5), LIT(glow, 1.5), { side: 3, seg: 14 });
+    k.tube(pts, (u) => 4.6 * (1 - u * 0.62), BARK, { side: 6, seg: 10 });
+    k.tube(pts.map(([x, y, z]) => [x * 1.28, y, z * 1.28] as [number, number, number]), (u) => 0.3 * (1 - u * 0.5), LIT(glow, 1.5), { side: 3, seg: 9 });
   }
   // Shelves.
   for (let i = 0; i < 9; i++) {
@@ -65,7 +65,7 @@ function tree(seed: number, tint: string, glow: string): THREE.BufferGeometry {
   k.lathe([[0.5, 20], [16, 18], [34, 11], [46, 0], [44, -3], [28, 3], [10, 5], [0.5, 2]], { c: tint, rough: 0.4, pat: 'organic' }, 0, H - 26, 0, { seg: 24 });
   k.lathe([[44, H - 28.6], [28, H - 22.4], [12, H - 20.6]], LIT(glow, 0.55), 0, 0, 0, { seg: 24 });
   k.ring(45.4, 0.42, LIT(glow, 3.4), 0, H - 27, 0, { rx: Math.PI / 2, seg: 32, side: 4 });
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 20; i++) {
     const a = i * 2.4;
     const rr = 16 + (i % 6) * 5;
     const l = 10 + rnd() * 26;
@@ -118,7 +118,7 @@ function coral(kind: number): THREE.BufferGeometry {
     k.ball(9, { c: '#25506a', rough: 0.5, pat: 'organic' }, 0, 0, 0, { sy: 0.8, seg: 20 });
     k.ball(6, { c: '#25506a', rough: 0.5, pat: 'organic' }, 9, -1, 4, { sy: 0.8, seg: 16 });
     for (let i = 0; i < 24; i++) { const a = i * 2.4; const y = 1 - (i / 24) * 1.1; const w = Math.sqrt(1 - Math.min(1, y * y)); k.ball(0.75, LIT(i % 5 ? '#9fff6a' : '#ffe06a', 3.4), Math.cos(a) * w * 9, y * 7.2, Math.sin(a) * w * 9, { seg: 6 }); }
-    for (let i = 0; i < 7; i++) k.tube([[i - 3, 5, 0], [(i - 3) * 1.6, 13 + (i % 3) * 4, Math.sin(i) * 3], [(i - 3) * 2.6, 17 + (i % 3) * 6, Math.sin(i) * 7]], (u) => 0.55 * (1 - u * 0.7), LIT('#35ffd0', 1.2), { side: 5, seg: 8 });
+    for (let i = 0; i < 7; i++) k.tube([[i - 3, 5, 0], [(i - 3) * 1.6, 13 + (i % 3) * 4, Math.sin(i) * 3], [(i - 3) * 2.6, 17 + (i % 3) * 6, Math.sin(i) * 7]], (u) => 0.55 * (1 - u * 0.7), LIT('#35ffd0', 0.6), { side: 5, seg: 8 });
   }
   return k.build();
 }
@@ -163,7 +163,7 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   const showy = (s: number, pad: number) => track.within(track.loops, s, pad) || track.within(track.corks, s, pad);
 
   const inks = [['#2f9c94', '#35ffd0'], ['#7450b8', '#b06aff'], ['#a84c82', '#ff5ac0']] as const;
-  const near = 320;
+  const near = 290;
   const trees = inks.map(([a, b], i) => new Field(tree([7, 41, 133][i], a, b), live, { back: 120, front: near }, true));
   const farT = inks.map(([a, b]) => new Field(farTree(a, b), live, { back: 0, near, front: view }));
   yield 0.2;
@@ -194,10 +194,10 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   const corals = [0, 1, 2].map((i) => new Field(coral(i), live, { back: 50, front: 480 }));
   for (let s = -400; s < L + 900; s += 24 / dense)
     for (const side of [-1, 1]) {
-      const o = place.at(s + range(r, -6, 6), side * range(r, 27, 62));
+      const o = place.at(s + range(r, -6, 6), side * range(r, 32, 66));
       const lift = o.roadY - sea;
       if (lift < 46) {
-        if (place.clear(o.x, o.z, -3)) pick(r, corals).add(s, o.x, sea - 1, o.z, r() * 6.28, range(r, 0.8, 1.5) * (1 + lift * 0.018), [range(r, 0.8, 1.3), range(r, 0.8, 1.2), range(r, 0.8, 1.3)], r());
+        if (place.clear(o.x, o.z, 9 + lift * 0.3)) pick(r, corals).add(s, o.x, sea - 1, o.z, r() * 6.28, range(r, 0.8, 1.5) * (1 + lift * 0.018), [range(r, 0.8, 1.3), range(r, 0.8, 1.2), range(r, 0.8, 1.3)], r());
       } else if (r() < 0.5 && !showy(s, 40)) {
         // High road: it grows on the road itself.
         track.frame(s, f);
@@ -220,7 +220,7 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   // Living arches over the road, and roots under it holding it up.
   const ar = new Kit();
   for (const [z, w] of [[0, 1], [5, 0.7], [-4, 0.6]] as const) {
-    ar.tube([[-27, -22, z * 1.6], [-26, 6, z], [-15, 25, z * 0.6], [2, 30, 0], [17, 24, -z * 0.5], [26, 5, -z], [28, -22, -z * 1.4]], (u) => 2.6 * w * (0.7 + 0.5 * Math.abs(u - 0.5)), BARK, { side: 8, seg: 24 });
+    ar.tube([[-27, -22, z * 1.6], [-26, 6, z], [-15, 25, z * 0.6], [2, 30, 0], [17, 24, -z * 0.5], [26, 5, -z], [28, -22, -z * 1.4]], (u) => 2.6 * w * (0.7 + 0.5 * Math.abs(u - 0.5)), BARK, { side: 7, seg: 18 });
     ar.tube([[-24.6, 6, z], [-14, 23.2, z * 0.6], [2, 27.6, 0], [16, 22.4, -z * 0.5], [24.4, 5, -z]], 0.2, LIT(z ? '#ff5ad0' : '#35ffd0', 2.4), { side: 4, seg: 24 });
   }
   for (let i = 0; i < 18; i++) { const u = i / 17; const x = -20 + u * 40; const y = 27 - Math.pow(Math.abs(u - 0.5) * 2, 2.4) * 13; const l = 3 + ((i * 7) % 6); ar.tube([[x, y, 0], [x + 0.4, y - l * 0.6, 0.5], [x, y - l, 0]], 0.07, LIT('#35ffd0', 1.2), { side: 3, seg: 2 }); ar.ball(0.32, LIT(i % 3 ? '#9fffe8' : '#ffb0f0', 4), x, y - l, 0, { seg: 5 }); }
@@ -234,7 +234,7 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   for (const t of track.tunnels) for (let s = t.s0 + 12; s < t.s1 - 12; s += 17) arches.addMatrix(s, trackMatrix(track, s, 0, 0, mm, f).scale(new THREE.Vector3(r() < 0.5 ? 0.86 : -0.86, range(r, 0.72, 0.86), 2.2)), [range(r, 0.8, 1.2), 1, range(r, 0.8, 1.3)], r());
   fields.push(arches.done(root));
   const ro = new Kit();
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ro.tube([[Math.cos(a) * 3, -2, Math.sin(a) * 3], [Math.cos(a + 0.6) * 4.4, -30, Math.sin(a + 0.6) * 4.4], [Math.cos(a + 1.1) * 7, -62, Math.sin(a + 1.1) * 7], [Math.cos(a + 1.4) * 16, -100, Math.sin(a + 1.4) * 16]], (u) => 1.8 + u * 1.2, BARK, { side: 7, seg: 14 }); }
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ro.tube([[Math.cos(a) * 3, -2, Math.sin(a) * 3], [Math.cos(a + 0.6) * 4.4, -30, Math.sin(a + 0.6) * 4.4], [Math.cos(a + 1.1) * 7, -62, Math.sin(a + 1.1) * 7], [Math.cos(a + 1.4) * 16, -100, Math.sin(a + 1.4) * 16]], (u) => 1.8 + u * 1.2, BARK, { side: 6, seg: 10 }); }
   ro.tube([[4, -2, 2], [5.4, -30, -1], [3, -62, -6], [10, -100, -14]], 0.5, LIT('#35ffd0', 3), { side: 5, seg: 14 });
   const roots = new Field(ro.build(), live, { back: 120, front: 900 });
   for (let s = -300; s < L + 900; s += 78) {

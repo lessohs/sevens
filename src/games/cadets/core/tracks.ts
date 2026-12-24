@@ -117,7 +117,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.38, foes: ['plumbline', 'sidekick', 'sidekick'] },
     ],
     boss: { id: 'syzygy', at: 0.53 },
-    medals: { gold: 89, silver: 96, bronze: 111 },
+    medals: { gold: 86.5, silver: 94, bronze: 110 },
     sectors: [0.25, 0.5, 0.75],
   },
   {
@@ -154,7 +154,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.4, foes: ['specula', 'sidekick', 'sidekick'] },
     ],
     boss: { id: 'fathom', at: 0.53 },
-    medals: { gold: 81.5, silver: 89, bronze: 104 },
+    medals: { gold: 80.5, silver: 87.5, bronze: 103 },
     sectors: [0.25, 0.5, 0.75],
   },
   {

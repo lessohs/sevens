@@ -1,7 +1,6 @@
 // CADETS, put together: the loop, the menus over the live hangar, loading, a run from countdown to results, pausing,
 // Survival's warps between worlds, and choosing a graphics level this machine can hold.
 
-import * as THREE from 'three';
 import type { GameApi } from '../types.ts';
 import { loadout, type CraftId, type Loadout } from './core/craft.ts';
 import type { AnyFoe } from './core/foes.ts';
@@ -15,7 +14,6 @@ import { Track } from './core/track.ts';
 import { survivalStage, type TrackDef } from './core/tracks.ts';
 import { Controls } from './input.ts';
 import type { Tier } from './render/post.ts';
-import { TIERS } from './render/post.ts';
 import type { Stage } from './render/stage.ts';
 import { View } from './render/view.ts';
 import { Sound } from './audio/sound.ts';
@@ -64,7 +62,7 @@ export class App implements Host {
   private slowT = 0;
   private seed = 0;
   /** The next Survival stage, being built while you're in the warp. */
-  private nextStage: { gen: Generator<number, Stage, void>; def: TrackDef; track: Track; stage: Stage | null; t: number } | null = null;
+  private nextStage: { gen: Generator<number, Stage, void>; def: TrackDef; track: Track; stage: Stage | null; ready: boolean; t: number } | null = null;
   private fade = el('div', 'cx-fade');
   private avg = 16;
   private avgT = 0;
@@ -133,7 +131,8 @@ export class App implements Host {
     const loop = (now: number) => {
       if (this.gone) return;
       this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.1, (now - this.last) / 1000);
+      // The browser's frame clock can be behind ours after a long load: time never runs backwards here.
+      const dt = clamp((now - this.last) / 1000, 0, 0.1);
       this.last = now;
       if (!this.held) this.frame(dt);
     };
@@ -147,6 +146,11 @@ export class App implements Host {
     this.sound.music?.play(this.mode === 'menu' || this.mode === 'loading' || !this.def ? 'hangar' : this.def.world);
   }
   private esc(e: KeyboardEvent) {
+    if (this.mode !== 'run' && this.menus.key(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (e.key !== 'Escape') return;
     if (this.mode === 'run') {
       this.pause();
@@ -539,7 +543,7 @@ export class App implements Host {
     if (!this.nextStage) {
       const def = survivalStage(this.seed, run.stage + 1);
       const track = new Track(def.segs);
-      this.nextStage = { gen: this.view.build(def, track), def, track, stage: null, t: 0 };
+      this.nextStage = { gen: this.view.build(def, track), def, track, stage: null, ready: false, t: 0 };
       this.view.setWarp(true);
     }
     const n = this.nextStage;
@@ -547,14 +551,17 @@ export class App implements Host {
     const w = this.view.post.feel;
     // Fly into white, a tunnel of light while the next world goes up, and out through white again.
     if (n.t < 0.35) w.white = smooth(n.t / 0.35);
-    else if (!n.stage || n.t < 2.6) w.white = damp(w.white, 0, 4, dt);
+    else if (!n.ready || n.t < 2.6) w.white = damp(w.white, 0, 4, dt);
     if (n.t > 0.35 && !n.stage) {
       const until = performance.now() + 7;
       let s = n.gen.next();
       while (!s.done && performance.now() < until) s = n.gen.next();
-      if (s.done) n.stage = s.value;
+      if (s.done) {
+        n.stage = s.value;
+        void this.view.prepare(n.stage).finally(() => (n.ready = true));
+      }
     }
-    if (n.stage && n.t > 2.6) {
+    if (n.stage && n.ready && n.t > 2.6) {
       w.white = Math.min(1, w.white + dt * 4.5);
       if (w.white >= 1) {
         this.view.setWarp(false);
@@ -565,6 +572,8 @@ export class App implements Host {
         this.hud.track(n.def);
         this.sound.music?.play(n.def.world);
         this.nextStage = null;
+        this.view.sync(run, 0.001);
+        this.view.prime(dt);
       }
     }
   }
@@ -618,8 +627,6 @@ export class App implements Host {
     this.view.dispose();
     this.box.remove();
     this.api.setMenuNav(true);
-    void THREE.REVISION;
-    void TIERS;
   }
 }
 

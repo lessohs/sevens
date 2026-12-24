@@ -128,7 +128,7 @@ export function bot(run: Run, o: Input, skill = 1): Input {
   o.boost = !sharp && run.boost > (run.boosting ? 4 : 45) && bestC < 30;
   o.over = run.over >= OVER.max && run.nearestFoe() > 0;
   const tgt = run.target > 0 ? run.foes[run.target - 1] : null;
-  o.missile = !!tgt && tgt.id !== 'sidekick' && tgt.state === 'fight' && run.rack > 0 && run.lockT > 0.25 && Math.floor(run.time * 2) !== Math.floor((run.time - 1 / 120) * 2);
+  o.missile = !!tgt && tgt.id !== 'sidekick' && tgt.state === 'fight' && run.rack > 0 && run.lockT > 0.25 && run.time % 0.5 < 0.02;
   if (skill > 0.6 && shots && run.rollCool <= 0) o.roll = (goal > run.x ? 1 : -1) * (run.flip > 0.5 ? -1 : 1);
   return o;
 }

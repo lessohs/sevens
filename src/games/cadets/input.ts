@@ -4,7 +4,7 @@
 import { BTN } from '../../client/pad.ts';
 import type { GameApi } from '../types.ts';
 import { clamp } from './core/math.ts';
-import { FLY, type Input, newInput, type Run } from './core/run.ts';
+import { type Input, newInput, type Run } from './core/run.ts';
 import type { Settings } from './core/save.ts';
 
 export type Device = 'keys' | 'pad' | 'touch';
@@ -238,6 +238,5 @@ export class Controls {
   }
   destroy() {
     for (const f of this.offs) f();
-    void FLY;
   }
 }

@@ -77,8 +77,9 @@ function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.A
     fragmentShader: `flat varying vec4 vI; varying vec2 vUv; varying vec3 vP, vN, vL; varying vec3 vS;
       #define KIND ${kind}
       void main(){
-        vec3 c = vec3(0.); float a = 0.; vec2 m = vUv * vS.xy; float al = clamp(vI.w, 0., 1.);
-        float fres = pow(1. - abs(dot(normalize(vN), normalize(cameraPosition - vP))), 2.);
+        // Multisampling can read a hair outside the card, and pow() of a hair below zero is not a number.
+        vec2 uv = clamp(vUv, 0., 1.); vec3 c = vec3(0.); float a = 0.; vec2 m = uv * vS.xy; float al = clamp(vI.w, 0., 1.);
+        float fres = pow(clamp(1. - abs(dot(normalize(vN), normalize(cameraPosition - vP))), 0., 1.), 2.);
         #if KIND == 0
           // Laser wall: tight horizontal beams with a hot core, and a lattice that crackles.
           float y = fract(m.y / 1.5), d = abs(y - .5) * 1.5;
@@ -91,20 +92,20 @@ function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.A
           c = vI.rgb * (w * w * .35 + pow(r, 6.) * 1.2) * smoothstep(1., .96, r);
         #elif KIND == 2
           // Boost pad: chevrons rushing forward.
-          vec2 q = vec2(abs(vUv.x - .5) * 2., vUv.y); float k = fract(q.y * 4. - q.x * .8 - uTime * 3.4);
+          vec2 q = vec2(abs(uv.x - .5) * 2., uv.y); float k = fract(q.y * 4. - q.x * .8 - uTime * 3.4);
           float ch = smoothstep(.45, .55, k) * smoothstep(1., .9, k); float e = smoothstep(1., .92, q.x) * smoothstep(0., .06, q.y) * smoothstep(1., .94, q.y);
           c = vI.rgb * (ch * 3.2 + .25 + smoothstep(.86, .94, q.x) * 3.) * e;
         #elif KIND == 3
           // Shock front: a rolling wall of force, brightest along the ground.
-          float n = fbm2(vec2(m.x * .35 + vI.r, m.y * .5 - uTime * 6.)); float up = 1. - vUv.y;
+          float n = fbm2(vec2(m.x * .35 + vI.r, m.y * .5 - uTime * 6.)); float up = 1. - uv.y;
           c = vI.rgb * (pow(up, 3.) * 3.5 + smoothstep(.35, .8, n * (.4 + up)) * 2.4) + smoothstep(.9, 1., up) * 4.; c *= al;
         #elif KIND == 4
           // A sweeping blade of energy at head height.
-          float d = vUv.y; float n = vn2(vec2(m.x * .4 - uTime * 9., m.y * 1.2 + uTime * 5.));
+          float d = uv.y; float n = vn2(vec2(m.x * .4 - uTime * 9., m.y * 1.2 + uTime * 5.));
           c = vI.rgb * (pow(1. - d, 2.5) * 4. + .3 + .7 * n * (1. - d)) + smoothstep(.10, .0, d) * 5.; c *= al;
         #elif KIND == 5
           // Gravity well: a black heart with light falling in round it.
-          float rim = 1. - abs(dot(normalize(vN), normalize(cameraPosition - vP)));
+          float rim = clamp(1. - abs(dot(normalize(vN), normalize(cameraPosition - vP))), 0., 1.);
           float an = atan(vL.y, vL.x); float sw = .5 + .5 * sin(an * 3. + rim * 14. - uTime * 10.);
           c = vI.rgb * pow(rim, 2.4) * (1.5 + 3. * sw) * al; a = smoothstep(.95, .55, rim) * al;
         #elif KIND == 6
@@ -118,7 +119,7 @@ function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.A
           c = vI.rgb * (fres * 2.6 + smoothstep(.8, .92, hx) * .22 * (.4 + fres)) * al;
         #elif KIND == 8
           // Speed cone (a craft at full tilt): thin shell of shocked air.
-          c = vI.rgb * smoothstep(1., .2, vUv.y) * pow(vUv.y, .4) * (.25 + .75 * smoothstep(.5, .9, vn2(vec2(vUv.x * 40., vUv.y * 4. - uTime * 12.)))) * al;
+          c = vI.rgb * smoothstep(1., .2, uv.y) * pow(uv.y, .4) * (.25 + .75 * smoothstep(.5, .9, vn2(vec2(vUv.x * 40., vUv.y * 4. - uTime * 12.)))) * al;
         #endif
         #if KIND == 5
           gl_FragColor = vec4(c, a);

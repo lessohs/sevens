@@ -2,7 +2,7 @@
 // about a target is drawn on the target; anything you did well arrives in the middle for half a second and goes.
 
 import * as THREE from 'three';
-import { BOSSES, FOES, foeDef, type BossId } from '../core/foes.ts';
+import { BOSSES, foeDef, type BossId } from '../core/foes.ts';
 import { clamp, damp, fmtDelta, fmtInt, fmtTime } from '../core/math.ts';
 import { BOOST, COMBO, OVER, type Ev, type Run } from '../core/run.ts';
 import type { TrackDef } from '../core/tracks.ts';
@@ -230,7 +230,7 @@ export class Hud {
     q.d = Math.max(16, d);
     q.x = x;
     q.y = y;
-    q.vx = cls === 'pts' ? 0 : 46 + Math.random() * 40;
+    q.vx = cls === 'pts' ? 0 : -(70 + Math.random() * 45);
     q.big = big;
   }
   private say(text: string, pts: number, cls = '') {
@@ -594,8 +594,5 @@ export class Hud {
       void this.teach.offsetWidth;
     }
     show(this.teach, on >= 0);
-  }
-  get foes() {
-    return FOES;
   }
 }

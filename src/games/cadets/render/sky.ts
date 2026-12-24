@@ -255,8 +255,8 @@ void main(){
     float n = fbm2(p * vec2(.35, 1.1) + vec2(uTime * .008, 0.)), w = fbm2(p * vec2(1.2, 3.) + n * 2.);
     float a = smoothstep(.5, .85, n * .55 + w * .5) * smoothstep(.02, .2, d.y);
     float s = max(dot(d, uSunDir), 0.);
-    vec3 cl = mix(mix(vec3(.95, .82, .74), vec3(.45, .22, .32), dusk), vec3(1.7, 1.0, .55), pow(s, 3.));
-    c = mix(c, cl, a * .6);
+    vec3 cl = mix(mix(vec3(1.05, .98, .94), vec3(.62, .26, .46), dusk), vec3(1.7, 1.0, .55), pow(s, 3.));
+    c = mix(c, cl, a * .5 * smoothstep(.95, .4, d.y));
   }
   float az = atan(d.x, -d.z);
   for (int k = 0; k < 3; k++) {
@@ -266,7 +266,7 @@ void main(){
     float top = (.035 + .10 * mesa + .012 * vn2(vec2(x * 14., 1.))) * (1. - fk * .24);
     if (d.y < top && d.y > -.3) {
       float st = .85 + .15 * sin(d.y * 420. + vn2(vec2(x * 3., 7.)) * 4.);
-      vec3 b = mix(vec3(.42, .19, .13), vec3(.20, .08, .14), dusk) * st;
+      vec3 b = mix(vec3(.50, .24, .16), vec3(.20, .10, .26), dusk) * st;
       c = mix(c, mix(b, skyBase(vec3(d.x, .02, d.z)), .72 - fk * .2), .95);
     }
   }

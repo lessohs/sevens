@@ -11,19 +11,19 @@ import { finish, type Ctx, type Mood, type WorldBuilder } from './world.ts';
 export const EMBER_MOODS: [Mood, Mood] = [
   {
     sun: [0.5, 0.42, -0.75], sunCol: '#ffe0b0', sunPower: 5.0,
-    zenith: '#1c6f9c', horizon: '#ffc48a', nadir: '#a85a34', glow: '#ff9a4a', sky: 0.95,
-    fog: { density: 0.00062, fall: 0.0085, base: 0, most: 0.96, tint: '#ffe4cc' },
-    rim: '#ffd0a0', fill: ['#7fb8dc', '#b8663a', 1.25], env: 0.75,
-    grade: { exposure: 0.86, lift: '#0a0610', gain: '#fffaf0', sat: 1.16, contrast: 0.42, bloom: 0.65, rays: 0.55, raysCol: '#ffcf90' },
+    zenith: '#0a86bc', horizon: '#ffd6a0', nadir: '#b8683c', glow: '#ff9a4a', sky: 1.05,
+    fog: { density: 0.0007, fall: 0.0075, base: 0, most: 0.96, tint: '#fbe8dc' },
+    rim: '#ffd8b0', fill: ['#86ccf4', '#d8804c', 2.0], env: 0.85,
+    grade: { exposure: 0.98, lift: '#0c0a1c', gain: '#fffaf2', sat: 1.24, contrast: 0.42, bloom: 0.7, rays: 0.55, raysCol: '#ffcf90' },
     deck: 'glass', strip: ['#3fe0ff', '#ff8a2a'],
   },
   {
-    sun: [-0.12, 0.1, -1], sunCol: '#ff7a3c', sunPower: 4.4,
-    zenith: '#1a1440', horizon: '#ff5a34', nadir: '#3a1220', glow: '#ff4a14', sky: 0.95,
-    fog: { density: 0.0009, fall: 0.0075, base: 0, most: 0.97, tint: '#ffb09a' },
-    rim: '#ff7a4a', fill: ['#5a4a9c', '#8a3020', 1.0], env: 0.95,
-    grade: { exposure: 1.08, lift: '#0c0312', gain: '#fff4ea', sat: 1.2, contrast: 0.5, bloom: 0.95, rays: 0.95, raysCol: '#ff7a3a' },
-    deck: 'glass', strip: ['#ff5a1f', '#ffd03f'],
+    sun: [-0.12, 0.1, -1], sunCol: '#ff9450', sunPower: 4.2,
+    zenith: '#141a66', horizon: '#ff7a52', nadir: '#2a1444', glow: '#ff5a1c', sky: 0.95,
+    fog: { density: 0.0009, fall: 0.0075, base: 0, most: 0.97, tint: '#d8a0d0' },
+    rim: '#ff9a5a', fill: ['#6a6af0', '#7a3a68', 1.9], env: 1.0,
+    grade: { exposure: 1.08, lift: '#0c0422', gain: '#fcf4f4', sat: 1.08, contrast: 0.5, bloom: 0.95, rays: 0.95, raysCol: '#ff7a3a' },
+    deck: 'glass', strip: ['#ffb02a', '#39d8ff'],
   },
 ];
 
@@ -141,7 +141,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   const L = track.length;
   const fields: Field[] = [];
   const own: { dispose(): void }[] = [];
-  const dust = { color: ctx.def.mood ? '#b0583c' : '#e0a068', amount: 0.75 };
+  const dust = { color: ctx.def.mood ? '#7a4a78' : '#eab070', amount: 0.75 };
   const rock = mats.uber({ field: true, rock: 34, rim: 0.3, env: 0.5, dust });
   const metal = mats.uber({ field: true, rock: 20, panel: 15, rim: 0.4, dust });
   const glass = mats.uber({ field: true, rock: 20, rim: 1.2, env: 1.9, key: 'crystal', frag: 'if (cPat == 0 && vMat.z < 1.) { totalEmissiveRadiance += diffuseColor.rgb * pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.) * 5.; }' });
@@ -155,14 +155,21 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   const base = low - 26;
   const n2 = (x: number, z: number) => Math.sin(x * 0.0061 + 1.3) * Math.cos(z * 0.0053) + 0.5 * Math.sin(x * 0.013 - z * 0.011) + 0.28 * Math.sin(z * 0.027 + Math.sin(x * 0.019) * 2);
   const height = (x: number, z: number): number => {
-    const near = place.heights(x, z, 420);
+    const near = place.heights(x, z, 300);
     const dune = n2(x, z) * 17 + 11 * Math.abs(Math.sin((x + n2(x, z) * 40) * 0.021 + z * 0.008));
     if (!near) return base + dune + 18;
     // Follow the road's own height, a good way under it, and keep a trench clear beneath.
     const k = smooth((near.d - 34) / 190);
-    const under = near.lo - 30;
-    const free = Math.max(base + dune, near.lo - 40 + dune * 0.9 + 26 * smooth((near.d - 120) / 260));
+    const under = near.lo - 12;
+    const free = Math.max(base + dune, near.lo - 14 + dune * 0.9 + 22 * smooth((near.d - 90) / 200));
     return under * (1 - k) + Math.min(free, near.d < 60 ? under + 6 : free) * k;
+  };
+  /** How molten the ground is: rivers of it running beside the road, for stretches at a time. */
+  const river = (x: number, z: number): number => {
+    const near = place.heights(x, z, 130);
+    if (!near) return 0;
+    const patch = smooth((Math.sin(x * 0.0031 + 2) + Math.sin(z * 0.0043) + 0.5 * Math.sin((x + z) * 0.011) + 0.9) * 0.9);
+    return patch * smooth((near.d - 16) / 14) * (1 - smooth((near.d - 70) / 34));
   };
   const cell = 26;
   const T = 14;
@@ -175,7 +182,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
       float rip = sin(q.x * .55 + fbm2(q * .035) * 16. + q.y * .16) * smoothstep(240., 30., d);
       vec4 t = texture2D(tRock, q * .011), t2 = texture2D(tRock, q * .0031);
       vec3 sand = mix(vec3(.80, .46, .24), vec3(.62, .30, .17), t2.w) * (.86 + .1 * rip + .16 * t.w);
-      ${ctx.def.mood ? 'sand *= vec3(.62, .46, .55);' : ''}
+      ${ctx.def.mood ? 'sand *= vec3(.60, .52, 1.05);' : ''}
       vec3 rk = vec3(.26, .13, .10) * (.6 + .7 * t.w) * (1. - .6 * t.z);
       float st = smoothstep(.93, .78, wn.y + (t.w - .5) * .1);
       diffuseColor.rgb = mix(sand, rk, st);
@@ -233,7 +240,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
         nor.set([nx / l, (2 * cell) / l, nz / l], o * 3);
         // Lower than its surroundings: where the lava pools.
         const dip = (H(gi - 3, gj) + H(gi + 3, gj) + H(gi, gj - 3) + H(gi, gj + 3)) / 4 - y;
-        mat.set([Math.min(1, Math.max(0, 0.3 + dip * 0.035)), 0, 0, 0], o * 4);
+        mat.set([Math.min(1, Math.max(0, 0.3 + dip * 0.035 + river(gi * cell, gj * cell) * 0.55)), 0, 0, 0], o * 4);
         if (i < T && j < T) idx.push(o, o + N, o + 1, o + 1, o + N, o + N + 1);
       }
     const g = new THREE.BufferGeometry();
@@ -262,8 +269,9 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
         const o = place.at(s, side * range(r, x0, x1));
         const k = range(r, 0.6, 1.4) * (x0 > 300 ? 1.7 : 1);
         if (!place.clear(o.x, o.z, 62 * k)) continue;
-        const tn = range(r, 0.8, 1.2);
-        pick(r, mesas).add(s, o.x, groundAt(o.x, o.z) - 6, o.z, r() * 6.28, [k, k * range(r, 0.6, 1.25), k], [tn * range(r, 0.95, 1.1), tn, tn * range(r, 0.85, 1.05)], r());
+        const tn = range(r, 0.85, 1.3);
+        const dusk = ctx.def.mood === 1;
+        pick(r, mesas).add(s, o.x, groundAt(o.x, o.z) - 6, o.z, r() * 6.28, [k, k * range(r, 0.6, 1.25), k], dusk ? [tn * 0.72, tn * 0.78, tn * 1.35] : [tn * range(r, 0.95, 1.1), tn, tn * range(r, 0.85, 1.05)], r());
       }
   fields.push(...mesas.map((q) => q.done(root)));
   yield 0.55;
@@ -276,21 +284,22 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   const hoo = new Kit();
   for (let i = 0; i < 5; i++) hoo.lathe([[5 - i * 0.5, -14], [4, 6], [2.6, 16], [4.4, 22], [3, 30], [5, 37], [1, 42]].map(([a, b]) => [a * (0.7 + rb() * 0.5), b * (0.7 + rb() * 0.7)] as [number, number]), i % 2 ? ROCK : ROCK2, (i - 2) * 10 + rb() * 5, 0, (rb() - 0.5) * 20, { seg: 9 });
   const hoodoo = new Field(hoo.build(), rock, { back: 60, front: 1100 }, true);
-  for (let s = -400; s < L + 1000; s += 30 / dense) {
+  for (let s = -400; s < L + 1000; s += 22 / dense) {
     const side = r() < 0.5 ? -1 : 1;
-    const o = place.at(s, side * range(r, 32, 120));
+    const o = place.at(s, side * range(r, 40, 130));
     const kind = r() < 0.62 ? bould : hoodoo;
-    if (!place.clear(o.x, o.z, 14)) continue;
-    kind.add(s, o.x, groundAt(o.x, o.z), o.z, r() * 6.28, range(r, 0.7, 2.1), [range(r, 0.8, 1.2), range(r, 0.8, 1.1), range(r, 0.8, 1.1)], r());
+    const k = range(r, 0.7, 2.1);
+    if (!place.clear(o.x, o.z, 22 * k)) continue;
+    kind.add(s, o.x, groundAt(o.x, o.z), o.z, r() * 6.28, k, [range(r, 0.8, 1.2), range(r, 0.8, 1.1), range(r, 0.8, 1.1)], r());
   }
   fields.push(bould.done(root), hoodoo.done(root));
 
   const gems = [crystals('#35d8ff', 3), crystals('#ff5a9a', 19), crystals('#ffb030', 51)].map((g) => new Field(g, glass, { back: 60, front: view }));
-  for (let s = -300; s < L + 1100; s += 64 / dense) {
+  for (let s = -300; s < L + 1100; s += 44 / dense) {
     const side = r() < 0.5 ? -1 : 1;
-    const o = place.at(s, side * range(r, 34, 210));
-    const k = range(r, 0.6, 2.2);
-    if (!place.clear(o.x, o.z, 13 * k)) continue;
+    const o = place.at(s, side * range(r, 42, 210));
+    const k = range(r, 0.5, 2.2);
+    if (!place.clear(o.x, o.z, 24 * k)) continue;
     // Colours come in seams, not confetti.
     gems[Math.floor(s / 900 + 30) % 3].add(s, o.x, groundAt(o.x, o.z) - 2, o.z, r() * 6.28, k, [1, 1, 1], r());
   }
@@ -317,15 +326,21 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   // The dead: ships and older things.
   const hulks = new Field(hulk(), metal, { back: 260, front: view + 500 }, true);
   const bones = new Field(titan(), rock, { back: 200, front: view + 200 }, true);
-  for (let s = 380, i = 0; s < L + 1200; s += range(r, 620, 980), i++) {
+  for (let s = 380, i = 0; s < L + 1200; s += range(r, 300, 460), i++) {
     const side = i % 2 ? 1 : -1;
     const big = i % 3 !== 2;
-    const o = place.at(s, side * range(r, big ? 150 : 110, big ? 300 : 210));
-    const k = big ? range(r, 1, 1.9) : range(r, 1.1, 2);
-    if (!place.clear(o.x, o.z, big ? 80 * k : 60 * k)) continue;
+    const o = place.at(s, side * range(r, big ? 105 : 90, big ? 230 : 170));
+    const k = big ? range(r, 0.8, 1.7) : range(r, 0.9, 1.7);
+    // They're long: try a few ways round until one clears the road from end to end.
+    let yaw = NaN;
+    for (let n = 0; n < 7 && Number.isNaN(yaw); n++) {
+      const q = o.yaw + range(r, -0.75, 0.75) + (r() < 0.5 ? Math.PI : 0);
+      if (place.clearAlong(o.x, o.z, q, (big ? 150 : 135) * k, (big ? 44 : 34) * k)) yaw = q;
+    }
+    if (Number.isNaN(yaw)) continue;
     const y = groundAt(o.x, o.z);
-    if (big) hulks.add(s, o.x, y + 6 * k, o.z, r() * 6.28, k, [1, 0.96, 0.9], r(), range(r, -0.24, -0.1), range(r, -0.35, 0.35));
-    else bones.add(s, o.x, y - 6, o.z, r() * 6.28, k, [1, 1, 1], r());
+    if (big) hulks.add(s, o.x, y + 6 * k, o.z, yaw, k, [1, 0.96, 0.9], r(), range(r, -0.24, -0.1), range(r, -0.35, 0.35));
+    else bones.add(s, o.x, y - 6, o.z, yaw, k, [1, 1, 1], r());
   }
   fields.push(hulks.done(root), bones.done(root));
 

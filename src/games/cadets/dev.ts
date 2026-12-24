@@ -102,7 +102,7 @@ export function install(app: App, q: URLSearchParams) {
       g.matrixAutoUpdate = false;
       trackMatrix(v.stage!.track, app.run!.s, 0, 0, g.matrix);
       ids.forEach((id, i) => {
-        const m = heroModel(id, v.mats, v.shared);
+        const m = heroModel(id, v.mats);
         const h = new HeroView(m, v.mats, i);
         h.root.visible = true;
         h.root.scale.multiplyScalar(tall / m.spec.tall);

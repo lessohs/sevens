@@ -144,14 +144,9 @@ export class Post {
 
   render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, sunDir: THREE.Vector3, time: number, dt: number, heat: THREE.Vector4) {
     const r = this.renderer;
-    const T = TIERS[this.tier];
     r.setRenderTarget(this.main);
     r.clear();
     r.render(scene, cam);
-    this.scene3d(scene, cam, sunDir, time, dt, heat, T);
-  }
-
-  private scene3d(_s: THREE.Scene, cam: THREE.PerspectiveCamera, sunDir: THREE.Vector3, time: number, dt: number, heat: THREE.Vector4, T: (typeof TIERS)[Tier]) {
     const u = this.final.uniforms;
     // Bloom: down the chain, and back up adding each level.
     let src: THREE.Texture = this.main.texture;
@@ -236,7 +231,6 @@ export class Post {
       su[i].set(this.p.x * 0.5 + 0.5, this.p.y * 0.5 + 0.5, (Math.sqrt(k) * 46 * s.power) / dist, near ? (1 - k) * Math.min(1, s.power) * 0.05 : 0);
     });
     this.pass(this.final, null);
-    void T;
   }
 
   private free() {

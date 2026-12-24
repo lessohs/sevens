@@ -2,7 +2,7 @@
 // bar at a time a moment ahead of the clock, and what it writes depends on how hot things are: calm is bass and pulse,
 // a good chain brings the drums and arpeggio in, and a boss gets everything at once.
 
-import { clamp, clamp01, damp, rng } from '../core/math.ts';
+import { clamp, clamp01, damp } from '../core/math.ts';
 import type { WorldId } from '../core/tracks.ts';
 
 export type Score = WorldId | 'hangar';
@@ -50,7 +50,6 @@ export class Music {
   private lp: BiquadFilterNode;
   private pump: GainNode;
   private echo: DelayNode;
-  private r = rng(9);
   /** Time of the last kick, for lights that move with it. */
   kickAt = 0;
 
@@ -154,7 +153,6 @@ export class Music {
     if (this.boss && i % 8 === 0) this.synth('sawtooth', this.hz(s, chord, -1), t, six * 5, 0.1, 900, false, 0);
     // A crash at the top of every eighth bar once it's going.
     if (i === 0 && bar % 8 === 0 && h > 0.35) this.crash(t);
-    void this.r;
   }
 
   private env(t: number, a: number, dur: number, v: number): GainNode {

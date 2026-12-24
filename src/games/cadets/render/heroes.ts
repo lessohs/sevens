@@ -4,7 +4,6 @@
 import * as THREE from 'three';
 import type { AnyFoe } from '../core/foes.ts';
 import { clamp, damp } from '../core/math.ts';
-import type { Shared } from './glsl.ts';
 import { Kit, type Look } from './kit.ts';
 import type { Materials } from './materials.ts';
 
@@ -96,6 +95,7 @@ function body(k: Kit, b: Build, d: Dress, female = false) {
     k.bones(shin, () =>
       k.at(P[shin].x, P[shin].y, 0, () => {
         k.ball(b.leg * 0.78, d.suit2, 0, 0, 0.01, { seg: 10 });
+        k.ball(b.leg * 0.98, d.boot, 0, -b.shin * 0.07, 0.015, { seg: 14, sy: 0.9 });
         limb(k, b.shin, [b.leg * 0.76, b.leg * 0.92, b.leg * 0.78, b.leg * 0.52, b.leg * 0.46], d.boot, { bulge: [0, -0.02, -0.018, 0, 0] });
         k.loft([{ z: -0.05, w: b.leg * 0.92, h: b.leg * 0.92 }, { z: 0.05, w: b.leg * 0.98, h: b.leg * 0.98 }], d.boot, { rx: Math.PI / 2, y: -b.shin * 0.12, seg: 14 });
         // The foot points down: they're flying.
@@ -156,6 +156,8 @@ export interface HeroSpec {
   cape?: { inside: string; outside: string; len: number; width: number; glow?: string; ragged?: number };
   windows?: boolean;
   make(k: Kit, b: Build): void;
+  /** Wears something long: legs together under it. */
+  gown?: boolean;
   /** How it holds itself when it isn't attacking. */
   stance: 'hover' | 'run' | 'inverted' | 'arms' | 'regal' | 'wade' | 'ride';
 }
@@ -168,13 +170,16 @@ const GLOW = (c: string, g = 5): Look => ({ c, glow: g, rough: 0.4 });
 export const HEROES: Record<AnyFoe, HeroSpec> = {
   sidekick: {
     build: KID, tall: 10.5, stance: 'hover',
-    cape: { outside: '#ffd23f', inside: '#ff8a1f', len: 0.85, width: 0.62 },
+    cape: { outside: '#ff7a3c', inside: '#ffb25e', len: 0.8, width: 0.6, ragged: 0.15 },
     make(k, b) {
-      const d = { suit: SUIT('#e8383a'), suit2: SUIT('#2255d8'), glove: ARM('#ffd23f', 0.2, 0.4), boot: ARM('#ffd23f', 0.2, 0.4), skin: SKIN('#c98a62') };
+      const d = { suit: SUIT('#f1ead8', 0.1, 0.4), suit2: SUIT('#5a2a5e'), glove: ARM('#22b8a0', 0.2, 0.4), boot: ARM('#22b8a0', 0.2, 0.4), skin: SKIN('#c98a62') };
       body(k, b, d);
-      headOf(k, b, { skin: d.skin, eye: '#ffffff', mask: SUIT('#2255d8'), hair: (q, r) => shards(q, 7, (i) => ({ x: (i - 3) * r * 0.22, y: r * 0.85, z: -r * 0.1 + (i % 2) * r * 0.2, rx: 0.5 - (i % 2) * 0.3, rz: -(i - 3) * 0.24, l: r * (0.9 + (i % 3) * 0.3), w: r * 0.24 }), { c: '#2a1710', rough: 0.6 }) });
+      headOf(k, b, { skin: d.skin, eye: '#ffffff', mask: SUIT('#22b8a0'), hair: (q, r) => shards(q, 7, (i) => ({ x: (i - 3) * r * 0.22, y: r * 0.85, z: -r * 0.1 + (i % 2) * r * 0.2, rx: 0.5 - (i % 2) * 0.3, rz: -(i - 3) * 0.24, l: r * (0.9 + (i % 3) * 0.3), w: r * 0.24 }), { c: '#2a1710', rough: 0.6 }) });
       k.bones(B.chest, () => {
-        k.plate([[0, 0.1], [0.095, 0.03], [0.06, -0.09], [-0.06, -0.09], [-0.095, 0.03]], 0.03, GLOW('#ffd23f', 1.6), 0, b.torso * 0.72, b.chest * 0.8);
+        // A racing stripe, elbow to elbow, and a big stiff collar.
+        k.box(b.chest * 1.7, 0.07, 0.05, ARM('#ff7a3c', 0.2, 0.35), 0, b.torso * 0.62, b.chest * 0.74, { b: 0.015, rz: 0.22 });
+        k.box(b.chest * 1.7, 0.03, 0.05, ARM('#22b8a0', 0.2, 0.35), 0, b.torso * 0.53, b.chest * 0.72, { b: 0.01, rz: 0.22 });
+        k.both(() => k.plate([[0, 0], [0.13, 0.05], [0.16, 0.24], [0.05, 0.12]], 0.03, ARM('#5a2a5e', 0.2, 0.4), 0.05, b.torso * 0.96, 0.06, { ry: 0.6 }));
         // A jet pack his mum doesn't know about.
         k.both(() => {
           k.cyl(0.075, 0.085, 0.34, ARM('#c7ccd6'), 0.1, b.torso * 0.66, -0.22, { seg: 12 });
@@ -256,29 +261,30 @@ export const HEROES: Record<AnyFoe, HeroSpec> = {
     build: RUNNER, tall: 14.5, stance: 'run',
     cape: undefined,
     make(k, b) {
-      const d = { suit: SUIT('#15161c', 0.5, 0.25), suit2: SUIT('#15161c', 0.5, 0.25), glove: ARM('#ffd21f', 0.6, 0.2), boot: ARM('#ffd21f', 0.6, 0.2), skin: SKIN('#8a5a3c') };
+      const d = { suit: SUIT('#e9edf0', 0.3, 0.25), suit2: SUIT('#1a1d26', 0.5, 0.25), glove: ARM('#8fe01f', 0.5, 0.2), boot: ARM('#8fe01f', 0.5, 0.2), skin: SKIN('#8a5a3c') };
       body(k, b, d);
-      const y = GLOW('#ffd84a', 4);
+      const y = GLOW('#b6ff3a', 3.4);
       headOf(k, b, {
-        skin: d.skin, eye: '#fff2a0', mask: ARM('#ffd21f', 0.6, 0.2),
+        skin: d.skin, eye: '#e6ffb0', mask: ARM('#e9edf0', 0.4, 0.2),
         hair: (q, r) => {
           q.loft([{ z: -0.2 * r, w: r * 0.95, h: r * 1.06 }, { z: 0.5 * r, w: r * 0.95, h: r * 1.08 }, { z: 1.1 * r, w: r * 0.5, h: r * 0.7, y: -r * 0.1 }], ARM('#15161c', 0.6, 0.15), { seg: 18, rx: -Math.PI / 2, z: -r * 0.12 });
           q.box(r * 1.3, r * 0.34, r * 0.3, y, 0, r * 0.18, r * 0.88, { b: r * 0.1 });
-          for (let i = 0; i < 3; i++) q.box(r * 0.12, r * (1.0 - i * 0.22), r * 1.4, ARM('#ffd21f', 0.6, 0.2), 0, r * (0.9 + i * 0.05), -r * (0.6 + i * 0.7), { b: r * 0.04, rx: -0.5, tz: 0.4, sz: -r * 0.5 });
+          for (let i = 0; i < 3; i++) q.box(r * 0.12, r * (1.0 - i * 0.22), r * 1.4, ARM('#8fe01f', 0.6, 0.2), 0, r * (0.9 + i * 0.05), -r * (0.6 + i * 0.7), { b: r * 0.04, rx: -0.5, tz: 0.4, sz: -r * 0.5 });
         },
       });
       k.bones(B.chest, () => {
         k.both(() => {
           k.tube([[0.02, b.torso * 0.55, b.chest * 0.74], [0.12, b.torso * 0.78, b.chest * 0.7], [0.3, b.torso * 0.97, 0.06], [0.24, b.torso * 0.98, -0.16]], 0.022, y, { side: 6 });
-          k.loft([{ z: 0, w: 0.12, h: 0.13 }, { z: 0.12, w: 0.1, h: 0.11 }, { z: 0.24, w: 0.02, h: 0.03, x: 0.05 }], ARM('#ffd21f', 0.6, 0.2), { seg: 10, rx: -Math.PI / 2, rz: -0.8, x: b.sh, y: b.torso * 0.95 });
+          k.loft([{ z: 0, w: 0.12, h: 0.13 }, { z: 0.12, w: 0.1, h: 0.11 }, { z: 0.24, w: 0.02, h: 0.03, x: 0.05 }], ARM('#8fe01f', 0.6, 0.2), { seg: 10, rx: -Math.PI / 2, rz: -0.8, x: b.sh, y: b.torso * 0.95 });
         });
-        k.ring(0.075, 0.016, y, 0, b.torso * 0.6, b.chest * 0.76, { seg: 20, side: 6 });
+        // Shutter bars down the ribs, like a photograph taken too slowly.
+        for (let q = 0; q < 5; q++) k.box(b.chest * (1.5 - q * 0.13), 0.028, 0.04, ARM('#1a1d26', 0.5, 0.2), 0.02 * q, b.torso * (0.7 - q * 0.085), b.chest * 0.76 - q * 0.012, { b: 0.008, rz: -0.16 });
       });
       for (const [f, s] of [[B.legR, 1], [B.legL, -1]] as const) k.bones(f, () => k.tube([[s * 0.17, -0.06, 0.06], [s * 0.2, -0.3, 0.05], [s * 0.15, -0.56, 0.06]], 0.016, y, { side: 5 }));
       for (const [f, s] of [[B.shinR, 1], [B.shinL, -1]] as const)
         k.bones(f, () => {
           const yy = -0.04 - b.thigh;
-          for (let i = 0; i < 3; i++) k.box(0.02, 0.18 - i * 0.03, 0.2, ARM('#ffd21f', 0.6, 0.2), s * 0.19, yy - 0.2 - i * 0.12, -0.12, { b: 0.006, rx: 0.7, rz: -s * 0.25 });
+          for (let i = 0; i < 3; i++) k.box(0.02, 0.18 - i * 0.03, 0.2, ARM('#8fe01f', 0.6, 0.2), s * 0.19, yy - 0.2 - i * 0.12, -0.12, { b: 0.006, rx: 0.7, rz: -s * 0.25 });
         });
     },
   },
@@ -313,32 +319,36 @@ export const HEROES: Record<AnyFoe, HeroSpec> = {
   },
   volta: {
     build: LADY, tall: 17, stance: 'arms',
-    cape: { outside: '#1a2350', inside: '#5b86ff', len: 2.0, width: 1.15, glow: '#7fb0ff', ragged: 0.8 },
+    cape: { outside: '#23343c', inside: '#ff9a4a', len: 2.0, width: 1.15, glow: '#8ab8ff', ragged: 0.9 },
     make(k, b) {
-      const gold = ARM('#d8a84a', 1, 0.2);
+      // A lightning conductor that learned to hate: verdigris copper, coils, and a thunderhead where her hair should be.
+      const cu = ARM('#c8693a', 1, 0.24);
+      const vd: Look = { c: '#3f8f82', rough: 0.5, metal: 0.6, pat: 'hex' };
       const v = GLOW('#a8ccff', 6);
-      const d = { suit: SUIT('#1c2a66', 0.3, 0.32), suit2: SUIT('#141c44', 0.3, 0.35), glove: gold, boot: gold, skin: SKIN('#7a4a34') };
+      const d = { suit: vd, suit2: SUIT('#20303a', 0.4, 0.35), glove: cu, boot: cu, skin: SKIN('#b9a69c') };
       body(k, b, d, true);
       headOf(k, b, {
-        skin: d.skin, eye: '#d8ecff',
+        skin: d.skin, eye: '#d8ecff', mask: ARM('#c8693a', 1, 0.3),
         hair: (q, r) => {
-          q.ball(r * 1.05, { c: '#dfe8ff', rough: 0.45 }, 0, r * 0.3, -r * 0.2, { sx: 1.0, seg: 16 });
-          for (let i = 0; i < 9; i++) { const a = Math.PI + (i / 8) * Math.PI; q.tube([[Math.cos(a) * r * 0.8, r * 0.4, Math.sin(a) * r * 0.7], [Math.cos(a) * r * 1.6, r * 0.7, Math.sin(a) * r * 1.3 - r * 0.3], [Math.cos(a) * r * 2.4, r * (0.2 + (i % 2) * 0.8), -r * 1.8], [Math.cos(a) * r * 3.0, r * (0.9 + (i % 3) * 0.5), -r * 2.8]], (u) => r * 0.34 * (1 - u * 0.9), { c: '#dfe8ff', rough: 0.45 }, { side: 6, seg: 12 }); }
-          // A crown of lightning rods.
-          shards(q, 7, (i) => { const a = ((i - 3) / 3) * 1.15; return { x: Math.sin(a) * r * 0.85, y: r * 0.75 + Math.cos(a) * r * 0.25, z: r * 0.25, rx: 0.1, rz: -a * 0.55, l: r * (i === 3 ? 2.2 : 1.5 - Math.abs(i - 3) * 0.2), w: r * 0.13 }; }, gold);
-          q.ball(r * 0.17, v, 0, r * 3.2, r * 0.3, { seg: 8 });
+          // Storm cloud, piled up and lit from inside.
+          for (let i = 0; i < 15; i++) { const a = i * 2.4; const u = i / 15; q.ball(r * (1.15 - u * 0.4), { c: i % 3 ? '#39424f' : '#5a6675', rough: 0.95, pat: 'organic' }, Math.cos(a) * r * (0.75 + u * 0.7), r * (0.9 + u * 1.5), Math.sin(a) * r * (0.6 + u * 0.4) - r * 0.45, { seg: 10, sy: 0.78 }); }
+          for (let i = 0; i < 5; i++) q.ball(r * 0.34, v, Math.cos(i * 2.4) * r * 1.35, r * (1.2 + i * 0.26), Math.sin(i * 2.4) * r * 0.9 - r * 0.4, { seg: 7 });
+          q.both(() => { q.cyl(r * 0.07, r * 0.03, r * 3.0, cu, r * 1.0, r * 2.2, -r * 0.2, { seg: 7, rz: -0.35 }); q.ball(r * 0.15, v, r * 1.52, r * 3.62, -r * 0.2, { seg: 8 }); });
         },
       });
+      const coil = (x: number, y: number, z: number, r: number, h: number, n: number) => { for (let i = 0; i < n; i++) k.ring(r, r * 0.16, i % 3 === 1 ? v : cu, x, y + (i / n) * h, z, { rx: Math.PI / 2, seg: 18, side: 5 }); };
       k.bones(B.chest, () => {
-        k.plate([[-0.05, 0.16], [0.07, 0.16], [0.02, 0.03], [0.09, 0.03], [-0.05, -0.17], [-0.01, -0.02], [-0.08, -0.02]], 0.035, v, 0, b.torso * 0.62, b.chest * 0.9);
+        coil(0, b.torso * 0.5, b.chest * 0.62, 0.085, 0.2, 6);
+        k.ball(0.06, v, 0, b.torso * 0.86, b.chest * 0.72, { seg: 10 });
         k.both(() => {
-          k.loft([{ z: 0, w: 0.13, h: 0.15 }, { z: 0.1, w: 0.17, h: 0.15 }, { z: 0.2, w: 0.1, h: 0.1 }], gold, { seg: 14, rx: -Math.PI / 2, rz: -0.6, x: b.sh * 0.96, y: b.torso * 0.93 });
-          k.ball(0.07, v, b.sh * 1.2, b.torso * 1.12, 0, { seg: 10 });
+          coil(b.sh * 1.05, b.torso * 0.98, 0, 0.105, 0.3, 7);
+          k.ball(0.085, v, b.sh * 1.05, b.torso * 0.98 + 0.36, 0, { seg: 10 });
         });
       });
+      for (const [f, s] of [[B.foreR, 1], [B.foreL, -1]] as const) k.bones(f, () => { for (let i = 0; i < 5; i++) k.ring(b.arm * 1.35, 0.016, i % 2 ? v : cu, s * b.sh, b.torso * 0.93 - b.upper - 0.09 - i * 0.05, 0, { rx: Math.PI / 2, seg: 16, side: 5 }); });
       k.bones(B.hips, () => {
-        // A skirt of storm cloud and brass.
-        for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; k.at(Math.cos(a) * 0.17, 0.02, Math.sin(a) * 0.14, () => k.loft([{ z: 0, w: 0.08, h: 0.02 }, { z: 0.35, w: 0.13, h: 0.025, y: 0.06 }, { z: 0.72, w: 0.05, h: 0.012, y: 0.22 }], i % 2 ? SUIT('#24357e', 0.3, 0.3) : gold, { seg: 8, rx: Math.PI / 2 }), 0, -a + Math.PI / 2, 0); }
+        // A skirt of torn weather.
+        for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; k.at(Math.cos(a) * 0.17, 0.02, Math.sin(a) * 0.14, () => k.loft([{ z: 0, w: 0.08, h: 0.02 }, { z: 0.35, w: 0.13, h: 0.025, y: 0.06 }, { z: 0.72, w: 0.05, h: 0.012, y: 0.22 }], i % 2 ? SUIT('#2c4450', 0.3, 0.4) : cu, { seg: 8, rx: Math.PI / 2 }), 0, -a + Math.PI / 2, 0); }
       });
     },
   },
@@ -414,7 +424,7 @@ export const HEROES: Record<AnyFoe, HeroSpec> = {
     },
   },
   syzygy: {
-    build: { ...LADY, sh: 0.33 }, tall: 32, stance: 'regal',
+    build: { ...LADY, sh: 0.33 }, tall: 32, stance: 'regal', gown: true,
     cape: { outside: '#150a2c', inside: '#7a4ae0', len: 2.3, width: 1.3, glow: '#b48bff', ragged: 0.35 },
     make(k, b) {
       const sil = ARM('#cfc4ee', 1, 0.12);
@@ -494,7 +504,7 @@ export const HEROES: Record<AnyFoe, HeroSpec> = {
         skin: d.skin, eye: '#fff0b0',
         hair: (q, r) => {
           q.ball(r * 1.0, { c: '#f2c45a', rough: 0.35, metal: 0.3 }, 0, r * 0.32, -r * 0.14, { sx: 0.95, seg: 16 });
-          shards(q, 9, (i) => ({ x: (i - 4) * r * 0.19, y: r * 0.9, z: r * 0.35 - Math.abs(i - 4) * r * 0.05, rx: -0.7, rz: -(i - 4) * 0.16, l: r * 0.95, w: r * 0.22 }), { c: '#f2c45a', rough: 0.35, metal: 0.3 });
+          for (let i = 0; i < 7; i++) q.tube([[(i - 3) * r * 0.24, r * 0.75, r * 0.62 - Math.abs(i - 3) * r * 0.08], [(i - 3) * r * 0.3, r * (1.5 - Math.abs(i - 3) * 0.09), r * 0.25], [(i - 3) * r * 0.34, r * (1.42 - Math.abs(i - 3) * 0.1), -r * 0.7], [(i - 3) * r * 0.36, r * 0.75, -r * 1.35]], (u) => r * 0.27 * (1 - u * 0.7), { c: '#f2c45a', rough: 0.35, metal: 0.3 }, { side: 7, seg: 12 });
           // The smile. It never changes.
           q.box(r * 0.62, r * 0.17, r * 0.08, { c: '#ffffff', glow: 1.4 }, 0, -r * 0.52, r * 0.78, { b: r * 0.03 });
         },
@@ -600,15 +610,14 @@ export interface HeroModel {
   dispose(): void;
 }
 
-export function heroModel(id: AnyFoe, mats: Materials, shared: Shared): HeroModel {
-  void shared;
+export function heroModel(id: AnyFoe, mats: Materials): HeroModel {
   const spec = HEROES[id];
   const k = new Kit();
   spec.make(k, spec.build);
   const b = spec.build;
   const tall = b.torso * 1.16 + b.head * 2 + b.thigh + b.shin;
   const geo = k.build(true);
-  const mat = mats.uber({ rim: spec.windows ? 1.6 : 0.95, env: 1.25, key2: spec.windows ? 1.5 : 0.55, windows: spec.windows, alarm: spec.windows ? '#ff4a3a' : undefined, panel: 0.6, rock: 1.1, key: `hero${spec.windows ? 'w' : ''}` });
+  const mat = mats.uber({ rim: spec.windows ? 1.6 : 0.95, env: 1.25, key2: spec.windows ? 1.15 : 0.55, windows: spec.windows, alarm: spec.windows ? '#ff4a3a' : undefined, panel: 0.6, rock: 1.1, key: `hero${spec.windows ? 'w' : ''}` });
   if (spec.windows) {
     // The window pattern is drawn in metres: scale the body's coordinates up to building size for it.
     const old = mat.onBeforeCompile;
@@ -618,7 +627,8 @@ export function heroModel(id: AnyFoe, mats: Materials, shared: Shared): HeroMode
     };
     (mat.userData.u.uPanel as { value: number }).value = 1 / 16;
   }
-  return { spec, geo, mat, capeG: spec.cape ? capeGeo() : null, scale: spec.tall / tall, dispose: () => geo.dispose() };
+  const capeG = spec.cape ? capeGeo() : null;
+  return { spec, geo, mat, capeG, scale: spec.tall / tall, dispose: () => (geo.dispose(), capeG?.dispose()) };
 }
 
 export class HeroView {
@@ -721,8 +731,9 @@ export class HeroView {
       set(B.hips, 0.12 + b1 * 0.03, 0, 0);
       set(B.chest, -0.14 + b2 * 0.03);
       set(B.head, 0.1, Math.sin(time * 0.8) * 0.14);
-      set(B.legR, -0.62 + b1 * 0.05, 0, 0.1);
-      set(B.shinR, 1.15 + b2 * 0.05);
+      const knee = this.model.spec.gown ? 0.12 : 1;
+      set(B.legR, (-0.62 + b1 * 0.05) * knee, 0, 0.1 * knee);
+      set(B.shinR, (1.15 + b2 * 0.05) * knee);
       set(B.legL, 0.06 + b2 * 0.05, 0, -0.06);
       set(B.shinL, 0.3 + b1 * 0.05);
       set(B.armR, -0.12 + b2 * 0.06, 0, arms + b1 * 0.05);

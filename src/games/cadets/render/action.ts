@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { BOSSES, FOES, type AnyFoe } from '../core/foes.ts';
 import { clamp, damp, smooth } from '../core/math.ts';
-import { FLY, type Ev, type Foe, type Run } from '../core/run.ts';
+import { type Ev, type Foe, type Run } from '../core/run.ts';
 import { newFrame } from '../core/track.ts';
 import type { TrackDef, WorldId } from '../core/tracks.ts';
 import { trackMatrix } from './field.ts';
@@ -84,7 +84,7 @@ export class Action {
 
   private make(id: AnyFoe): HeroView {
     let m = this.models.get(id);
-    if (!m) this.models.set(id, (m = heroModel(id, this.mats, this.shared)));
+    if (!m) this.models.set(id, (m = heroModel(id, this.mats)));
     const h = new HeroView(m, this.mats, Math.random() * 9);
     this.group.add(h.root);
     return h;
@@ -103,14 +103,13 @@ export class Action {
     k.loft([{ z: 34, w: 2, h: 1.4, y: -1 }, { z: 31, w: 6.4, h: 4, y: -0.6, n: 2.6 }, { z: 22, w: 9.6, h: 7, n: 2.5 }, { z: 8, w: 10.6, h: 8.2, n: 2.3 }, { z: -8, w: 9, h: 7.2 }, { z: -24, w: 5.4, h: 4.6, y: 0.6 }, { z: -38, w: 2.4, h: 2.2, y: 1 }, { z: -47, w: 1, h: 0.9, y: 1.2 }], skin, { seg: 30 });
     k.loft([{ z: 32.6, w: 4.6, h: 2, y: -2.6 }, { z: 22, w: 8, h: 4, y: -4 }, { z: 6, w: 8.4, h: 4.4, y: -4.4 }, { z: -12, w: 5.4, h: 3, y: -3.8 }], belly, { seg: 24 });
     for (let i = 0; i < 7; i++) k.tube([[(i - 3) * 1.7, -5.6, 28], [(i - 3) * 2.2, -7.9 + Math.abs(i - 3) * 0.4, 14], [(i - 3) * 1.8, -7.6 + Math.abs(i - 3) * 0.4, -4]], 0.28, skin, { side: 5 });
-    k.both((s) => {
+    k.both(() => {
       k.loft([{ z: 7, w: 5, h: 1.1 }, { z: 16, w: 4.2, h: 0.8, x: 3 }, { z: 26, w: 2.6, h: 0.5, x: 8 }, { z: 33, w: 0.5, h: 0.2, x: 13 }], skin, { seg: 14, ry: Math.PI / 2, y: -3, z: 10, rz: -0.24 });
       k.loft([{ z: 0, w: 2.6, h: 0.7 }, { z: 7, w: 2.8, h: 0.5, x: 2.6 }, { z: 14, w: 0.7, h: 0.2, x: 6.6 }], skin, { seg: 12, ry: Math.PI / 2, y: 1.2, z: -46 });
       k.ball(0.95, { c: '#8affe0', glow: 7 }, 8.9, -0.4, 24, { seg: 12, sx: 0.5 });
       k.ring(1.4, 0.4, skin, 9.0, -0.4, 24, { ry: Math.PI / 2, seg: 18, side: 7 });
       // Rows of light down her flanks.
       for (let r = 0; r < 3; r++) for (let i = 0; i < 13; i++) { const z = 24 - i * 4.4; const w = Math.max(1, 10.4 - Math.pow(Math.abs(z - 8) / 42, 1.6) * 10); k.ball(0.55 - r * 0.1, { c: r === 1 ? '#ff6ad0' : '#45ffc8', glow: 4.5 }, w * Math.cos(-0.25 + r * 0.42), 7.3 * Math.sin(-0.25 + r * 0.42) * (w / 10.4), z + (r % 2) * 2, { seg: 7, sx: 0.5 }); }
-      void s;
     });
     // Barnacled armour, and a saddle that has seen some weather.
     for (let i = 0; i < 9; i++) k.box(3 + (i % 3), 1.2, 3.4, { c: '#7a6a3a', rough: 0.5, metal: 0.8, pat: 'panel' }, ((i % 3) - 1) * 3.4, 7.6 - Math.abs((i % 3) - 1) * 1.1, 18 - Math.floor(i / 3) * 4, { b: 0.3, rz: -((i % 3) - 1) * 0.35 });
@@ -199,7 +198,7 @@ export class Action {
       }
       case 'pop': {
         this.spot(run, e.s, e.x, e.y, p);
-        const c = e.id === 'mirror' ? '#ffa0e8' : e.id === 'shard' ? '#9fe8ff' : e.id === 'moon' ? '#c0a0ff' : e.id === 'clone' ? '#ffe070' : '#ff8a40';
+        const c = e.id === 'mirror' ? '#ffa0e8' : e.id === 'shard' ? '#9fe8ff' : e.id === 'moon' ? '#c0a0ff' : e.id === 'clone' ? '#c8ff60' : '#ff8a40';
         this.along(run, e.s, run.v * 0.4, v);
         P.burst(p, v, e.id === 'clone' ? 2.6 : e.id === 'mine' ? 3 : 4, c, this.dens, e.id !== 'clone');
         if (e.id === 'shard' || e.id === 'mirror') for (let i = 0; i < 16 * this.dens; i++) P.add(FX.chunk, p.x + R() * 2, p.y + R() * 3, p.z + R() * 2, v.x + R() * 26, v.y + R() * 20 + 8, v.z + R() * 26, 0.7 + Math.random() * 0.5, 0.5, 0.2, 0.8, 1.1, 1.4, 0.6);
@@ -332,11 +331,11 @@ export class Action {
           this.q.x += R() * 30;
           this.zap(BEAM.zap, this.q, p, e.id, 9, 0.32);
           this.zap(BEAM.zap, this.q.setX(this.q.x + 14), p, e.id, 5, 0.24);
-          P.add(FX.glow, p.x, p.y, p.z, 0, 0, 0, 0.35, 22, 12, 1.4, 1.7, 2.4, 0);
+          P.add(FX.glow, p.x, p.y, p.z, 0, 0, 0, 0.3, 9, 5, 0.7, 0.85, 1.2, 0);
           for (let i = 0; i < 22 * this.dens; i++) P.add(FX.spark, p.x, p.y, p.z, v.x + R() * 50, v.y + 10 + Math.random() * 40, v.z + R() * 50, 0.4 + Math.random() * 0.4, 0.22, 0.05, 0.9, 1.2, 2, 1.2);
-          this.shared.uBolt.value = 1;
+          this.shared.uBolt.value = 0.55;
         }
-        this.flash(p, meteor ? '#ff9040' : '#cfe0ff', 900, 0.3);
+        this.flash(p, meteor ? '#ff9040' : '#cfe0ff', 190, 0.25);
         this.shock(p, 1.1);
         this.kick(0.42);
         break;
@@ -350,7 +349,7 @@ export class Action {
           P.burst(p, v, 4.5, e.id, this.dens * 0.55);
         }
         this.shock(p, 1.8);
-        this.flash(p, e.id, 700, 0.35);
+        this.flash(p, e.id, 220, 0.3);
         break;
       }
       case 'rip':
@@ -370,7 +369,7 @@ export class Action {
       case 'blink': {
         this.spot(run, e.s, e.x, e.y, p);
         this.along(run, e.s, run.v, v);
-        const c = e.a === 2 ? this.c.set('#ffe14a') : this.c.set('#ff8adf');
+        const c = e.a === 2 ? this.c.set('#b6ff3a') : this.c.set('#ff8adf');
         P.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.35, 8, 1, c.r * 1.4, c.g * 1.4, c.b * 1.4, 0);
         for (let i = 0; i < 14; i++) P.add(FX.chunk, p.x + R() * 3, p.y + R() * 4, p.z + R() * 3, v.x + R() * 16, v.y + R() * 16, v.z + R() * 16, 0.5, 0.4, 0.1, c.r, c.g, c.b, 1);
         break;
@@ -400,10 +399,10 @@ export class Action {
     P.now = time;
     this.props.sync(run, time, view);
     this.beams.begin();
-    this.bolts(run, time, dt, glow);
+    this.bolts(run, dt, glow);
     this.villains(run, dt, time);
     this.clonesNow(run, dt, time);
-    this.zonesNow(run, time);
+    this.zonesNow(run);
     for (const z of this.zaps) {
       if (z.t > z.life) continue;
       z.t += dt;
@@ -450,7 +449,7 @@ export class Action {
     this.shared.uBolt.value = damp(this.shared.uBolt.value, 0, 7, dt);
   }
 
-  private bolts(run: Run, time: number, dt: number, glow: THREE.Color) {
+  private bolts(run: Run, dt: number, glow: THREE.Color) {
     const B = this.beams;
     for (const b of run.bolts) {
       if (!b.alive || (b.side === 1 && b.t < 0)) continue;
@@ -484,7 +483,6 @@ export class Action {
       else this.c.copy(glow);
       B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, lance ? 0.75 : run.gun.id === 'scatter' ? 0.24 : 0.36, this.c.r * 1.3, this.c.g * 1.3, this.c.b * 1.3);
     }
-    void time;
   }
 
   private villains(run: Run, dt: number, time: number) {
@@ -572,7 +570,7 @@ export class Action {
       this.spot(run, s + R() * 4, x + R() * r * 1.4, y + R() * r * 1.3, this.q);
       if (Math.random() < 0.5) this.zap(BEAM.zap, this.p, this.q, f.def.color, 1.1, 0.12);
     }
-    if (f.id === 'stutterstep') this.parts.add(FX.spark, this.p.x, this.p.y, this.p.z, this.v.x * 1.25, this.v.y * 1.25, this.v.z * 1.25, 0.35, 0.3, 0.05, 1.6, 1.2, 0.3, 0);
+    if (f.id === 'stutterstep') this.parts.add(FX.spark, this.p.x, this.p.y, this.p.z, this.v.x * 1.25, this.v.y * 1.25, this.v.z * 1.25, 0.35, 0.3, 0.05, 1.0, 1.6, 0.4, 0);
     else if (f.id === 'highrise') {
       if (Math.random() < 0.3) this.parts.add(FX.smoke, this.p.x, this.p.y - 20, this.p.z, this.v.x * 0.9, 6, this.v.z * 0.9, 1.6, 6, 20, 0.3, 0.16, 0.24, 0.5);
     } else this.parts.add(Math.random() < 0.3 ? FX.glow : FX.spark, this.p.x, this.p.y, this.p.z, this.v.x + R() * 7, this.v.y + R() * 7 + 3, this.v.z + R() * 7, 0.5, 0.24, 0.05, c.r * 1.3, c.g * 1.3, c.b * 1.3, 0.4);
@@ -595,14 +593,14 @@ export class Action {
       if (b.t > b.arm) {
         this.spot(run, b.s + 26, b.x, b.y + 1, this.p);
         this.spot(run, b.s, b.x, b.y + 1, this.q);
-        this.beams.add(BEAM.bolt, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, 1.8, 1.5, 1.1, 0.2);
+        this.beams.add(BEAM.bolt, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, 1.8, 1.0, 1.6, 0.3);
       }
     }
     for (; n < this.clones.length; n++) this.clones[n].root.visible = false;
   }
 
   /** Beams from the sky, meteors falling, and the pull of a well. */
-  private zonesNow(run: Run, time: number) {
+  private zonesNow(run: Run) {
     const boss = run.boss;
     for (const z of run.zones) {
       if (!z.alive || z.kind !== 'lane' || z.dmg <= 0 || Number.isNaN(z.x0) || !boss) continue;
@@ -629,8 +627,6 @@ export class Action {
       this.beams.add(BEAM.orb, this.p.x, this.p.y, this.p.z, 0, 0, 0, 5.5, 1.6, 0.6, 0.15);
       this.parts.add(FX.fire, this.p.x, this.p.y, this.p.z, 4, 14, 0, 0.6, 1.6, 4.6, 1.4, 0.5, 0.15, 1);
     }
-    void time;
-    void FLY;
   }
 
   /** Shows everybody once, tiny and far away, so their shaders are built before they're needed. */

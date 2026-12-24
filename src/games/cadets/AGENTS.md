@@ -1,0 +1,84 @@
+# CADETS (agent instructions)
+
+A single-player arcade racer/shooter set in 2500. You're a cadet in a repulsor racer flying down a road through four
+worlds, dodging (hop, dive, roll), shooting down "the Exalted" (fallen superheroes), and chasing track records.
+Stay in this folder (plus `tests/cadets*.test.ts`). Everything on screen and every sound is made by code: no image, model
+or audio files, and nothing borrowed from an existing franchise (names, characters, ships, logos, music). When you design a
+villain, check it can't be mistaken for somebody's: we changed three for that reason.
+
+The owner wants it bold and polished, and complained that an earlier game was too loud: keep the default volumes moderate.
+
+## How it's put together
+
+- `channel.ts`, `banner.ts`: all the site menu loads. `mount` fetches `game.ts` with a dynamic `import()` and copes with
+  the player leaving first. Keep three.js out of these two files.
+- `core/`: **the rules, pure TypeScript, no DOM, no three.js, fully tested.** Everything lives in *track space*: `s`
+  metres along the road, `x` metres right of centre, `y` metres above the deck. `Track.frame(s)` turns that into the world,
+  so a loop plays exactly like the flat.
+  - `track.ts` segments to a ribbon; `tracks.ts` the eight events, their villains and medals, and Survival's generator;
+    `course.ts` what's laid on the road (patterns with a way through); `run.ts` one run: flight, guns, score, clock;
+    `attacks.ts` what villains do; `foes.ts` who they are; `craft.ts` craft, guns, perks, paint, upgrades, ranks;
+    `save.ts` localStorage (`cadets:*`), medals, money, unlocks, ghosts; `bot.ts` the autopilot.
+- `render/`: reads a `Run`, never writes to it.
+  - `view.ts` owns the renderer; `stage.ts` builds one track dressed as its world, in steps; `action.ts` villains, bullets
+    and what each event looks like; `props.ts` obstacles; `deck.ts` the road and the marks attacks leave on it;
+    `camera.ts`; `hangar.ts` the menus' live background; `post.ts` the picture (HDR, bloom, AO, shafts, motion blur, grade).
+  - `kit.ts` is the model shop (lofts, bevelled boxes, tubes) that every model is built from; `materials.ts` is the one
+    material they share, with per-vertex paint/metal/glow and surface patterns; `field.ts` draws scenery by the thousand
+    and finds spots clear of the road; `fx.ts` particles and beams; `heroes.ts` villains; `craft.ts` the racers;
+    `sky.ts` a shader per world; `worlds/*.ts` the scenery and mood (light, haze, grade) of each world.
+- `ui/`: `hud.ts`, `menus.ts`, `art.ts` (painted event cards), `cadets.css` (all under `.cadets`).
+- `audio/`: `sound.ts` effects and engine, `music.ts` a small sequencer whose layers follow the action.
+- `input.ts`: keys, mouse, controller and touch become one `Input`. `game.ts`: the loop, screens, loading, Survival warps,
+  automatic graphics.
+
+`Run` steps at 120 Hz (`DT`) and emits events (`run.emit`) into a ring; `game.ts` hands each to `sound`, `hud` and, through
+the view, `action`. Nothing in `Run.step` or a frame should allocate.
+
+## Tuning
+
+`FLY` (flight), `HIT` (damage), `BOOST`, `OVER` (overdrive), `COMBO`, `SCORE`, `CLIMB` (Survival's ramp) in `run.ts`; `ATK` in
+`attacks.ts`; `GAP`/`PACE` in `course.ts`; `PAY` in `save.ts`; `CAM` in `camera.ts`; `TIERS` in `post.ts`; `RES` in `game.ts`.
+Speeds are m/s; the HUD multiplies by `KPH`.
+
+## Adding things
+
+- **A track:** a `TrackDef` in `TRACKS` (order is unlock order: each world's sprint then its hunt). Write `segs` like pace
+  notes. The tests insist it's smooth, never crosses itself (34 m), and that the bot finishes it. Fly the bot, set gold
+  about 4% over its best, silver near what steady cruising gets, bronze well past that.
+- **A villain:** `FoeId` and `FOES` in `foes.ts`, a look in `HEROES` (`heroes.ts`: a build, a suit, a silhouette nobody else has,
+  a cape, a stance), and add it to a track's `fights`. A **new attack** is an `AttackId`, a case in `attack()` that spawns
+  bodies and zones with a telegraph of about a second, `run.busy` for as long as it needs your attention, how the bot
+  avoids it (`bot.ts`), its look (`props.ts`/`action.ts`/`deck.ts`), a sound, and a pose. `every attack can be dodged` must pass.
+- **A boss:** the same in `BOSSES`, with `phases`.
+- **A craft:** `CRAFT` in `core/craft.ts` and a branch in `craftShape` (`render/craft.ts`): hull, engines (`engine()` + `jets`), guns,
+  wingtips. Bones 1–6 are ailerons, air brakes and engines.
+- **A world:** `WorldId`, a `worlds/<id>.ts` generator with two moods, a sky shader, a deck style, a `SKINS` row in `props.ts`, `AIR`
+  in `action.ts`, a song in `music.ts`, a palette in `ui/art.ts`. Place scenery with `Placer.clear` using its real radius times
+  its scale (`clearAlong` for long things), or it ends up standing in the road.
+
+## Gotchas
+
+- **Never change three.js's shared `ShaderChunk`**: other games use the same copy. Extend through `materials.uber`.
+- `pow()` of a varying that can dip below 0 is NaN and shows as black dots: multisampling reads just outside the triangle.
+  Clamp first. Per-instance values used in hashes must be `flat varying`.
+- Worlds, `Action`, craft and the hangar each `mats.fork()` so they can dispose their own materials. Anything you make goes in
+  a world's `own` list or its `dispose`. After changes, check that repeated quit/load keeps `info().geos` flat.
+- `prefers-reduced-motion` turns down shake, flashes and the beat, and turns off impact frames. Don't add full-screen strobes.
+- `requestAnimationFrame`'s clock can be behind `performance.now()`: the loop clamps dt at 0.
+
+## Testing
+
+`npm test` runs `tests/cadets.test.ts` (sums) and `tests/cadets-sim.test.ts` (flying).
+
+In `npm run dev`, `dev.ts` puts `window.__cadets` on `/play/cadets` (never in the built site). `?tier=low|medium|high|ultra` pins the
+graphics level, `?bot` turns the autopilot on. With no graphics card, hold the loop and draw single frames:
+
+```js
+const C = __cadets; C.hold(); await C.load('skyline'); C.bot(true);
+C.jump(4200); C.go(3); C.draw();        // jump to 4200 m, fly 3 s without drawing, draw one frame (returns draw calls)
+C.foe('volta', 'strikes'); C.go(3); C.draw();
+C.hangar(2);                            // the menus' background
+```
+
+Always try real keys and touches too: the hook drives its own clock, so it can't see bugs in the real loop.
