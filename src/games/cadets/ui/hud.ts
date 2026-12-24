@@ -129,6 +129,13 @@ export class Hud {
   private slotKey = '';
   private streakBtn: HTMLElement | null = null;
   private told: string[] = [];
+  /** Lines heard: how often since the game was opened, and in this race. */
+  private heard = new Map<string, number>();
+  private said = new Set<string>();
+  /** Tips shown in this run. */
+  private tips = new Set<string>();
+  /** A one-time tip has been shown for good. */
+  onTold: (key: string) => void = () => {};
   private tipT = 0;
   private draftBar = el('div', 'cx-draft', '', el('i'), el('b', '', 'SLIPSTREAM'));
   private shownScore = 0;
@@ -250,6 +257,8 @@ export class Hud {
     const field = run.field;
     this.root.classList.toggle('race', !!field);
     this.shownPlace = 0;
+    this.said.clear();
+    this.tips.clear();
     this.radioT = this.tipT = this.gapT = 0;
     this.slotKey = '';
     this.order = field ? field.rivals.map((_, i) => i) : [];
@@ -347,7 +356,17 @@ export class Hud {
     // Never over a villain's card: that one matters more.
     if (this.cardT > 0) return;
     const who = RIVALS[rivalIndex(id)];
-    const line = who.lines[what][n % who.lines[what].length];
+    // The race picks who speaks and about what; which of their lines is whichever you've heard least, in any race since
+    // you sat down. Nobody says the same thing twice in one race: they'd rather say nothing.
+    const all = who.lines[what];
+    let line = '';
+    for (let i = 0; i < all.length; i++) {
+      const q = all[(i + n) % all.length];
+      if (!this.said.has(q) && (!line || (this.heard.get(q) ?? 0) < (this.heard.get(line) ?? 0))) line = q;
+    }
+    if (!line) return;
+    this.said.add(line);
+    this.heard.set(line, (this.heard.get(line) ?? 0) + 1);
     const f = this.faces.get(id);
     if (f) this.radioFace.replaceChildren(f);
     this.radio.style.setProperty('--c', who.tag);
@@ -360,7 +379,8 @@ export class Hud {
   }
   /** One line of help, once ever, for something new. */
   private tip(key: string, act: Act | '', title: string, text: string, color: string, t: number) {
-    if (this.told.includes(key)) return;
+    if (this.told.includes(key) || this.tips.has(key)) return;
+    this.tips.add(key);
     const keys = el('div', 'cx-keys');
     if (act) for (const k of GLYPH[this.controls.device][act].split('  ')) keys.append(el('kbd', '', k));
     const box = el('div', '', '', el('b', '', title), el('span', '', text));
@@ -455,9 +475,6 @@ export class Hud {
       }
       case 'swipe':
         if (e.a > 0) this.pop(`+${e.a}`, 16, e.x, e.y, 'pts', 0.5);
-        break;
-      case 'draft':
-        this.tip('draft', '', 'SLIPSTREAM', 'Sit behind them to charge it, then pull out', '#9fe8ff', 4.5);
         break;
       case 'sling':
         if (e.b > 0.8 && this.callT <= 0) this.say('SLINGSHOT', e.a, 'good');
@@ -806,6 +823,11 @@ export class Hud {
     }
     const L = run.track.length;
     for (const q of field.rivals) this.dots[q.i].style.left = `${clamp(q.s / L, 0, 1) * 100}%`;
+    // Explained once, ever: when you're really in one, there's somebody to pass, and nothing else is talking.
+    if (field.draft > 0.3 && field.drafting >= 0 && field.place > 1 && run.s > 500 && !this.hush && !this.told.includes('draft') && !this.teach.classList.contains('on')) {
+      this.tip('draft', '', 'SLIPSTREAM', 'Stay behind them to fill the bar, then pull out and go', '#9fe8ff', 4);
+      this.onTold('draft');
+    }
     show(this.draftBar, !this.root.classList.contains('prompt') && !this.teach.classList.contains('on') && field.draft > 0.08 && run.state === 'go' && run.wreckT <= 0);
     (this.draftBar.firstElementChild as HTMLElement).style.transform = `scaleX(${field.draft.toFixed(3)})`;
     this.draftBar.classList.toggle('full', field.draft > 0.95);

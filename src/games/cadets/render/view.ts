@@ -45,6 +45,8 @@ export class View {
   /** Dynamic resolution: multiplies the tier's pixel ratio. */
   res = 1;
   pinned = false;
+  /** Somebody else is holding the camera (the replay, photo mode): called instead of the chase camera. */
+  guide: ((run: Run, dt: number) => void) | null = null;
 
   constructor(
     root: HTMLElement,
@@ -262,9 +264,14 @@ export class View {
     this.shared.uTime.value += dt;
     const time = this.shared.uTime.value;
     const meet = this.action;
-    if (st.scenes.glanceK > 0 || !meet) this.rig.glance(st.scenes.glance, st.scenes.glanceK);
-    else this.rig.glance(meet.meet, meet.meetK);
-    this.rig.follow(run, dt);
+    if (this.guide) this.guide(run, dt);
+    else {
+      if (st.scenes.glanceK > 0 || !meet) this.rig.glance(st.scenes.glance, st.scenes.glanceK);
+      else this.rig.glance(meet.meet, meet.meetK);
+      this.rig.follow(run, dt);
+    }
+    // Looking back (or about to): keep what's behind.
+    const behind = !!this.guide || run.state === 'intro' || run.state === 'finish';
     const c = this.craft;
     // The craft, posed on the track.
     trackMatrix(st.track, run.s, run.x, run.y, this.m, this.f);
@@ -309,10 +316,10 @@ export class View {
 
     this.sun.target.position.set(this.f.px, this.f.py, this.f.pz).addScaledVector(this.v.set(this.f.tx, this.f.ty, this.f.tz), 46);
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.shared.uSunDir.value, 300);
-    st.deck.update(run.state === 'intro' || run.state === 'finish' ? run.s - 400 : run.s, TIERS[this.tier].view, run);
-    st.world.tick(run.s, time, dt, this.rig.cam.position, run.state === 'intro' || run.state === 'finish' ? 480 : 0);
+    st.deck.update(behind ? run.s - 400 : run.s, TIERS[this.tier].view, run);
+    st.world.tick(run.s, time, dt, this.rig.cam.position, behind ? 480 : 0);
     const f = this.post.feel;
-    f.speed = damp(f.speed, clamp((run.v - 110) / 120, 0, 1), 4, dt);
+    f.speed = damp(f.speed, this.guide ? 0 : clamp((run.v - 110) / 120, 0, 1), 4, dt);
     // Overdrive steps back while the sun is down: two colours at full strength is just white.
     f.over = damp(f.over, run.overT > 0 ? 1 - 0.85 * f.dark : 0, 5, dt);
     f.hurt = damp(f.hurt, 0, 3.4, dt);

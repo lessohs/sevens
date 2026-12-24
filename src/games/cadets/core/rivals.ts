@@ -14,7 +14,7 @@ export const RACE = {
   gridGap: 12,
   gridSide: 6.5,
   /** Finish times the class is aiming for, as a multiple of the track's gold: the quickest of them and the slowest. */
-  par: [[1.03, 1.28], [0.955, 1.16], [0.89, 1.04]] as readonly (readonly [number, number])[],
+  par: [[1.05, 1.4], [0.955, 1.16], [0.89, 1.04]] as readonly (readonly [number, number])[],
   /** How much of what your garage adds to your speed the class has found too. */
   keepUp: 0.7,
   /**
@@ -38,7 +38,7 @@ export const RACE = {
    * And a nudge on the real race too, by level: the most they slow for you when they're in front, and the most they find
    * when they're behind, over this many metres. Each of them drifts either side of you rather than sitting on you.
    */
-  wait: [0.06, 0.04, 0.025] as readonly number[],
+  wait: [0.08, 0.04, 0.025] as readonly number[],
   chase: [0.17, 0.17, 0.15] as readonly number[],
   waitOver: 500,
   chaseOver: 190,
