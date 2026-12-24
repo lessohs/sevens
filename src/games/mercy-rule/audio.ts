@@ -1,13 +1,19 @@
 // All the sound is made here, from noise and sine waves: no recordings. Each hit is a stack: a deep thump, the slap of
 // skin, a crack. Under it: rain, a crowd that follows the fight, and drums.
 
-type Ctx = AudioContext;
+/** Sounds are made before the browser lets us open an audio device, so this stands in for one. */
+interface Ctx { sampleRate: number; createBuffer(ch: number, n: number, sr: number): AudioBuffer }
+const desk: Ctx = { sampleRate: 44100, createBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }) };
 const TAU = Math.PI * 2;
 
 export type Sound = 'light' | 'heavy' | 'body' | 'block' | 'blockH' | 'parry' | 'whoosh' | 'whooshH' | 'step' | 'splash' | 'slam' | 'cage' | 'zap' | 'blink' | 'super' | 'bell' | 'horn' | 'break' | 'tick' | 'select' | 'chain' | 'finish' | 'cheer' | 'gasp' | 'tech' | 'heart' | 'thunder';
 
 export class Audio {
-  private ctx: Ctx | null = null;
+  private ctx: AudioContext | null = null;
+  private made: { room: AudioBuffer; beds: AudioBuffer[] } | null = null;
+  private jobs: (() => void)[] = [];
+  private wanted = false;
+  private gone = false;
   private master!: GainNode;
   private sfx!: GainNode;
   private music!: GainNode;
@@ -21,17 +27,37 @@ export class Audio {
   private stems: AudioBuffer[] = [];
   private stemGain: GainNode[] = [];
 
+  /** Makes every sound, a little at a time so the page keeps breathing. Done once, behind the loading screen. */
+  async prepare() {
+    try {
+      const beds: AudioBuffer[] = [];
+      let room: AudioBuffer | null = null;
+      this.make(desk);
+      this.jobs.push(() => { room = this.room(desk); }, () => { beds.push(this.crowdBed(desk, 0)); }, () => { beds.push(this.crowdBed(desk, 1)); }, () => { beds.push(this.rainBed(desk)); }, () => { this.stems = this.score(desk); });
+      let t = performance.now();
+      for (const j of this.jobs.splice(0)) {
+        j();
+        if (this.gone) return;
+        if (performance.now() - t > 12) { await new Promise((r) => setTimeout(r)); t = performance.now(); }
+      }
+      this.made = { room: room!, beds };
+      if (this.wanted) this.start();
+    } catch (e) { console.warn('No sound here:', e); }
+  }
+
   /** Browsers only allow sound after a click or key press; call this on the first one. */
   start() {
+    this.wanted = true;
+    if (!this.made || this.gone) return;
     if (this.ctx) { if (this.ctx.state === 'suspended') void this.ctx.resume(); return; }
-    let c: Ctx;
+    let c: AudioContext;
     try { c = new AudioContext({ latencyHint: 'interactive' }); } catch { return; }
     this.ctx = c;
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.16;
     this.master = c.createGain(); this.sfx = c.createGain(); this.music = c.createGain(); this.crowd = c.createGain(); this.crowdHi = c.createGain(); this.rain = c.createGain();
     this.verb = c.createConvolver();
-    this.verb.buffer = this.room(c);
+    this.verb.buffer = this.made.room;
     const wet = c.createGain();
     wet.gain.value = 0.34;
     this.sfx.connect(comp); this.sfx.connect(this.verb); this.verb.connect(wet).connect(comp);
@@ -39,13 +65,12 @@ export class Audio {
     comp.connect(this.master).connect(c.destination);
     this.crowd.gain.value = 0; this.crowdHi.gain.value = 0; this.rain.gain.value = 0;
     this.apply();
-    this.make(c);
-    this.loop(this.crowdBed(c, 0), this.crowd);
-    this.loop(this.crowdBed(c, 1), this.crowdHi);
-    this.loop(this.rainBed(c), this.rain);
+    [this.crowd, this.crowdHi, this.rain].forEach((g, i) => this.loop(this.made!.beds[i], g));
     this.rain.gain.setTargetAtTime(0.16, c.currentTime, 1);
     this.crowd.gain.setTargetAtTime(0.12, c.currentTime, 1);
-    this.score(c);
+    this.stemGain = this.stems.map((_, i) => { const g = c.createGain(); g.gain.value = i ? 0 : 1; g.connect(this.music); return g; });
+    const at = c.currentTime + 0.1;
+    this.stems.forEach((b, i) => { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(this.stemGain[i]); s.start(at); });
   }
 
   levels(master: number, sfx: number, music: number) { this.vol = { master, sfx, music }; this.apply(); }
@@ -66,7 +91,7 @@ export class Audio {
 
   play(s: Sound, vol = 1, pan = 0, rate = 1, delay = 0) {
     const c = this.ctx, b = this.bank.get(s);
-    if (!c || !b || c.state !== 'running') return;
+    if (!c || !b?.length || c.state !== 'running') return;
     const n = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner();
     n.buffer = b[Math.floor(Math.random() * b.length)];
     n.playbackRate.value = rate * (0.95 + Math.random() * 0.1);
@@ -93,6 +118,7 @@ export class Audio {
   }
 
   dispose() {
+    this.gone = true;
     void this.ctx?.close();
     this.ctx = null;
   }
@@ -123,7 +149,7 @@ export class Audio {
     const bp = (f: number, q: number) => { let a = 0, b = 0; const w = 2 * Math.sin(Math.PI * Math.min(0.24, f / sr)); return (x: number, fm = 1) => { const ww = w * fm; a += ww * b; b += ww * (x - a - b / q); return b; }; };
     const nz = () => Math.random() * 2 - 1, e = (t: number, k: number) => Math.exp(-t * k);
     const thump = (f0: number, f1: number, k: number) => { let ph = 0; return (t: number) => { ph += (TAU * (f1 + (f0 - f1) * e(t, 38))) / sr; return Math.sin(ph) * e(t, k); }; };
-    const add = (k: Sound, n: number, f: () => AudioBuffer) => this.bank.set(k, Array.from({ length: n }, f));
+    const add = (k: Sound, n: number, f: () => AudioBuffer) => { const list: AudioBuffer[] = []; this.bank.set(k, list); for (let i = 0; i < n; i++) this.jobs.push(() => { list.push(f()); }); };
     const punch = (deep: number, crack: number, len: number) => () => { const th = thump(150 + Math.random() * 30, 48, 15), slap = bp(1100 + Math.random() * 500, 0.9), meat = lp(0.05 + Math.random() * 0.03), cr = bp(2900 + Math.random() * 900, 1.2), j = Math.random() * 0.006; return buf(len, (t) => th(t) * deep + slap(nz()) * e(t, 60) * 1.0 + meat(nz()) * e(t, 26) * 1.9 + (t > j ? cr(nz()) * e(t - j, 90) * crack : 0), 1.8); };
     add('light', 4, punch(0.55, 0.7, 0.3)); add('heavy', 4, punch(1.25, 1.3, 0.5)); add('body', 3, punch(1.1, 0.12, 0.42));
     add('block', 3, () => { const th = thump(210, 95, 32), a = bp(700 + Math.random() * 200, 1.4), m = lp(0.12); return buf(0.24, (t) => th(t) * 0.7 + a(nz()) * e(t, 55) * 0.9 + m(nz()) * e(t, 40) * 0.9, 1.5); });
@@ -202,9 +228,6 @@ export class Audio {
       clank(T + 7 * step, 1); clank(T + 13 * step, 0.6);
       { let y = 0; put(2, T, 4 * spb, (t) => { const c4 = [f * 4, f * 6, f * 8.02].reduce((s, q) => s + ((q * t) % 1) * 2 - 1, 0); y += (Math.tanh(c4 * 1.3) - y) * (0.05 + 0.05 * Math.sin(t * TAU * (1 / (4 * spb)) - 1.57)); const g = 0.55 + 0.45 * (Math.floor(t / step) % 4 === 0 || Math.floor(t / step) % 4 === 3 ? 1 : 0); return y * 0.16 * g; }); }
     }
-    this.stems = L.map((d) => { const b = c.createBuffer(1, n, sr); b.copyToChannel(d as Float32Array<ArrayBuffer>, 0); return b; });
-    this.stemGain = this.stems.map((_, i) => { const g = c.createGain(); g.gain.value = i ? 0 : 1; g.connect(this.music); return g; });
-    const at = c.currentTime + 0.1;
-    this.stems.forEach((b, i) => { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(this.stemGain[i]); s.start(at); });
+    return L.map((d) => { const b = c.createBuffer(1, n, sr); b.copyToChannel(d as Float32Array<ArrayBuffer>, 0); return b; });
   }
 }

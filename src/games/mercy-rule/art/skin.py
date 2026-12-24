@@ -185,6 +185,7 @@ def head(B, who, N):
         scar(c, [(e[0] - .010, e[1] + .052, e[2] + .02), (e[0] - .002, e[1] + .022, e[2] + .02), (e[0] + .002, e[1] - .020, e[2] + .015), (e[0] + .012, e[1] - .052, e[2])], .0055, kel, .0014)
         scar(c, [(-.050, m[1] + .03, m[2] - .03), (-.030, m[1] + .012, m[2] - .01)], .0036, kel, .001)
         fh = smooth(eye[1] + .034, eye[1] + .042, y) * smooth(eye[1] + .070, eye[1] + .056, y) * smooth(.05, .03, ax) * face; c.h -= smooth(.7, 1, np.sin((y + fbm(P, 30, 2, 44) * .005) * 2 * np.pi / .012)) * fh * .0008
+    if who == 'anvil': scald(c, B.J['clavicle_l'][0][1])
     c.scalp, c.beard = scalp, beard
     # damage: r says how early blood shows there (cuts first, then running down), g where it bruises
     cuts = [(B.browL[0] + .004, B.browL[1] + .004, .012), (-B.browL[0] - .010, B.browL[1] + .002, .009), (.004, nt[1] + .012, .008), (-.006, nt[1] - .010, .010), (.008, nt[1] - .010, .009), (.016, m[1] - .006, .010), (-.052, eye[1] - .028, .011), (.020, eye[1] + .058, .009)]
@@ -291,9 +292,17 @@ def arms(B, who, N):
             w *= sg; c.mix((.60, .27, .20), w * .7); c.h += w * .0005; c.emit = np.maximum(c.emit, w)
         if who == 'anvil':
             g = R(8 if k == 'l' else 9)
+            if k == 'l': scald(c, B.J['clavicle_l'][0][1])
             for i in range(9):   # old weld burns and cuts
                 a = sh + (wr - sh) * g.uniform(.15, .95) + up * g.uniform(-.03, .06) + ac * g.uniform(-.05, .05); d = g.normal(size=3) * .022; scar(c, [a - d, a + d * .3 + g.normal(size=3) * .004, a + d], g.uniform(.0022, .005), (.20, .11, .078), .0009, g.random() < .5)
     return c
+
+
+def scald(c, chest):
+    """The Anvil's boiler burn, over the left chest and shoulder: one scar across two skins."""
+    P = c.P
+    bm = smooth(.17, .06, np.linalg.norm((P - [.17, chest - .05, .08]) * [1, 1, .6], axis=1) + fbm(P, 26, 4, 70) * .07); cl = cells(P, 120, 71)
+    c.mix((.23, .125, .092), bm * .75); c.mix((.33, .19, .15), bm * smooth(.2, .7, fbm(P, 90, 3, 72)) * .6); c.h += bm * (smooth(.0, .3, cl[:, 1] - cl[:, 0]) * .0012 + fbm(P, 60, 3, 73) * .0015); c.rough -= bm * .14
 
 
 def body(B, who, N):
@@ -312,8 +321,7 @@ def body(B, who, N):
         gg = R(5)
         for i in range(16):
             q = np.array([gg.uniform(-.2, .2), gg.uniform(navel - .02, chest + .02), .12 if gg.random() < .7 else -.1]); d = gg.normal(size=3) * [.03, .03, .004]; scar(c, [q - d + [0, 0, .02], q, q + d + [0, 0, .02]], gg.uniform(.003, .007), (.20, .11, .078), .0012, gg.random() < .4)
-        bm = smooth(.17, .06, np.linalg.norm((P - [.17, chest - .05, .08]) * [1, 1, .6], axis=1) + fbm(P, 26, 4, 70) * .07); cl = cells(P, 120, 71)
-        c.mix((.23, .125, .092), bm * .75); c.mix((.33, .19, .15), bm * smooth(.2, .7, fbm(P, 90, 3, 72)) * .6); c.h += bm * (smooth(.0, .3, cl[:, 1] - cl[:, 0]) * .0012 + fbm(P, 60, 3, 73) * .0015); c.rough -= bm * .14
+        scald(c, chest)
     if who == 'nightjar':
         w = wing()
         for sgn in (1, -1):

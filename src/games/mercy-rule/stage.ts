@@ -334,6 +334,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
       if (!n.mirror) { rt?.dispose(); rt = null; }
       rg.instanceCount = n.rain;
       beams.visible = n.beams;
+      lights.filter((_, i) => KEYS[i]?.s).forEach((l, i) => { l.castShadow = i === 0 || n.shadows > 1; });
       for (const l of lights) if (l.castShadow && l.shadow.mapSize.x !== n.shadow) { l.shadow.mapSize.setScalar(n.shadow); l.shadow.map?.dispose(); l.shadow.map = null; }
     },
     dispose() {

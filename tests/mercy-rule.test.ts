@@ -243,3 +243,19 @@ test('the same buttons always give the same fight, even replayed from the middle
   for (const i of log.slice(900)) step(mid!, i, NOINTRO);
   assert.deepEqual(mid, s);
 });
+
+test('tapping guard parries even though the button is already up when the punch lands', () => {
+  for (const id of FIGHTERS) for (const early of [2, 5, 8]) {
+    const s = ready(id, id === 'cormac' ? 'anvil' : 'cormac'), land = moveOf(s.p[1].id, 'h').s;
+    const ev = run(s, 60, (_f, q) => (q.p[1].st === 'atk' && q.p[1].t >= land - early - 1 && q.p[1].t < land - early + 1 ? B.guard : 0), tap(B.heavy));
+    assert.ok(kinds(ev, 0).includes('parry'), `${id} tapping ${early} frames early`);
+  }
+});
+
+test('three fast taps are three punches, however quick the fingers', () => {
+  for (const id of FIGHTERS) for (const gap of [6, 8, 10, 14]) {
+    const s = ready(id, id === 'cormac' ? 'anvil' : 'cormac');
+    const ev = run(s, 90, (f) => (f < gap * 3 && f % gap < 2 ? B.light : 0));
+    assert.deepEqual(ev.filter((e) => e.k === 'hit' && e.who === 0).map((e) => e.mv), ['l1', 'l2', 'l3'], `${id} every ${gap}`);
+  }
+});

@@ -12,10 +12,21 @@ const url = (n: string) => files[`./assets/fighters/${n}`];
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const images = new THREE.TextureLoader();
 
+/** Largest texture edge; phones get half size. */
+let limit = 4096;
+export const textureLimit = (n: number) => { limit = n; };
+
 function tex(name: string, srgb: boolean): Promise<THREE.Texture | undefined> {
   const u = url(name);
   if (!u) return Promise.resolve(undefined);
   return images.loadAsync(u).then((t) => {
+    const im = t.image as HTMLImageElement, k = limit / Math.max(im.width, im.height);
+    if (k < 1) {
+      const c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height);
+      t.image = c as unknown as HTMLImageElement;
+    }
     t.flipY = false;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = 8;
@@ -37,13 +48,29 @@ export interface Model {
   rest: Record<string, THREE.Vector3>;
   meshes: Record<string, THREE.SkinnedMesh>;
   state: SkinState;
+  /** Fewer triangles for slow devices; and whether hair throws its own shadow. */
+  detail(full: boolean): void;
   face(shape: string, v: number): void;
   dispose(): void;
 }
 
+/** The lighter copies made by art/lod.mjs: for each part, the triangles worth keeping. */
+interface Lod { mat: string; count: number; low: THREE.BufferAttribute; shade: THREE.BufferAttribute }
+async function lods(id: FighterId): Promise<Lod[]> {
+  const u = url(`${id}.lod`);
+  if (!u) return [];
+  try {
+    const b = await (await fetch(u)).arrayBuffer(), n = new DataView(b).getUint32(0, true);
+    const parts = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as [string, number, number, number, number, number][];
+    const list = (at: number, len: number) => new THREE.BufferAttribute(new Uint16Array(b, 4 + n + at * 2, len), 1);
+    return parts.map(([mat, count, a, an, s, sn]) => ({ mat, count, low: list(a, an), shade: list(s, sn) }));
+  } catch { return []; }
+}
+const SMALL = /^(eye_|teeth|tongue|lash|bead)/;
+
 export async function loadModel(id: FighterId): Promise<Model> {
   const state = skinState();
-  const [gltf, head, arms, body, gear, dmg] = await Promise.all([loader.loadAsync(url(`${id}.glb`)), maps(`${id}_head`), maps(`${id}_arms`), maps(`${id}_body`), maps(`${id}_gear`), tex(`${id}_dmg.webp`, false)]);
+  const [gltf, light, head, arms, body, gear, dmg] = await Promise.all([loader.loadAsync(url(`${id}.glb`)), lods(id), maps(`${id}_head`), maps(`${id}_arms`), maps(`${id}_body`), maps(`${id}_gear`), tex(`${id}_dmg.webp`, false)]);
   const root = new THREE.Group();
   root.add(...gltf.scene.children);
   const bones: Model['bones'] = {}, rest: Model['rest'] = {}, meshes: Model['meshes'] = {};
@@ -76,12 +103,33 @@ export async function loadModel(id: FighterId): Promise<Model> {
     if (o instanceof THREE.SkinnedMesh) {
       const n = (o.material as THREE.Material).name;
       o.material = mats[n] ??= make(n);
-      o.castShadow = n !== 'lashes';
+      o.castShadow = !SMALL.test(n);
       o.receiveShadow = true;
       o.frustumCulled = false;
       meshes[o.name] = o;
     }
   });
+  const swaps: { mesh: THREE.SkinnedMesh; full: THREE.BufferGeometry; low: THREE.BufferGeometry }[] = [], hair: THREE.Mesh[] = [], flat = new THREE.MeshBasicMaterial();
+  for (const o of Object.values(meshes)) {
+    const n = Object.keys(mats).find((k) => mats[k] === o.material)!, g = o.geometry, l = light.find((q) => q.mat === n && q.count === g.index?.count);
+    if (n === 'hair') hair.push(o);
+    if (!l) continue;
+    const cut = (index: THREE.BufferAttribute, morphs: boolean) => {
+      const c = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(g.attributes)) if (morphs || k === 'position' || k === 'normal' || k.startsWith('skin')) c.setAttribute(k, a);
+      if (morphs) { c.morphAttributes = g.morphAttributes; c.morphTargetsRelative = g.morphTargetsRelative; }
+      c.boundingSphere = g.boundingSphere; c.boundingBox = g.boundingBox;
+      return c.setIndex(index);
+    };
+    swaps.push({ mesh: o, full: g, low: cut(l.low, true) });
+    // Shadows come from a much simpler body that only the lamps see (layer 2).
+    const s = new THREE.SkinnedMesh(cut(l.shade, false), flat);
+    s.bind(o.skeleton, o.bindMatrix);
+    s.position.copy(o.position); s.quaternion.copy(o.quaternion); s.scale.copy(o.scale);
+    s.castShadow = true; s.frustumCulled = false; s.layers.set(2);
+    o.castShadow = false;
+    o.parent!.add(s);
+  }
   return {
     id, root, bones, rest, meshes, state,
     face(shape, v) {
@@ -90,7 +138,13 @@ export async function loadModel(id: FighterId): Promise<Model> {
         if (i !== undefined) m.morphTargetInfluences![i] = v;
       }
     },
+    detail(full) {
+      for (const s of swaps) s.mesh.geometry = full ? s.full : s.low;
+      for (const h of hair) h.castShadow = full;
+    },
     dispose() {
+      for (const s of swaps) { s.full.dispose(); s.low.dispose(); }
+      flat.dispose();
       for (const m of Object.values(meshes)) m.geometry.dispose();
       for (const m of Object.values(mats)) {
         for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();

@@ -22,7 +22,7 @@ const SKILL: Skill[] = [
 
 /** Temper: how eager, how close they like to be, how often they throw, parry and circle; and their favourite strings. */
 const STYLE: Record<FighterId, { eager: number; near: number; grab: number; parry: number; circle: number; far: number; strings: string[] }> = {
-  cormac: { eager: 0.85, near: 1.5, grab: 0.8, parry: 2, circle: 1, far: 0, strings: ['l l h S', 'l l l', 'l l k', 'dl h', 'fh', 'k S', 'l S'] },
+  cormac: { eager: 0.85, near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l', 'l l k', 'dl h', 'fh', 'k S', 'l S'] },
   nightjar: { eager: 1.1, near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k', 'k S', 'l l h', 'l l l S', 'dk', 'dl k', 'fh', 'bS'] },
   anvil: { eager: 0.8, near: 1.7, grab: 1.7, parry: 0.6, circle: 0.4, far: 1.3, strings: ['l l h', 'l h', 'k', 'h', 'l l k', 'fh', 'dk', 'l bS'] },
   blackout: { eager: 1.25, near: 1.65, grab: 0.6, parry: 0.8, circle: 1.8, far: 1.5, strings: ['l l k', 'k S', 'dk', 'l l l', 'h', 'l l h', 'fh', 'bS', 'l bS'] },

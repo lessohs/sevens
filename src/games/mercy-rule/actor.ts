@@ -352,11 +352,11 @@ export class Actor {
   private swing(dt: number) {
     const B = this.model.bones, ch = this.braid, root = ch[0], n = Math.max(1, Math.ceil(dt / 0.009)), h = dt / n;
     root.p.setFromMatrixPosition(B.braid_0.matrixWorld);
-    if (root.p.distanceToSquared(root.o) > 1) for (const c of ch) { c.p.copy(root.p).y -= 0.05 * ch.indexOf(c); c.o.copy(c.p); }
+    if (root.p.distanceToSquared(root.o) > 0.05) for (const c of ch) { c.p.copy(root.p).y -= 0.05 * ch.indexOf(c); c.o.copy(c.p); }
     root.o.copy(root.p);
     const neck = v5.setFromMatrixPosition(B.neck_01.matrixWorld), back = v6.setFromMatrixPosition(B.spine_02.matrixWorld);
     for (let it = 0; it < n; it++) {
-      for (let i = 1; i < ch.length; i++) { const c = ch[i]; v1.copy(c.p).sub(c.o).multiplyScalar(0.985); c.o.copy(c.p); c.p.add(v1); c.p.y -= 9.8 * h * h; }
+      for (let i = 1; i < ch.length; i++) { const c = ch[i]; v1.copy(c.p).sub(c.o).multiplyScalar(0.965); c.o.copy(c.p); c.p.add(v1); c.p.y -= 9.8 * h * h; }
       for (let k = 0; k < 3; k++) for (let i = 1; i < ch.length; i++) {
         const a = ch[i - 1], c = ch[i];
         v1.copy(c.p).sub(a.p);

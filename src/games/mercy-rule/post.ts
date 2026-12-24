@@ -64,11 +64,11 @@ export class Post {
     float lin( vec2 u ) { float z = texture2D( d, u ).r * 2. - 1.; return 2. * nf.x * nf.y / ( nf.y + nf.x - z * ( nf.y - nf.x ) ); }
     vec3 px( vec2 u ) { return min( texture2D( t, u ).rgb, vec3( 14. ) ); }
     void main() { vec2 c = vUv - .5; float r2 = dot( c, c ); vec3 col; float z = texture2D( d, vUv ).r;
-      vec4 q = re * vec4( vec3( vUv, z ) * 2. - 1., 1. ); vec2 vel = ( vUv - ( q.xy / q.w * .5 + .5 ) ) * blur; float vl = length( vel ); vel *= min( 1., .045 / max( vl, 1e-5 ) ); vel *= smoothstep( .35, 1.1, lin( vUv ) ); vel += c * shock * .055 * smoothstep( .02, .3, r2 );
+      vec4 q = re * vec4( vec3( vUv, z ) * 2. - 1., 1. ); vec2 vel = ( vUv - ( q.xy / q.w * .5 + .5 ) ) * blur; float vl = length( vel ); vel *= min( 1., .03 / max( vl, 1e-5 ) ); vel *= smoothstep( .35, 1.1, lin( vUv ) ); vel += c * shock * .055 * smoothstep( .02, .3, r2 );
       float jit = n1( gl_FragCoord.xy + time * 61. ) - .5;
       if ( focus > .01 ) { float f = clamp( abs( lin( vUv ) - focusAt ) / focusAt - .16, 0., 1. ) * focus; vec3 s = vec3( 0. ); float w = 0.; for ( int i = 0; i < 22; i ++ ) { float a = ( float( i ) + jit ) * 2.39996, rr = sqrt( ( float( i ) + .5 ) / 22. ) * f * .014; vec2 u = vUv + vec2( cos( a ) * res.y / res.x, sin( a ) ) * rr; float ok = lin( u ) > focusAt * 1.12 || f < .02 ? 1. : .04; vec3 g = px( u ); s += g * ok; w += ok; } col = s / max( w, .001 ); }
       else if ( dot( vel, vel ) > 2e-7 ) { vec3 s = vec3( 0. ); for ( int i = 0; i < 9; i ++ ) s += px( vUv + vel * ( ( float( i ) + jit ) / 8. - .5 ) ); col = s / 9.; } else col = px( vUv );
-      float ca = .0005 + shock * .0042; if ( focus < .01 && ( r2 > .03 || shock > .02 ) ) { vec2 o = c * ca * smoothstep( 0., .3, r2 + shock * .2 ) * 2.; col.r = mix( col.r, px( vUv + o ).r, .8 ); col.b = mix( col.b, px( vUv - o ).b, .8 ); }
+      float ca = .0004 + min( shock, 1. ) * .0016; if ( focus < .01 && ( r2 > .03 || shock > .02 ) ) { vec2 o = c * ca * smoothstep( 0., .3, r2 + shock * .2 ) * 2.; vec3 me = px( vUv ); col.r = max( 0., col.r + ( px( vUv + o ).r - me.r ) * .8 ); col.b = max( 0., col.b + ( px( vUv - o * .5 ).b - me.b ) * .8 ); }
       if ( useAo > .5 ) col *= mix( 1., texture2D( ao, vUv ).r, .85 );
       if ( useBloom > .5 ) { vec3 b = texture2D( bloom, vUv ).rgb; col += b * ( .085 + drama * .05 ); }
       col *= expo; col = mix( col, tint * 1.6, flash * .85 );

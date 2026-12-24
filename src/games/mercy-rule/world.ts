@@ -2,6 +2,7 @@
 // your own fighter's eyes; intros, supers and endings cut away to see both.
 
 import * as THREE from 'three';
+import { textureLimit } from './model.ts';
 import { Actor, damp } from './actor.ts';
 import { Fx } from './fx.ts';
 import { Post } from './post.ts';
@@ -50,6 +51,7 @@ export class World {
   private fovNow = 64;
   private lastSt = '';
   private castN = true;
+  private casting = 0;
   private fp = false;
   private hype = 0.25;
 
@@ -58,7 +60,7 @@ export class World {
     stage.scene.add(this.fx.group);
     // Your own head isn't drawn for you, but it should still throw a shadow.
     const sm = renderer.shadowMap as THREE.WebGLRenderer['shadowMap'] & { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }, orig = sm.render;
-    sm.render = (l, s, c) => { const was = c.layers.mask; c.layers.enable(1); orig.call(sm, l, s, c); c.layers.mask = was; };
+    sm.render = (l, s, c) => { const was = c.layers.mask; c.layers.enable(1); c.layers.enable(2); orig.call(sm, l, s, c); c.layers.mask = was; };
   }
 
   static async create(canvas: HTMLCanvasElement, q: Quality): Promise<World> {
@@ -75,16 +77,25 @@ export class World {
   fighter(id: FighterId, copy = 0): Promise<Actor> {
     const k = id + copy;
     let a = this.cache.get(k);
-    if (!a) { a = Actor.load(id); this.cache.set(k, a); a.catch(() => this.cache.delete(k)); }
+    if (a) { this.cache.delete(k); this.cache.set(k, a); } else { textureLimit(this.q.tex); a = Actor.load(id); this.cache.set(k, a); a.catch(() => this.cache.delete(k)); }
     return a;
   }
 
   /** Puts these fighters in the cage. */
   async cast(ids: FighterId[]): Promise<void> {
-    const list = await Promise.all(ids.map((id, i) => this.fighter(id, ids.indexOf(id) !== i ? 1 : 0)));
+    const my = ++this.casting, list = await Promise.all(ids.map((id, i) => this.fighter(id, ids.indexOf(id) !== i ? 1 : 0)));
+    if (my !== this.casting) return; // someone else was called for meanwhile
     for (const a of this.actors) if (!list.includes(a)) a.group.removeFromParent();
     this.actors = list;
     this.castN = true;
+    // Let go of whoever hasn't been used for longest.
+    for (const [k, p] of this.cache) {
+      if (this.cache.size <= this.q.keep) break;
+      const a = await p.catch(() => null);
+      if (my !== this.casting) return;
+      if (a && !this.actors.includes(a)) { this.cache.delete(k); a.dispose(); }
+    }
+    for (const a of list) a.model.detail(this.q.full);
     for (const a of list) this.stage.scene.add(a.group);
     // Every surface is prepared now, so nothing stutters the first time it's seen.
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
@@ -99,7 +110,7 @@ export class World {
     this.cam.aspect = w / Math.max(1, h);
     this.post.resize(w * k, h * k, q);
   }
-  setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; }
+  setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; for (const a of this.actors) a.model.detail(q.full); }
 
   /** Fades from black. */
   fade() { this.black = 1; this.post.cut(); }
@@ -125,7 +136,7 @@ export class World {
           const re = p[me].re, k = heavy ? 1 : 0.55;
           this.bump(re === 'hf' ? 7 * k : re === 'hb' || re === 'hd' ? -6 * k : 2 * k, re === 'hl' ? 8 * k : re === 'hr' ? -8 * k : 0, re === 'hl' ? 6 * k : re === 'hr' ? -6 * k : (Math.random() - 0.5) * 3);
           this.shock = Math.max(this.shock, heavy ? 1 : 0.6); this.hurt = Math.min(1, this.hurt + (e.d ?? 20) / 130);
-          if (heavy) this.flash = 0.07;
+          if (heavy) this.flash = 0.02;
         } else this.bump(heavy ? 1.2 : 0.4, 0, 0);
         this.hype = Math.min(1, this.hype + (heavy ? 0.2 : 0.06));
         break;
@@ -138,7 +149,7 @@ export class World {
       case 'parry': {
         const mid = C.copy(a.chest).lerp(o.chest, 0.42).setY((a.eye.y + o.eye.y) / 2 - 0.1);
         fx.parry(mid, dir);
-        this.shock = Math.max(this.shock, 0.5); this.flash = 0.1; this.hype = Math.min(1, this.hype + 0.3);
+        this.shock = Math.max(this.shock, 0.5); this.flash = 0.05; this.hype = Math.min(1, this.hype + 0.3);
         this.bump(1.4, 0, mine ? 3 : -3);
         break;
       }
@@ -146,10 +157,10 @@ export class World {
       case 'tech': fx.guard(C.copy(a.chest).lerp(o.chest, 0.5), UP, true); this.bump(-2, 0, 2); break;
       case 'slam': case 'land': {
         const b = p[e.k === 'slam' ? 1 - e.who : e.who];
-        fx.splash(b.x, b.z, 2.4); fx.ring(C.set(b.x, 0.1, b.z), 0.7, 0.2, 0x9fb4d0);
+        fx.splash(b.x, b.z, 2.4);
         const self = (e.k === 'slam' ? 1 - e.who : e.who) === me;
         this.bump(self ? -9 : -2.4, 0, self ? 5 : (Math.random() - 0.5) * 2); this.shock = Math.max(this.shock, self ? 1 : 0.35);
-        if (self && e.k === 'slam') { this.hurt = Math.min(1, this.hurt + 0.6); this.flash = 0.05; }
+        if (self && e.k === 'slam') { this.hurt = Math.min(1, this.hurt + 0.6); this.flash = 0.02; }
         this.hype = Math.min(1, this.hype + 0.15);
         break;
       }
@@ -169,7 +180,7 @@ export class World {
       case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 40, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); } break;
       case 'super': this.drama = 1; this.hype = 1; this.setShot('face', e.who); break;
       case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
-      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.8; this.flash = 0.3; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
+      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.8; this.flash = 0.16; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
       case 'mercy': this.hype = 0.6; break;
       case 'over': break;
     }
@@ -226,7 +237,8 @@ export class World {
       const br = Math.sin(this.time * 2.2) * 0.004;
       eye.y += br;
       // Look at them: mostly the face and chest, following a body that goes down.
-      const want = C.copy(op.headAt).lerp(op.chest, 0.5).lerp(D.set(at[1 - me].x, 1.25, at[1 - me].z), 0.35);
+      const near = Math.max(0, Math.min(1, 1.9 - Math.hypot(op.chest.x - eye.x, op.chest.z - eye.z)));
+      const want = C.copy(op.headAt).lerp(op.chest, 0.5 - near * 0.34).lerp(D.set(at[1 - me].x, 1.25, at[1 - me].z), 0.35 - near * 0.2);
       if (this.lastSt === '') this.aim.copy(want);
       this.aim.lerp(want, 1 - Math.exp(-dt * 13));
       this.lastSt = p.st;

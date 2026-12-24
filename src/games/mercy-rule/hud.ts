@@ -20,9 +20,9 @@ export function button(text: string, on: () => void, cls = ''): HTMLButtonElemen
 
 /** What each action is called on what you're holding. */
 export const LABEL: Record<Device, Record<string, string>> = {
-  keys: { light: 'J', heavy: 'K', kick: 'F', throw: 'E', guard: 'Q', special: 'R', super: 'X', dash: 'Space', duck: 'C', F: 'W', B: 'S', L: 'A', R: 'D' },
-  pad: { light: 'X', heavy: 'Y', kick: 'A', throw: 'B', guard: 'LT', special: 'RB', super: 'RT', dash: 'L3', duck: 'LB', F: 'Up', B: 'Down', L: 'Left', R: 'Right' },
-  touch: { light: 'Jab', heavy: 'Heavy', kick: 'Kick', throw: 'Throw', guard: 'Guard', special: 'Special', super: 'Rage', dash: 'Dash', duck: 'Duck', F: 'Up', B: 'Down', L: 'Left', R: 'Right' },
+  keys: { light: 'J', heavy: 'K', kick: 'F', throw: 'E', guard: 'Q', special: 'R', super: 'X', dash: 'Space', duck: 'C', F: 'W', B: 'S', L: 'A', R: 'D', fwd: 'W', back: 'S' },
+  pad: { light: 'X', heavy: 'Y', kick: 'A', throw: 'B', guard: 'LT', special: 'RB', super: 'RT', dash: 'L3', duck: 'LB', F: 'Up', B: 'Down', L: 'Left', R: 'Right', fwd: 'the left stick', back: 'the stick down' },
+  touch: { light: 'Jab', heavy: 'Heavy', kick: 'Kick', throw: 'Throw', guard: 'Guard', special: 'Special', super: 'Rage', dash: 'Flick the stick twice', duck: 'Duck', F: 'Up', B: 'Down', L: 'Left', R: 'Right', fwd: 'the stick', back: 'the stick down' },
 };
 
 interface Side { root: HTMLElement; bar: HTMLElement; ghost: HTMLElement; meter: HTMLElement; meterBox: HTMLElement; pips: HTMLElement; name: HTMLElement; shown: number; ghostAt: number; wait: number }
@@ -76,11 +76,16 @@ export class Hud {
   say(text: string, sub = '', secs = 1.2, cls = '') {
     this.big.textContent = text; this.sub.textContent = sub;
     this.big.className = `mr-big ${cls}`;
+    // Results go low on the screen, so they don't cover a face.
+    this.big.parentElement!.classList.toggle('low', cls === 'blood' || cls === 'calm' || cls === 'super');
     void this.big.offsetWidth;
     if (text) this.big.classList.add('on');
     this.bigT = secs;
   }
   call(text: string, cls = '') {
+    // The same call twice running just starts again.
+    const was = this.calls.lastElementChild;
+    if (was?.textContent === text) was.remove();
     const e = h('div', `mr-call ${cls}`, text);
     this.calls.append(e);
     while (this.calls.children.length > 3) this.calls.firstChild!.remove();
@@ -89,9 +94,10 @@ export class Hud {
   notice(t: string) { if (this.net.textContent !== t) this.net.textContent = t; }
 
   event(e: Ev, s: State, me: number) {
+    if (s.need > 5 && (e.k === 'round' || e.k === 'fight')) return; // training
     const mine = e.who === me || me < 0;
     if (e.k === 'round') { const last = s.p[0].wins === s.need - 1 && s.p[1].wins === s.need - 1; this.say(last ? 'Final round' : `Round ${e.n}`, '', 1.1); }
-    if (e.k === 'fight') this.say('Fight', '', 0.7, 'hot');
+    if (e.k === 'fight') this.say('Fight', '', 0.5, 'hot');
     if (e.k === 'parry') this.call(e.n ? 'Turned' : 'Parry', mine ? 'good' : 'bad');
     if (e.k === 'counter') this.call('Counter hit', mine ? 'good' : 'bad');
     if (e.k === 'tech') this.call('Throw escaped', mine ? 'good' : 'bad');
@@ -106,7 +112,7 @@ export class Hud {
     }
     if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 1, 'super');
     if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) this.say('Finish it', 'or show mercy: hold still', 2.4, 'blood'); else this.say('Out on your feet', `${loser} can’t lift a hand`, 2.4, 'blood'); }
-    if (e.k === 'ko') this.say('Knockout', '', 1.8, 'blood');
+    if (e.k === 'ko') this.say('Knockout', '', 1.05, 'blood');
     if (e.k === 'finished') this.say('No mercy', '', 2.2, 'blood');
     if (e.k === 'mercy') this.say('Mercy', '', 2.2, 'calm');
     if (e.k === 'time') this.say('Time', e.who < 0 ? 'Dead even' : `${BIOS[s.p[e.who].id].alias} takes it`, 1.8);
@@ -120,17 +126,17 @@ export class Hud {
       S.shown = v;
       S.wait -= dt;
       // The pale bar shows what the last combo cost.
-      if (S.ghostAt < v) S.ghostAt = v; else if (S.wait <= 0 && P.combo === 0) S.ghostAt = Math.max(v, S.ghostAt - dt * 0.7);
+      if (S.ghostAt < v) S.ghostAt = v; else if (S.wait <= 0 && (P.combo === 0 || s.phase !== 'fight')) S.ghostAt = Math.max(v, S.ghostAt - dt * 0.7);
       S.bar.style.transform = `scaleX(${v})`; S.ghost.style.transform = `scaleX(${S.ghostAt})`;
       S.root.classList.toggle('low', v < 0.25 && v > 0);
       S.meter.style.transform = `scaleX(${P.meter / SUPER})`;
       S.meterBox.classList.toggle('half', P.meter >= 50); S.meterBox.classList.toggle('full', P.meter >= SUPER);
-      const pips = '●'.repeat(P.wins) + '○'.repeat(Math.max(0, s.need - P.wins));
+      const pips = s.need > 5 ? '' : '●'.repeat(P.wins) + '○'.repeat(Math.max(0, s.need - P.wins));
       if (S.pips.textContent !== pips) S.pips.textContent = pips;
     });
-    const c = String(Math.max(0, Math.ceil(s.clock / 60)));
+    const c = s.need > 5 ? '∞' : String(Math.max(0, Math.ceil(s.clock / 60)));
     if (this.clock.textContent !== c) { this.clock.textContent = c; this.clock.classList.toggle('late', s.clock < 600 && s.phase === 'fight'); }
-    const r = `Round ${s.round}`;
+    const r = s.need > 5 ? '' : `Round ${s.round}`;
     if (this.round.textContent !== r) this.round.textContent = r;
     if (this.bigT > 0 && (this.bigT -= dt) <= 0) { this.big.classList.remove('on'); this.sub.textContent = ''; }
     if (this.comboT0 > 0 && (this.comboT0 -= dt) <= 0) this.combo.classList.remove('on');

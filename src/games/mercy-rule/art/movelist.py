@@ -12,7 +12,7 @@ MOVES = {
   'h': m(18, 3, 22, 92, limb='rh', name='Overhand Right', hs=30, bs=17, kb=.6, lg=.35, crush=1), 'e1': m(13, 4, 24, 88, limb='rh', name='Amen', launch=1, hs=40, kb=.5, lg=.25),
   'k': m(13, 3, 18, 48, 'L', limb='rf', name='Shin Kick', hs=22, rch=1.45), 'e2': m(12, 3, 22, 84, 'M', limb='lh', name='Liver Shot', hs=48, kb=.2, crumple=1),
   'low': m(10, 3, 14, 34, 'L', limb='lh', name='Body Jab', hs=18, rch=1.5), 'up': m(11, 4, 26, 76, 'M', limb='rh', name='Uppercut', launch=1, hs=40, rch=1.4), 'ov': m(21, 3, 20, 80, 'O', limb='rh', name='Corkscrew', hs=30, kb=.4, lg=.35),
-  's1': m(9, 40, 26, 21, limb='rh', name='Confession', hits=[9, 17, 25, 34, 45], last=70, hs=22, kb=.12, lg=.5, knock=1, bs=14), 's2': m(4, 26, 20, 120, limb='rh', name='Turn the Other Cheek', counter=1, rch=2.2, hs=40, knock=1),
+  's1': m(9, 40, 26, 18, limb='rh', name='Confession', hits=[9, 17, 25, 34, 45], last=70, hs=22, kb=.12, lg=.5, knock=1, bs=14), 's2': m(4, 26, 20, 120, limb='rh', name='Turn the Other Cheek', counter=1, rch=2.2, hs=40, knock=1),
   'sup': m(12, 64, 30, 44, limb='rh', name='LAST RITES', hits=[12, 22, 32, 42, 52, 72], last=150, hs=30, kb=.05, lg=.5, knock=1, bs=16), 'thr': m(8, 4, 26, 130, limb='lh', name='Hip Toss', throw=1, rch=1.35, dur=92, hits=[30, 44, 78], split=[.25, .25, .5], end=[-.9, .1])},
  'nightjar': {
   'l1': m(7, 3, 10, 24, limb='lh', name='Jab', hs=18), 'l2': m(8, 3, 13, 32, limb='rh', name='Cross', hs=23), 'l3': m(10, 3, 17, 46, limb='le', name='Hook Elbow', hs=25, rch=1.35, side=1, cut=1),
@@ -33,7 +33,7 @@ MOVES = {
   'h': m(16, 4, 21, 99, 'M', limb='rf', name='Side Kick', hs=30, kb=1.2, rch=2.0, bs=17, wall=1), 'e1': m(17, 4, 26, 109, limb='lf', name='Tornado', hs=40, rch=1.8, kb=.9, knock=1, lg=.5, air=1),
   'k': m(12, 4, 18, 64, limb='lf', name='Hook Kick', hs=24, rch=1.8, side=1), 'e2': m(15, 5, 24, 94, 'M', limb='lf', name='Flash Kick', hs=42, launch=1, rch=1.6, air=1, lg=.2),
   'low': m(13, 4, 19, 54, 'L', limb='rf', name='Sweep', hs=34, rch=1.8, trip=1), 'up': m(12, 4, 27, 83, 'M', limb='lf', name='Flip Kick', launch=1, hs=42, rch=1.5, air=1), 'ov': m(21, 4, 19, 90, 'O', limb='rf', name='Axe Kick', hs=30, rch=1.75, lg=.35),
-  's1': m(17, 3, 26, 83, 'M', limb='lh', name='Arc Flash', hs=34, rch=5.5, kb=.5, lg=0, zap=1, bs=16), 's2': m(14, 4, 22, 76, limb='rh', name='Short Circuit', blink=1, hs=32, rch=1.6, kb=.4, zap=1, lg=0),
+  's1': m(17, 3, 26, 92, 'M', limb='lh', name='Arc Flash', hs=34, rch=5.5, kb=.5, lg=0, zap=1, bs=16), 's2': m(14, 4, 22, 76, limb='rh', name='Short Circuit', blink=1, hs=32, rch=1.6, kb=.4, zap=1, lg=0),
   'sup': m(14, 70, 30, 54, limb='rh', name='LIGHTS OUT', hits=[14, 28, 42, 56, 80], last=165, hs=34, kb=.04, lg=.7, knock=1, bs=16, zap=1), 'thr': m(7, 4, 26, 148, limb='rh', name='Live Wire', throw=1, rch=1.4, dur=98, hits=[24, 40, 56, 80], split=[.2, .2, .2, .4], end=[0, -.7], zap=1)},
 }
 # how closed each hand is (left, right): 1 a fist, 0 open

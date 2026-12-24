@@ -10,7 +10,7 @@ import { type Device, Input } from './input.ts';
 import { LEVELS, type Quality } from './quality.ts';
 import { AHEAD, Rollback, type Wire } from './rollback.ts';
 import { BIOS, FIGHTERS, type FighterId, STATS } from './roster.ts';
-import { B, clone, type Ev, moveLen, type MoveKey, moveOf, newMatch, type Rules, RULES, type State, step, SUPER } from './sim.ts';
+import { B, clone, type Ev, type MoveKey, moveOf, newMatch, type Rules, RULES, type State, step, SUPER } from './sim.ts';
 import { World } from './world.ts';
 import './style.css';
 
@@ -31,7 +31,7 @@ interface Lesson { title: string; how: (k: Record<string, string>, id: FighterId
 
 const PITCH: Record<FighterId, number> = { cormac: 118, nightjar: 215, anvil: 88, blackout: 162 };
 const LESSONS: Lesson[] = [
-  { title: 'Throw a jab', how: (k) => `Press ${k.light}. Walk in with ${k.F} if you're too far away.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'l1' },
+  { title: 'Throw a jab', how: (k) => `Press ${k.light}. Walk in with ${k.fwd} if you're too far away.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'l1' },
   { title: 'Three in a row', how: (k) => `Press ${k.light}, ${k.light}, ${k.light}. Each hit lets you go straight into the next.`, dummy: 'stand', done: (e, s) => (e.k === 'hit' || e.k === 'counter') && e.who === 0 && e.mv === 'l3' && s.p[1].combo >= 3 },
   { title: 'Finish with something bigger', how: (k) => `${k.light}, ${k.light}, then ${k.heavy}. The last punch hits much harder.`, dummy: 'stand', done: (e) => e.who === 0 && e.mv === 'e1' && (e.k === 'hit' || e.k === 'counter') },
   { title: 'Launch, then hit them in the air', how: (k) => `Hold ${k.duck} and press ${k.heavy}. While they're up, hit them again.`, dummy: 'stand', done: (e, s) => e.k === 'hit' && e.who === 0 && s.p[1].jug >= 2 },
@@ -39,7 +39,7 @@ const LESSONS: Lesson[] = [
   { title: 'Parry', how: (k) => `Tap ${k.guard} just before the punch lands. They're wide open afterwards: hit them.`, dummy: 'swing', done: (e) => e.k === 'parry' && e.who === 0 },
   { title: 'Duck under it', how: (k) => `Hold ${k.duck} as the punch comes. High punches go over your head.`, dummy: 'swing', done: (e, s) => e.k === 'whiff' && e.who === 1 && s.p[0].st === 'duck' },
   { title: 'Throw someone who only blocks', how: (k) => `Get close and press ${k.throw}. Blocking doesn't stop a throw.`, dummy: 'block', done: (e) => e.k === 'throw' && e.who === 0 },
-  { title: 'Your special', how: (k, id) => `Press ${k.special}: ${moveOf(id, 's1').name}. Hold ${k.B} and press ${k.special} for ${moveOf(id, 's2').name}.`, dummy: 'jab', done: (e) => e.k === 'move' && e.who === 0 && (e.mv === 's1' || e.mv === 's2') },
+  { title: 'Your special', how: (k, id) => `Press ${k.special}: ${moveOf(id, 's1').name}. Hold ${k.back} and press ${k.special} for ${moveOf(id, 's2').name}.`, dummy: 'jab', done: (e) => e.k === 'move' && e.who === 0 && (e.mv === 's1' || e.mv === 's2') },
   { title: 'Let the rage out', how: (k, id) => `Your bar is full. Press ${k.super} up close: ${moveOf(id, 'sup').name}.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'sup' },
 ];
 
@@ -94,6 +94,8 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
       applySettings();
       l.step(0.45, 'Wrapping hands');
       await attract();
+      l.step(0.8, 'Letting the crowd in');
+      await audio.prepare();
       l.step(1);
       if (dead) return;
       last = performance.now();
@@ -237,6 +239,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
     const real = Math.min(0.1, (now - last) / 1000), dt = Math.min(0.05, real);
     last = now;
     const w = world!, f = fight;
+    if (test.hold) return;
     if (input.active) { pad = api.readPad(); if (pad?.pressed[BTN.Menu]) { if (paused) resume(); else pause(); } } else pad = null;
     if (!f) return;
     const stop = paused && !f.roll;
@@ -406,6 +409,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
 
   function result(f: Fight, who: number) {
     leaveFight();
+    world!.setShot('pose', Math.max(0, who)); // beside the words, not behind them
     const won = who === f.me, p = f.state.p[f.me], l = ladder;
     const stats = h('div', 'mr-stats', ...([['Hits landed', p.landed], ['Best combo', p.best], ['Parries', p.parries]] as [string, number][]).map(([t, n]) => h('div', '', h('b', '', String(n)), t)));
     const list = h('div', 'mr-list'), line = f.state.how === 'mercy' && won ? 'You let them stand. They won’t forget it.' : won ? BIOS[f.ids[f.me]].quote : who < 0 ? 'Nobody gets paid for a draw.' : `“${BIOS[f.ids[1 - f.me]].quote}”`;
@@ -418,7 +422,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
       if (won && l.at + 1 >= l.foes.length) {
         save.crowns[l.id] = (save.crowns[l.id] ?? 0) + 1; store('save', save);
         const b = BIOS[l.id];
-        show(h('div', 'mr-screen shade', h('div', 'mr-title mr-story', h('h2', '', 'Champion'), h('div', 'mr-panel', h('p', '', b.ending)), h('div', 'mr-list', first(button('Back to the dock', title, 'solid'))))), title);
+        show(h('div', 'mr-screen shade', h('div', 'mr-title mr-end', h('h2', '', 'Champion'), h('p', '', b.ending), h('div', 'mr-list', first(button('Back to the dock', title, 'solid'))))), title);
         return;
       }
       if (won) list.append(first(button('Next fight', () => { l.at++; rung(); }, 'solid'))); else list.append(first(button('Try again', () => rung(), 'solid')));
@@ -586,9 +590,27 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   };
   window.addEventListener('keydown', onKey, true);
 
-  const test = { get fight() { return fight; }, get world() { return world; }, versus, pose, settings: set };
+  // For checking the game by script: hold the loop, then play many steps and draw only the last.
+  const run = (n: number, bits?: number | ((i: number) => number), until?: string) => {
+    const w = world!, draw = w.draw;
+    w.draw = () => {};
+    let i = 0;
+    for (; i < n && fight; i++) {
+      const f = fight, read = input.read;
+      if (bits !== undefined) input.read = () => (typeof bits === 'number' ? bits : bits(i));
+      tick(f);
+      input.read = read;
+      if (fight !== f) break;
+      if (until && f.state.phase === until) { n = Math.min(n, i + 4); until = undefined; }
+      if (i >= n - 4) w.draw = draw;
+      w.frame(f.prev, f.state, 1, 1 / 60);
+      if (f.mode !== 'attract') hud.update(f.state, f.me, 1 / 60);
+    }
+    w.draw = draw;
+    return i;
+  };
+  const test = { get fight() { return fight; }, get world() { return world; }, get lesson() { return lesson; }, versus, pose, run, startLesson, settings: set, hold: false };
   (el as unknown as { __mercy: typeof test }).__mercy = test;
-  void moveLen;
 
   return () => {
     dead = true; token++;

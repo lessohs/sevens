@@ -48,6 +48,8 @@ export interface P {
   /** Hits taken in a row, and damage in that string. */
   combo: number; cdmg: number; jug: number;
   prev: number; buf: number; bufT: number;
+  /** A third quick tap, kept for after the second punch. */
+  nx: number;
   /** Frames since guard was pressed (for the parry), and until it can parry again. */
   gT: number; gCd: number;
   /** Guard was pressed during the freeze of an impact: counts as soon as time moves. */
@@ -94,7 +96,7 @@ export const SUPER = 100;
 const rootLen = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
 function fresh(id: FighterId, side: number): P {
-  return { id, x: 0, z: side ? -1.25 : 1.25, y: 0, fx: 0, fz: side ? 1 : -1, vx: 0, vz: 0, vy: 0, hp: STATS[id].hp, meter: 0, st: 'free', t: 0, mv: '', done: 0, touch: 0, armor: 0, stun: 0, re: '', combo: 0, cdmg: 0, jug: 0, prev: 0, buf: 0, bufT: 0, gT: 99, gCd: 0, gb: 0, wins: 0, dashX: 0, dashZ: 0, safe: 0, landed: 0, parries: 0, best: 0 };
+  return { id, x: 0, z: side ? -1.25 : 1.25, y: 0, fx: 0, fz: side ? 1 : -1, vx: 0, vz: 0, vy: 0, hp: STATS[id].hp, meter: 0, st: 'free', t: 0, mv: '', done: 0, touch: 0, armor: 0, stun: 0, re: '', combo: 0, cdmg: 0, jug: 0, prev: 0, buf: 0, bufT: 0, nx: 0, gT: 99, gCd: 0, gb: 0, wins: 0, dashX: 0, dashZ: 0, safe: 0, landed: 0, parries: 0, best: 0 };
 }
 
 export function newMatch(a: FighterId, b: FighterId, rules: Rules = RULES): State {
@@ -110,6 +112,13 @@ function set(p: P, st: St) {
 }
 const busy = (p: P) => p.st !== 'free' && p.st !== 'duck' && p.st !== 'blk';
 export const grounded = (p: P) => p.st !== 'air' && p.st !== 'down' && p.st !== 'thrown';
+
+/** Presses are kept for a moment, so a button hit slightly early still counts. */
+function remember(p: P, q: number) {
+  if (p.st === 'atk' && p.mv === 'l1' && p.buf === B.light) p.nx = q;
+  else p.buf = q;
+  p.bufT = 12;
+}
 
 function gain(p: P, n: number) {
   p.meter = Math.min(SUPER, p.meter + n * STATS[p.id].meter);
@@ -142,7 +151,8 @@ function startMove(s: State, i: number, k: MoveKey, ev: Ev[]) {
   p.mv = k;
   p.done = p.touch = 0;
   p.armor = m.armor ?? 0;
-  p.buf = 0;
+  p.buf = k === 'l2' ? p.nx : 0;
+  p.nx = 0; p.bufT = 16;
   p.vx = p.vz = 0;
   if (k === 'sup') {
     p.meter = 0;
@@ -207,7 +217,7 @@ function hurt(s: State, i: number, m: Move, k: MoveKey, h: number, ev: Ev[]) {
   const kb = m.kb * (wasAir ? 0.8 : 1);
   o.fx = -p.fx; o.fz = -p.fz;
   o.mv = '';
-  o.buf = 0;
+  o.buf = o.nx = 0;
   ev.push({ k: isCounter ? 'counter' : 'hit', who: i, mv: k, d, n: o.combo, x: o.x, y: m.v === 'L' ? 0.4 : m.v === 'M' ? 1.05 : 1.55 + o.y, z: o.z, heavy: big ? 1 : 0 });
   if (o.hp <= 0 && s.phase === 'fight') return knockout(s, i, m, ev);
   if (s.phase === 'finish') return finished(s, i, m, ev);
@@ -406,8 +416,8 @@ function runThrow(s: State, i: number, held: readonly number[], ev: Ev[]) {
 function control(s: State, i: number, held: number, ev: Ev[]) {
   const p = s.p[i], o = s.p[1 - i], st = STATS[p.id], pressed = (held & ~p.prev) | (p.gb ? B.guard : 0);
   p.gb = 0;
-  if (pressed & ATTACKS) { p.buf = pressed & ATTACKS; p.bufT = 11; }
-  else if (p.bufT > 0 && --p.bufT === 0) p.buf = 0;
+  if (pressed & ATTACKS) remember(p, pressed & ATTACKS);
+  else if (p.bufT > 0 && --p.bufT === 0) p.buf = p.nx = 0;
   if (p.gT < 99) p.gT++;
   if (p.gCd > 0) p.gCd--;
   if (p.safe > 0) p.safe--;
@@ -508,7 +518,8 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
     ev.push({ k: 'step', who: i, n: 1 });
     return;
   }
-  if (held & B.guard) { if (p.st !== 'blk') set(p, 'blk'); p.vx = p.vz = 0; return; }
+  // A tap holds the guard up for the whole parry window.
+  if (held & B.guard || (p.st === 'blk' && p.gT <= st.parry + 3)) { if (p.st !== 'blk') set(p, 'blk'); p.vx = p.vz = 0; return; }
   if (held & B.duck) { if (p.st !== 'duck') set(p, 'duck'); p.vx = p.vz = 0; return; }
   if (p.st !== 'free') set(p, 'free');
   if (f || r) {
@@ -572,7 +583,7 @@ export function step(s: State, inputs: readonly [number, number], rules: Rules =
     s.stop--;
     for (const i of [0, 1]) {
       const p = s.p[i], q = inputs[i] & ~p.prev;
-      if (q & ATTACKS) { p.buf = q & ATTACKS; p.bufT = 11; }
+      if (q & ATTACKS) remember(p, q & ATTACKS);
       if (q & B.guard) p.gb = 1;
       p.prev = inputs[i];
     }

@@ -39,6 +39,7 @@
 .mercy-rule .mr-meter::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #000b; }
 .mercy-rule .mr-meter span { position: absolute; bottom: 100%; left: 0; font-weight: 600; font-size: 15px; color: var(--bone); text-shadow: 0 1px 4px #000; } .mercy-rule .mr-meter.right span { left: auto; right: 0; }
 .mercy-rule .mr-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding-bottom: 14vh; }
+.mercy-rule .mr-center.low { place-content: end center; padding-bottom: 12vh; }
 .mercy-rule .mr-big { font: 900 clamp(54px, 13vw, 176px)/.84 'MR Display', Impact, sans-serif; letter-spacing: -.015em; opacity: 0; transform: scale(.94); transition: opacity .22s, transform .3s; text-shadow: 0 4px 30px #000c; text-wrap: balance; }
 .mercy-rule .mr-big.on { opacity: 1; transform: none; animation: mr-slam .2s cubic-bezier(.2, 1.4, .4, 1); }
 @keyframes mr-slam { from { transform: scale(1.7); opacity: 0; } }
@@ -128,6 +129,9 @@
 .mercy-rule .mr-task { position: absolute; left: 50%; transform: translateX(-50%); top: 108px; text-align: center; pointer-events: none; text-shadow: 0 1px 8px #000, 0 0 2px #000; font-size: 21px; width: min(92vw, 620px); } .mercy-rule .mr-task b { display: block; font: 900 36px/1.05 'MR Display', Impact, sans-serif; color: var(--yellow); } .mercy-rule .mr-task.ok b { color: #9be08a; }
 .mercy-rule .mr-vs { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; } .mercy-rule .mr-vs h2 { font-size: clamp(44px, 7vw, 96px); }
 
+
+.mercy-rule .mr-end h2 { font-size: min(15vw, 24vh, 190px); } .mercy-rule .mr-end p { max-width: 30ch; color: var(--bone); font-size: clamp(19px, 3.4vh, 28px); line-height: 1.35; text-shadow: 0 1px 8px #000; }
+
 @media (max-width: 720px), (max-height: 460px) {
   .mercy-rule .mr-hud { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left)); }
   .mercy-rule .mr-name { font-size: 17px; } .mercy-rule .mr-bar { height: 14px; } .mercy-rule .mr-clock { font-size: 34px; } .mercy-rule .mr-mid { min-width: 48px; } .mercy-rule .mr-roundn { display: none; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-top { gap: 8px; }
@@ -136,7 +140,12 @@
 }
 @media (max-width: 720px) and (orientation: portrait) {
   .mercy-rule .mr-screen.shade { background: linear-gradient(0deg, #06070af5 0, #06070ae0 48%, #06070a30 84%, #06070a00); }
-  .mercy-rule .mr-title { justify-content: flex-end; } .mercy-rule .mr-who { align-self: end; } .mercy-rule .mr-sel { padding-top: 34vh; } .mercy-rule .mr-cards { flex-wrap: nowrap; } .mercy-rule .mr-foot { gap: 14px; }
+  .mercy-rule .mr-tbs { transform: scale(.84); transform-origin: right bottom; right: 8px; } .mercy-rule .mr-stick { width: 118px; height: 118px; left: 10px; } .mercy-rule .mr-knob { width: 50px; height: 50px; }
+  .mercy-rule .mr-title { justify-content: flex-end; } .mercy-rule .mr-title h1 { font-size: min(34vw, 20vh); }
+  .mercy-rule .mr-sel { padding-top: 30vh; gap: 0; } .mercy-rule .mr-who { align-self: end; font-size: 17px; } .mercy-rule .mr-who p { margin-bottom: 8px; } .mercy-rule .mr-who blockquote { margin-bottom: 8px; }
+  .mercy-rule .mr-cards { flex-wrap: nowrap; width: 100%; } .mercy-rule .mr-card { flex: 1; width: auto; min-width: 0; } .mercy-rule .mr-card img { aspect-ratio: 1; }
+  .mercy-rule .mr-foot { gap: 14px; position: sticky; bottom: -24px; margin: 0 -22px -24px; padding: 14px 22px 22px; background: #06070af0; } .mercy-rule .mr-go { flex-wrap: wrap; gap: 10px 18px; }
+  .mercy-rule .mr-set { grid-template-columns: 110px 1fr; } .mercy-rule table { font-size: 16px; } .mercy-rule td, .mercy-rule th { padding-right: 7px; } .mercy-rule td:nth-child(5), .mercy-rule th:nth-child(5) { display: none; }
 }
 @media (max-height: 460px) {
   .mercy-rule .mr-title { gap: 8px; } .mercy-rule .mr-title h1 { font-size: 76px; } .mercy-rule .mr-title h1 span { display: inline; } .mercy-rule .mr-title .mr-list { display: grid; grid-template-columns: auto auto; column-gap: 40px; justify-content: start; }
