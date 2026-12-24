@@ -8,6 +8,7 @@ import type { TrackDef } from '../core/tracks.ts';
 import { Deck } from './deck.ts';
 import { Placer } from './field.ts';
 import type { Shared } from './glsl.ts';
+import { reserve, Scenes } from './scenes.ts';
 import type { Materials } from './materials.ts';
 import { TIERS, type Tier } from './post.ts';
 import { Sky } from './sky.ts';
@@ -24,6 +25,7 @@ export interface Stage {
   world: World;
   deck: Deck;
   sky: Sky;
+  scenes: Scenes;
   env: THREE.WebGLRenderTarget;
   dispose(): void;
 }
@@ -33,15 +35,19 @@ export function* makeStage(renderer: THREE.WebGLRenderer, all: Materials, shared
   const mats = all.fork();
   const T = TIERS[tier];
   const ctx = { track, def, mats, shared, place: new Placer(track), rand: rng(def.seed * 7 + 3), dense: T.dense, view: T.view, root: group };
+  reserve(def, track, ctx.place);
   yield 0.05;
   const build = { halcyon: buildHalcyon, halo: buildHalo, abyss: buildAbyss, ember: buildEmber }[def.world];
   const gen: WorldBuilder = build(ctx);
   let step = gen.next();
   while (!step.done) {
-    yield 0.05 + step.value * 0.8;
+    yield 0.05 + step.value * 0.75;
     step = gen.next();
   }
   const world = step.value;
+  const scenes = new Scenes(mats, shared, def, track, T.parts);
+  group.add(scenes.group);
+  yield 0.85;
   const m = world.mood;
   const deck = new Deck(track, mats, m.deck, m.strip[0], m.strip[1]);
   group.add(deck.group);
@@ -54,9 +60,10 @@ export function* makeStage(renderer: THREE.WebGLRenderer, all: Materials, shared
   keep();
   yield 1;
   return {
-    def, track, group, world, deck, sky, env,
+    def, track, group, world, deck, sky, scenes, env,
     dispose() {
       world.dispose();
+      scenes.dispose();
       deck.dispose();
       sky.dispose();
       env.dispose();

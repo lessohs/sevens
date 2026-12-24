@@ -136,11 +136,11 @@ function stack(): THREE.BufferGeometry {
 function jelly(): THREE.BufferGeometry {
   const k = new Kit();
   const bell: Look = { c: '#3a7fae', rough: 0.15, metal: 0.1, glow: 0.35 };
-  k.lathe([[0.2, 12], [7, 10.6], [12, 6], [14, 0], [13, -2.4], [11.4, 0], [9, 3], [0.2, 5]], bell, 0, 0, 0, { seg: 26 });
-  k.ring(13.6, 0.3, LIT('#5fe0ff', 5), 0, -1.6, 0, { rx: Math.PI / 2, seg: 30, side: 5 });
+  k.lathe([[0.2, 12], [7, 10.6], [12, 6], [14, 0], [13, -2.4], [11.4, 0], [9, 3], [0.2, 5]], bell, 0, 0, 0, { seg: 18 });
+  k.ring(13.6, 0.3, LIT('#5fe0ff', 5), 0, -1.6, 0, { rx: Math.PI / 2, seg: 18, side: 4 });
   k.ball(3.6, LIT('#ff8ae0', 3), 0, 4.4, 0, { seg: 12, sy: 0.7 });
-  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; k.tube([[Math.cos(a) * 3, 9.8, Math.sin(a) * 3], [Math.cos(a) * 8, 8, Math.sin(a) * 8], [Math.cos(a) * 13.4, 0, Math.sin(a) * 13.4]], 0.18, LIT('#8ff0ff', 3), { side: 4, seg: 8 }); }
-  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const rr = i % 2 ? 12.6 : 5; const l = i % 2 ? 34 : 52; k.tube([[Math.cos(a) * rr, 0, Math.sin(a) * rr], [Math.cos(a + 0.3) * rr * 0.8, -l * 0.33, Math.sin(a + 0.3) * rr * 0.8], [Math.cos(a - 0.2) * rr * 1.1, -l * 0.66, Math.sin(a - 0.2) * rr * 1.1], [Math.cos(a) * rr * 0.6, -l, Math.sin(a) * rr * 0.6]], (u) => (i % 2 ? 0.2 : 0.7) * (1 - u * 0.8), i % 2 ? LIT('#5fe0ff', 1.4) : { c: '#c06ac0', rough: 0.3, glow: 0.8 }, { side: 4, seg: 7 }); }
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; k.tube([[Math.cos(a) * 3, 9.8, Math.sin(a) * 3], [Math.cos(a) * 8, 8, Math.sin(a) * 8], [Math.cos(a) * 13.4, 0, Math.sin(a) * 13.4]], 0.18, LIT('#8ff0ff', 3), { side: 3, seg: 5 }); }
+  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const rr = i % 2 ? 12.6 : 5; const l = i % 2 ? 34 : 52; k.tube([[Math.cos(a) * rr, 0, Math.sin(a) * rr], [Math.cos(a + 0.3) * rr * 0.8, -l * 0.33, Math.sin(a + 0.3) * rr * 0.8], [Math.cos(a - 0.2) * rr * 1.1, -l * 0.66, Math.sin(a - 0.2) * rr * 1.1], [Math.cos(a) * rr * 0.6, -l, Math.sin(a) * rr * 0.6]], (u) => (i % 2 ? 0.2 : 0.7) * (1 - u * 0.8), i % 2 ? LIT('#5fe0ff', 1.4) : { c: '#c06ac0', rough: 0.3, glow: 0.8 }, { side: 3, seg: 6 }); }
   return k.build();
 }
 
@@ -163,9 +163,9 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   const showy = (s: number, pad: number) => track.within(track.loops, s, pad) || track.within(track.corks, s, pad);
 
   const inks = [['#2f9c94', '#35ffd0'], ['#7450b8', '#b06aff'], ['#a84c82', '#ff5ac0']] as const;
-  const near = 290;
+  const near = 240;
   const trees = inks.map(([a, b], i) => new Field(tree([7, 41, 133][i], a, b), live, { back: 120, front: near }, true));
-  const farT = inks.map(([a, b]) => new Field(farTree(a, b), live, { back: 0, near, front: view }));
+  const farT = inks.map(([a, b]) => new Field(farTree(a, b), live, { back: 0, near, front: Math.min(view, 1500) }));
   yield 0.2;
   for (const [x0, x1, gap] of [[74, 120, 105], [150, 260, 95], [290, 560, 90]] as const)
     for (const side of [-1, 1])
@@ -191,7 +191,7 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
     if (place.clear(o.x, o.z, 27 * k)) stacks.add(s, o.x, sea, o.z, r() * 6.28, [k, k * range(r, 0.7, 1.7), k], [1, 1, 1], r());
   }
   // Coral crowding the road's edge, close enough to blur.
-  const corals = [0, 1, 2].map((i) => new Field(coral(i), live, { back: 50, front: 480 }));
+  const corals = [0, 1, 2].map((i) => new Field(coral(i), live, { back: 50, front: 390 }));
   for (let s = -400; s < L + 900; s += 24 / dense)
     for (const side of [-1, 1]) {
       const o = place.at(s + range(r, -6, 6), side * range(r, 32, 66));
@@ -208,7 +208,7 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   fields.push(stacks.done(root), ...corals.map((c) => c.done(root)));
   yield 0.6;
 
-  const jellies = new Field(jelly(), sway, { back: 100, front: Math.min(view, 1300) });
+  const jellies = new Field(jelly(), sway, { back: 100, front: Math.min(view, 1050) });
   for (let s = 100; s < L + 900; s += 80 / dense) {
     const side = r() < 0.5 ? -1 : 1;
     const k = range(r, 0.5, 2.6);
@@ -226,7 +226,7 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   for (let i = 0; i < 18; i++) { const u = i / 17; const x = -20 + u * 40; const y = 27 - Math.pow(Math.abs(u - 0.5) * 2, 2.4) * 13; const l = 3 + ((i * 7) % 6); ar.tube([[x, y, 0], [x + 0.4, y - l * 0.6, 0.5], [x, y - l, 0]], 0.07, LIT('#35ffd0', 1.2), { side: 3, seg: 2 }); ar.ball(0.32, LIT(i % 3 ? '#9fffe8' : '#ffb0f0', 4), x, y - l, 0, { seg: 5 }); }
   const arches = new Field(ar.build(), live, { back: 40, front: 1000 }, true);
   for (let s = 170; s < L + 900; s += range(r, 190, 330)) {
-    if (showy(s, 70) || track.within(track.tunnels, s, 10)) continue;
+    if (place.isOpen(s) || showy(s, 70) || track.within(track.tunnels, s, 10)) continue;
     track.frame(s, f);
     trackMatrix(track, s, 0, 0, mm, f).scale(new THREE.Vector3(f.half / 16, range(r, 0.9, 1.25), 1));
     arches.addMatrix(s, mm, [1, 1, 1], r());
@@ -244,6 +244,47 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
   }
   fields.push(roots.done(root));
   yield 0.8;
+
+  // Shoals wheeling over the water, and great soft rays keeping pace with the road. They swim in the shader: a whole
+  // shoal costs less than one tree.
+  const fk = new Kit();
+  fk.loft([{ z: -1.5, w: 0.05, h: 0.08 }, { z: -0.6, w: 0.3, h: 0.52 }, { z: 0.6, w: 0.2, h: 0.36 }, { z: 1.4, w: 0.04, h: 0.1 }], { c: '#d8fff4', glow: 0.9, rough: 0.3 }, { seg: 5, caps: false });
+  fk.box(0.05, 1.1, 0.7, LIT('#5fffd8', 2.4), 0, 0, 1.75, { b: 0.01 });
+  const swim = mats.uber({ field: true, rim: 1, env: 1, key: 'fish', vert: `{
+    float a0 = aInst.a, a = uTime * (.55 + .2 * fract(aInst.a * 7.3)) + a0 * 6.283, rr = 24. + 11. * sin(a0 * 191.);
+    vec3 q = position * 1.25; q.x += sin(uTime * 15. + position.z * 1.6 + a0 * 260.) * .28 * smoothstep(-.8, 1.8, position.z);
+    float ca = cos(a), sa = sin(a);
+    transformed = vec3(ca * rr, 7. * sin(a0 * 157. + uTime * .8) + 5. * sin(a * 2.), sa * rr) + vec3(ca * q.x + sa * q.z, q.y, sa * q.x - ca * q.z); }` });
+  const fish = new Field(fk.build(), swim, { back: 40, front: 620 });
+  for (let s = 60; s < L + 700; s += range(r, 90, 190) / dense) {
+    const o = place.at(s, (r() < 0.5 ? -1 : 1) * range(r, 58, 130), range(r, 4, 40));
+    if (!place.clear(o.x, o.z, 38, o.y - 16, o.y + 16)) continue;
+    const at0 = r();
+    const n = Math.round(range(r, 20, 34) * dense);
+    const ink: [number, number, number] = r() < 0.5 ? [0.4, 1.2, 1] : r() < 0.5 ? [1.3, 0.6, 1.1] : [1.2, 1, 0.5];
+    for (let i = 0; i < n; i++) fish.add(s, o.x, o.y, o.z, 0, 1, ink, (at0 + (i / n) * 0.34) % 1);
+  }
+  const rk = new Kit();
+  const hide: Look = { c: '#2a6f86', rough: 0.25, pat: 'organic' };
+  rk.loft([{ z: -9, w: 0.6, h: 0.3 }, { z: -6, w: 3, h: 1.1 }, { z: 0, w: 3.6, h: 1.4 }, { z: 6, w: 1.6, h: 0.8 }, { z: 13, w: 0.3, h: 0.3 }, { z: 26, w: 0.1, h: 0.1 }], hide, { seg: 9 });
+  rk.both(() => {
+    rk.loft([{ z: 2, w: 6.4, h: 0.5 }, { z: 8, w: 4.6, h: 0.34, x: -0.6 }, { z: 14, w: 2.2, h: 0.2, x: -2.6 }, { z: 18, w: 0.3, h: 0.1, x: -5 }], hide, { seg: 8, ry: Math.PI / 2 });
+    rk.tube([[2, 0.6, -6], [8, 0.45, -4], [14, 0.25, 0.4], [18, 0.1, 4.6]], 0.16, LIT('#45ffd0', 3.4), { side: 3, seg: 8 });
+    for (let i = 0; i < 4; i++) rk.ball(0.42 - i * 0.05, LIT(i % 2 ? '#ff7ad8' : '#7affe0', 4), 3.6 + i * 3, 0.55, -1 + i, { seg: 4 });
+  });
+  const glide = mats.uber({ field: true, rock: 15, rim: 1.3, env: 1.2, key2: 0.3, key: 'ray', vert: `{
+    float beat = uTime * 1.9 + aInst.a * 40., ax = abs(position.x); transformed.y += sin(beat - ax * .16) * ax * ax * .022; transformed.x *= 1. - .06 * sin(beat);
+    float go = fract(uTime * .045 + aInst.a * 7.); transformed *= smoothstep(0., .08, go) * smoothstep(1., .92, go);
+    transformed.y += sin(beat * .5) * 3.; transformed.x += sin(go * 12.) * 5.; transformed.z += 260. - go * 520.; }` });
+  const rays = new Field(rk.build(), glide, { back: 260, front: 760 });
+  for (let s = 120; s < L + 700; s += range(r, 90, 150) / dense) {
+    const side = r() < 0.5 ? -1 : 1;
+    const o = place.at(s, side * range(r, 40, 72), range(r, 2, 34));
+    const k = range(r, 0.8, 1.7);
+    if (place.clearAlong(o.x, o.z, o.yaw, 270, 22 * k, o.y - 10, o.y + 10)) rays.add(s, o.x, o.y, o.z, o.yaw, k, [range(r, 0.8, 1.4), 1, range(r, 0.9, 1.4)], r());
+  }
+  fields.push(fish.done(root), rays.done(root));
+  yield 0.88;
 
   // The water: dark glass, slow swell, and light that wakes in rings and streaks.
   const water = skyMaterial(shared, {

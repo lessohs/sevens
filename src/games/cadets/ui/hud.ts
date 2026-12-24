@@ -8,6 +8,7 @@ import { BOOST, COMBO, OVER, type Ev, type Run } from '../core/run.ts';
 import type { TrackDef } from '../core/tracks.ts';
 import { GLYPH, type Act, type Controls, type Device } from '../input.ts';
 import { RIVALS, rivalIndex, type RivalId, type Say } from '../core/roster.ts';
+import { SCENES, type SceneId } from '../core/scenes.ts';
 import { nextUp, STREAKS } from '../core/streak.ts';
 import { btn, el, icon, say, show, svg } from './dom.ts';
 import { face } from './faces.ts';
@@ -17,6 +18,8 @@ export const KPH = 8;
 const POPS = 16;
 /** Name tags over the nearest rivals. */
 const TAGS = 2;
+/** Which callout wins when two want the same half second. */
+const RANK: Record<string, number> = { bad: 3, streak: 3, hot: 2, good: 1 };
 const ORD = ['', 'ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH', 'TH'];
 
 /** Pinned `d` metres ahead of you, so it keeps up with whatever was hit. */
@@ -70,6 +73,11 @@ export class Hud {
   private feed = el('div', 'cx-feed');
   private call = el('div', 'cx-call');
   private callT = 0;
+  private callRank = 0;
+  /** Something that matters more is using the middle of the screen: small talk waits. */
+  private hush = false;
+  /** Half the lock brackets' width on screen, px. */
+  private lock = 0;
   private banner = el('div', 'cx-banner');
   private bannerT = 0;
   private card = el('div', 'cx-card');
@@ -142,6 +150,7 @@ export class Hud {
   private splits: number[] = [];
   private nearN = 0;
   private passN = 0;
+  private sceneHurt = 0;
   private passT = 0;
   private nearT = 0;
   private survival = false;
@@ -247,7 +256,11 @@ export class Hud {
     // Faces are painted here, before the lights go green, so a radio call never costs a frame.
     if (field) for (const q of RIVALS) if (!this.faces.has(q.id)) this.faces.set(q.id, face(q.id, 128));
     show(this.radio, false);
-    for (const n of this.names) show(n.e, false);
+    for (const n of this.names) {
+      show(n.e, false);
+      n.e.style.opacity = '0';
+    }
+    show(this.draftBar, false);
     this.survival = run.mode === 'survival';
     this.root.classList.toggle('surv', this.survival);
     this.best = best;
@@ -304,6 +317,9 @@ export class Hud {
     q.big = big;
   }
   private say(text: string, pts: number, cls = '') {
+    const rank = RANK[cls] ?? 0;
+    if (this.callT > 0.4 && rank < this.callRank) return;
+    this.callRank = rank;
     this.call.className = `cx-call ${cls}`;
     this.call.replaceChildren(el('b', '', text), el('span', '', pts > 0 ? `+${fmtInt(pts)}` : ''));
     void this.call.offsetWidth;
@@ -406,6 +422,13 @@ export class Hud {
         break;
       case 'ring':
         this.pop(`+${e.a}`, ds, e.x, e.y, 'pts', 0.5);
+        break;
+      case 'scene':
+        if (e.a === 1) {
+          const d = SCENES[e.id as SceneId];
+          this.announce(d.call, d.tell, 'scene', 2.6);
+        } else if (e.a === 3 && run.stats.crashes === this.sceneHurt) this.say('CLEAN THROUGH', 0, 'good');
+        this.sceneHurt = run.stats.crashes;
         break;
       case 'radio': {
         const [id, what] = e.id.split(':');
@@ -626,9 +649,10 @@ export class Hud {
       const snap = has ? 1 + Math.max(0, 0.22 - run.lockT) * 3 : 1;
       this.put(this.ret, this.rx - 50, this.ry - 50, size * snap, has ? Math.max(0, 0.25 - run.lockT) * 160 : 0);
       this.ret.classList.toggle('lock', has);
+      this.lock = has ? 30 * size : 0;
       this.ret.style.opacity = '1';
       this.put(this.hitX, this.rx - 20, this.ry - 20, 1 + this.hitT * 5);
-      if (f && !f.boss && f.id !== 'sidekick') {
+      if (f && !f.boss && f.id !== 'sidekick' && f.state !== 'enter') {
         show(this.tag, true);
         this.tag.style.setProperty('--c', f.def.color);
         say(this.tagName, f.def.name);
@@ -643,6 +667,7 @@ export class Hud {
         this.put(this.tag, clamp(this.rx + 34 * size, 0, w - 190), this.ry + 10);
       } else show(this.tag, false);
     } else {
+      this.lock = 0;
       this.ret.style.opacity = '0';
       show(this.tag, false);
     }
@@ -657,9 +682,14 @@ export class Hud {
       this.dmg = 0;
       this.dmgT = 0;
     }
-    for (const p of this.pops) {
+    // Numbers have the left of the target to themselves (the name and its bar are on the right). Two at most, one if
+    // there's something more important going on; the newest always wins.
+    let room = this.hush || w < h ? 1 : 2;
+    for (let i = 0; i < POPS; i++) {
+      const p = this.pops[(this.popI - 1 - i + POPS * 2) % POPS];
       if (p.t > p.life) continue;
       p.t += dt;
+      if (p.vx && room-- <= 0) p.t = Math.max(p.t, p.life * 0.86);
       const k = p.t / p.life;
       at(run.s + p.d, p.x, p.y, v);
       if (!project(v) || k >= 1) {
@@ -668,7 +698,8 @@ export class Hud {
         continue;
       }
       v.y = Math.max(h * 0.12, Math.min(v.y, h * 0.62));
-      this.put(p.e, clamp(v.x + p.vx * (0.6 + k * 0.6), 20, w - 60), v.y - 26 - 46 * k, p.big * (1.35 - 0.35 * Math.min(1, k * 7)));
+      const out = p.vx ? -(Math.max(26, this.lock) + 46 + 14 * k) : 0;
+      this.put(p.e, clamp(v.x + out, 20, w - 60), v.y - (p.vx ? 12 + 34 * k : 26 + 46 * k), p.big * (1.35 - 0.35 * Math.min(1, k * 7)));
       p.e.style.opacity = String(1 - k * k * k);
     }
 
@@ -696,8 +727,11 @@ export class Hud {
       this.warn.dataset.k = '';
     }
 
+    // One thing at a time in the middle: a prompt beats an announcement, an announcement beats a pat on the back.
+    this.hush = !!need || this.bannerT > 0.3 || this.cardT > 0.3;
     this.callT -= dt;
-    if (this.callT <= 0) show(this.call, false);
+    show(this.call, this.callT > 0 && !need && (this.bannerT <= 0.2 || this.callRank >= 3));
+    this.root.classList.toggle('prompt', !!need);
     this.bannerT -= dt;
     if (this.bannerT <= 0) show(this.banner, false);
     this.cardT -= dt;
@@ -772,7 +806,7 @@ export class Hud {
     }
     const L = run.track.length;
     for (const q of field.rivals) this.dots[q.i].style.left = `${clamp(q.s / L, 0, 1) * 100}%`;
-    show(this.draftBar, field.draft > 0.08 && run.state === 'go' && run.wreckT <= 0);
+    show(this.draftBar, !this.root.classList.contains('prompt') && !this.teach.classList.contains('on') && field.draft > 0.08 && run.state === 'go' && run.wreckT <= 0);
     (this.draftBar.firstElementChild as HTMLElement).style.transform = `scaleX(${field.draft.toFixed(3)})`;
     this.draftBar.classList.toggle('full', field.draft > 0.95);
     // Names over whoever is nearest in front.
@@ -785,10 +819,15 @@ export class Hud {
       for (const i of this.order) {
         const q = field.rivals[i];
         const d = q.s - run.s;
-        if (d < 14 || n >= TAGS) continue;
+        if (d < 14 || n >= (this.hush || this.w < this.h ? 1 : TAGS)) continue;
         if (d > 230) break;
         at(q.s, q.x, q.y + 2.4 + d * 0.012, v);
         if (!project(v)) continue;
+        // Clear of the lock and its label, and never behind an announcement.
+        const mine = run.target === 101 + i;
+        if (this.lock > 0 && !mine && Math.abs(v.x - this.rx) < this.lock + 60 && Math.abs(v.y - this.ry) < this.lock + 22) continue;
+        if (mine) v.y = Math.min(v.y, this.ry - this.lock - 4);
+        if (this.bannerT > 0.2 && v.y < this.h * 0.36) continue;
         const tag = this.names[n++];
         if (tag.i !== i) {
           tag.i = i;
@@ -815,6 +854,21 @@ export class Hud {
     const g = GLYPH[this.controls.device];
     if (run.state !== 'go' || run.overT > 0) return null;
     if (run.flipT > 0.3) return ['flip', 'GRAVITY INVERTED', 'STEER BY THE SCREEN'];
+    // A set piece tells you which way out, when you need it.
+    const q = run.scene;
+    if (q && q.t > -0.4)
+      for (let i = run.cursor; i < q.i1; i++) {
+        const it = run.items[i];
+        const d = it.s - run.s;
+        if (d < 5 || run.gone[i] === 1) continue;
+        if (d > run.v * 1.15) break;
+        if (it.kind === 'low') return ['hop', 'HOP', g.hop];
+        if (it.kind === 'beam') return ['dive', 'DIVE', g.dive];
+        if (it.kind === 'pillar' && Math.abs(it.x) > 3) {
+          if (run.items[i + 1]?.s === it.s) return ['gap', 'THE GAP', '▶ ◀'];
+          return it.x > 0 ? ['l', 'GO LEFT', '◀◀'] : ['r', 'GO RIGHT', '▶▶'];
+        }
+      }
     for (const b of run.bodies) {
       if (!b.alive || b.passed) continue;
       const near = b.s - run.s;

@@ -5,7 +5,10 @@
 import * as THREE from 'three';
 import type { Run, Zone } from '../core/run.ts';
 import { LEAD_IN, STEP, newFrame, type Track } from '../core/track.ts';
+import { SCENE } from '../core/scenes.ts';
 import type { Materials } from './materials.ts';
+import { SNAP_AT } from './sets/orbit.ts';
+import { clamp01 } from './sets/set.ts';
 
 export type DeckStyle = 'city' | 'halo' | 'coral' | 'glass';
 const STYLE: Record<DeckStyle, number> = { city: 0, halo: 1, coral: 2, glass: 3 };
@@ -36,6 +39,8 @@ export class Deck {
   private c = new THREE.Color();
   readonly material: THREE.MeshStandardMaterial;
   private here = { value: 0 };
+  /** Road that has gone missing altogether: from, to (metres), and 1 when it has. */
+  readonly gap = { value: new THREE.Vector4(0, 0, 0, 0) };
 
   constructor(
     private track: Track,
@@ -56,6 +61,7 @@ export class Deck {
         uLight: { value: new THREE.Color(light) },
         uAccent: { value: new THREE.Color(accent) },
         uHere: this.here,
+        uGap: this.gap,
       },
       declV: 'attribute vec4 aTrk; varying vec4 vTrk;',
       declF: `varying vec4 vTrk;\n#define STYLE ${STYLE[style]}`,
@@ -160,6 +166,23 @@ export class Deck {
         if (!z.alive || Number.isNaN(z.x0) || n >= ZONES || z.t < 0) continue;
         this.set(n++, z);
       }
+    // Where a set piece is about to drop something: the same rings and hatching the villains use, closing as it falls.
+    this.gap.value.z = 0;
+    const q = run?.scene;
+    if (run && q) {
+      const g = q.def.gap;
+      if (g) this.gap.value.set(q.s + g[0], q.s + g[1], q.t > SNAP_AT ? 1 : 0, 0);
+      for (let i = q.i0; i < q.i1 && n < ZONES; i++) {
+        const it = run.items[i];
+        if (!run.looming(i) || it.kind === 'ring' || it.kind === 'pad' || it.y > 10) continue;
+        const k = clamp01(1 - (it.live - q.t) / SCENE.mark);
+        const deep = it.kind === 'pillar' ? 7 : 3.4;
+        this.zones[n].set(it.s - deep, it.s + deep, Math.max(-18, it.x - it.w), Math.min(18, it.x + it.w));
+        this.info[n].set(4, k, 0, 0);
+        this.tint[n].set(it.kind === 'beam' ? 0.3 : 1, it.kind === 'beam' ? 0.7 : 0.34, it.kind === 'beam' ? 1 : 0.1, 1);
+        n++;
+      }
+    }
     for (; n < ZONES; n++) this.info[n].x = 0;
   }
 
@@ -181,6 +204,10 @@ const DECK = /* glsl */ `
   float x = vTrk.x, s = vTrk.y, part = vTrk.z, half_ = vTrk.w;
   float fs = fwidth(s), fx = fwidth(x);
   float near = clamp(1.3 - fs * .35, 0., 1.);
+  if (uGap.z > .5) { // torn off: ragged ends, still hot
+    float rag = (vn2(vec2(x * .8, 3.)) - .5) * 5. + (vn2(vec2(x * 3.1, 9.)) - .5) * 2.; float e = min(s - uGap.x - rag, uGap.y + rag - s);
+    if (e > 0.) discard; totalEmissiveRadiance += vec3(4., 1.4, .3) * exp(e * .9);
+  }
   if (part < .5) {
     vec2 uv = vec2(x, s) * .085;
     vec4 t = texture2D(tPanel, uv);
@@ -204,6 +231,13 @@ const DECK = /* glsl */ `
       // The strips mirrored in the wet: a long smear that sharpens where there's water.
       float gz = pow(1. - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.), 3.);
       vec3 stripC = mix(uLight, uAccent, smoothstep(.45, .55, fract(s / 520.)));
+      // The city upside down in it: coloured light from the towers either side, sliding as you pass.
+      { vec3 rf = reflect(normalize(vWP - cameraPosition), inverseTransformDirection(normalize(vNormal), viewMatrix));
+        // Long columns pointing at you, broken up by the ripple, the way lights lie in a wet street; new ones as you go.
+        float u = atan(rf.x, rf.z) + (vn2(vec2(x * .5, s * .9)) - .5) * .024, go = dot(cameraPosition.xz, vec2(.013, .009));
+        float col = smoothstep(.52, .8, vn2(vec2(u * 26., go))) + .6 * smoothstep(.6, .85, vn2(vec2(u * 70., go * 2. + 9.)));
+        vec3 ink = mix(vec3(1., .52, .22), mix(uLight, uAccent, smoothstep(.4, .6, vn2(vec2(u * 13., go + 5.)))), smoothstep(.35, .6, vn2(vec2(u * 19., go + 1.))));
+        glow += ink * col * (.03 + .55 * gz) * (.15 + .85 * wet) * near; }
       glow += stripC * exp(-(half_ - abs(x)) * mix(.55, .3, wet)) * (.12 + 1.1 * gz) * (.45 + .75 * wet) * (.8 + .4 * vn2(vec2(x * 1.5, s * .25)));
     #elif STYLE == 1
       // Old hull plate, scorched and patched, hazard paint worn off by a century of landings.

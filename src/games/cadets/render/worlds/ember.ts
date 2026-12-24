@@ -19,10 +19,10 @@ export const EMBER_MOODS: [Mood, Mood] = [
   },
   {
     sun: [-0.12, 0.1, -1], sunCol: '#ff9450', sunPower: 4.2,
-    zenith: '#141a66', horizon: '#ff7a52', nadir: '#2a1444', glow: '#ff5a1c', sky: 0.95,
-    fog: { density: 0.0009, fall: 0.0075, base: 0, most: 0.97, tint: '#d8a0d0' },
-    rim: '#ff9a5a', fill: ['#6a6af0', '#7a3a68', 1.9], env: 1.0,
-    grade: { exposure: 1.08, lift: '#0c0422', gain: '#fcf4f4', sat: 1.08, contrast: 0.5, bloom: 0.95, rays: 0.95, raysCol: '#ff7a3a' },
+    zenith: '#07174a', horizon: '#1f8f9c', nadir: '#0c2038', glow: '#ff5a1c', sky: 0.95,
+    fog: { density: 0.0009, fall: 0.0075, base: 0, most: 0.97, tint: '#c4e4ea' },
+    rim: '#ff9a5a', fill: ['#4ac0e8', '#3a3a88', 2.1], env: 1.0,
+    grade: { exposure: 1.08, lift: '#040a22', gain: '#fcf6f0', sat: 1.12, contrast: 0.48, bloom: 0.95, rays: 0.95, raysCol: '#ff7a3a' },
     deck: 'glass', strip: ['#ffb02a', '#39d8ff'],
   },
 ];
@@ -39,33 +39,87 @@ const rndOf = (seed: number) => {
   return () => ((q = (q * 16807) % 2147483647) / 2147483647);
 };
 
-/** A mesa or butte: strata pushed in and out, crumbling at the foot. */
+/** A mesa or butte: hard beds standing out as ledges, flutes worn down between them, scree banked at the foot. */
 function mesa(seed: number, w: number, h: number): THREE.BufferGeometry {
   const rnd = rndOf(seed);
   const k = new Kit();
-  const seg = 26;
-  const rows = 15;
-  const off = Array.from({ length: seg }, () => 0.78 + rnd() * 0.44);
+  const seg = 24;
+  const flute = Array.from({ length: seg }, () => 0.74 + rnd() * 0.5);
+  // Up the side in pairs, so a ledge is a ledge: out, then straight up, then in.
+  const rows: [number, number][] = [[0, 1.95], [0.1, 1.42], [0.17, 1.14]];
+  for (let u = 0.2, r = 1.06; u < 0.93; ) {
+    const lift = 0.07 + rnd() * 0.11;
+    rows.push([u, r], [Math.min(0.95, u + lift), r - 0.035]);
+    u += lift + 0.004;
+    r -= rnd() < 0.3 ? -0.05 : 0.03 + rnd() * 0.08;
+  }
+  rows.push([0.985, rows[rows.length - 1][1] * 0.93], [1, 0.02]);
   const pos: number[] = [];
   const idx: number[] = [];
-  for (let j = 0; j <= rows; j++) {
-    const u = j / rows;
-    const step = [1.7, 1.32, 1.12, 1.0, 0.97, 1.03, 0.96, 0.94, 1.0, 0.93, 0.9, 0.95, 0.88, 0.86, 0.8, 0.02][j];
+  rows.forEach(([u, rad], j) => {
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
-      const o = off[i % seg] * (1 - 0.1 * Math.sin(j * 2.3 + i));
-      const rr = w * step * (0.55 + 0.45 * o);
-      pos.push(Math.cos(a) * rr, u * h + (j === rows ? 1 : 0) * 3 - 20, Math.sin(a) * rr * 0.8);
+      const o = 1 + (flute[i % seg] - 1) * Math.min(1, u * 5) + 0.05 * Math.sin(j * 1.9 + i * 1.3);
+      pos.push(Math.cos(a) * w * rad * (0.4 + 0.6 * o), u * h - 20, Math.sin(a) * w * rad * (0.4 + 0.6 * o) * 0.8);
     }
-  }
-  for (let j = 0; j < rows; j++) for (let i = 0; i < seg; i++) { const a = j * (seg + 1) + i; idx.push(a, a + seg + 1, a + 1, a + 1, a + seg + 1, a + seg + 2); }
+  });
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < seg; i++) { const o = j * (seg + 1) + i; idx.push(o, o + seg + 1, o + 1, o + 1, o + seg + 1, o + seg + 2); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   k.add(g, ROCK);
   g.dispose();
-  for (let i = 0; i < 9; i++) { const a = rnd() * 6.28; k.box(w * 0.16 * (0.6 + rnd()), w * 0.16 * (0.6 + rnd()), w * 0.18 * (0.6 + rnd()), ROCK2, Math.cos(a) * w * 1.25, -8 + rnd() * 5, Math.sin(a) * w, { b: w * 0.04, rx: rnd() * 3, ry: rnd() * 3, rz: rnd() * 3 }); }
+  // What has come down off it.
+  for (let i = 0; i < 9; i++) { const a = rnd() * 6.28; const q = w * 0.17 * (0.5 + rnd()); k.box(q, q * (0.6 + rnd() * 0.7), q * 1.1, i % 3 ? ROCK : ROCK2, Math.cos(a) * w * 1.3, -9 + rnd() * 7, Math.sin(a) * w * 1.1, { b: w * 0.03, rx: rnd() * 3, ry: rnd() * 3, rz: rnd() * 3 }); }
+  return k.build();
+}
+
+/** A gate cut into the living rock by whoever was here first. It faces +x, and somebody has left the lights on. */
+function ruin(seed: number): THREE.BufferGeometry {
+  const rnd = rndOf(seed);
+  const k = new Kit();
+  const lamp: Look = { c: '#ffb45a', glow: 3.2 };
+  k.box(26, 84, 62, ROCK, -20, 22, 0, { b: 5, tx: 0.7, tz: 0.8 });
+  k.box(18, 60, 26, ROCK2, -14, 8, 38, { b: 4, tx: 0.7, tz: 0.7, ry: 0.4 });
+  k.box(16, 44, 22, ROCK, -12, 2, -40, { b: 4, tx: 0.6, tz: 0.7, ry: -0.5 });
+  // The recess, then a front built out from it in layers.
+  k.box(1.2, 44, 32, { c: '#1c1412', rough: 0.95 }, -6.6, 12, 0, { b: 0.2 });
+  k.box(1, 26, 9, lamp, -6, 4, 0, { b: 0.2 });
+  k.box(1.4, 5, 5, lamp, -5.8, 27, 0, { b: 0.4, rx: Math.PI / 4 });
+  for (const z of [-15, -8.4, 8.4, 15]) {
+    k.lathe([[2.6, -12], [2.6, -9], [1.8, -8], [1.55, 20], [2.4, 22], [2.8, 25]], ROCK, -3.5, 0, z, { seg: 10 });
+    if (rnd() < 0.7) k.box(0.5, 13, 0.7, { c: '#5ff0ff', glow: 2.6 }, -1.6, 6, z, { b: 0.1 });
+  }
+  k.box(9, 5, 40, ROCK2, -4, 27.5, 0, { b: 0.7 });
+  k.box(7, 4, 34, ROCK, -4.5, 32, 0, { b: 0.7 });
+  k.box(6, 10, 22, ROCK2, -5, 38, 0, { b: 0.8, tz: 0.25 });
+  for (let i = 0; i < 6; i++) k.box(5 + i * 2.6, 2.2, 28 + i * 3.4, i % 2 ? ROCK : ROCK2, 0 + i * 1.2, -12 - i * 2.1, 0, { b: 0.3 });
+  // Two watchers, one of them missing its head.
+  for (const q of [-1, 1]) k.at(4, -10, q * 24, () => {
+    k.box(9, 9, 9, ROCK2, 0, 0, 0, { b: 0.6 });
+    k.lathe([[4.4, 4], [4, 12], [5, 22], [5.6, 27], [2, 30]], ROCK, 0, 0, 0, { seg: 8 });
+    k.both(() => k.box(2.2, 15, 2.6, ROCK2, 5.4, 18, 0, { b: 0.7 }));
+    if (q > 0) { k.box(6, 7.5, 5.4, ROCK, 0, 34, 0, { b: 1.2, tx: 0.7, tz: 0.7 }); k.box(0.5, 1, 4, lamp, 3, 35, 0, { b: 0.1 }); } else k.box(6, 7, 6, ROCK, 9, -3, 6, { b: 1.2, rz: 1.1 });
+  });
+  return k.build();
+}
+
+/** A piece of the fleet that stopped when it met a cliff: an engine block and a fin, driven in, still smouldering. */
+function stuck(): THREE.BufferGeometry {
+  const rnd = rndOf(43);
+  const k = new Kit();
+  k.box(24, 58, 40, ROCK, -20, 10, 0, { b: 5, tx: 0.7, tz: 0.7 });
+  k.at(-4, 20, 0, () => {
+    k.loft([{ z: -26, w: 9, h: 7, n: 3 }, { z: -6, w: 11, h: 9, n: 3 }, { z: 14, w: 10, h: 8, n: 3 }], HULL, { seg: 18 });
+    k.box(3, 30, 20, HULL, 2, 17, -4, { b: 0.6, tz: 0.4, rz: -0.12 });
+    k.box(1.6, 10, 16, RUST, 3, 26, -6, { b: 0.4, tz: 0.5, rz: -0.12 });
+    for (const [x, y] of [[-4, -2.6], [4, -2.6], [0, 4]]) { k.cyl(4.2, 3, 8, DARK, x, y, 17, { rx: Math.PI / 2, seg: 12 }); k.cyl(3, 3, 0.8, { c: '#ff6a22', glow: 3.4 }, x, y, 20.6, { rx: Math.PI / 2, seg: 12 }); }
+    for (let i = 0; i < 6; i++) k.ring(10.5 - i * 0.5, 0.7, i % 2 ? RUST : DARK, 0, 0, -24 + i * 6, { seg: 18, side: 5, arc: 4.4, rz: i });
+  }, 0.5, 1.15, 0.24);
+  // Torn plate and hanging cable.
+  for (let i = 0; i < 9; i++) k.box(1, 5 + rnd() * 8, 4 + rnd() * 7, i % 2 ? RUST : HULL, -3 + rnd() * 7, -8 + rnd() * 34, (rnd() - 0.5) * 38, { b: 0.2, rx: rnd() * 3, rz: (rnd() - 0.5) * 1.6 });
+  for (let i = 0; i < 5; i++) { const z = -14 + i * 7; k.tube([[-3, 28 + rnd() * 6, z], [2 + rnd() * 3, 12, z + 2], [0, -8 - rnd() * 6, z + 4]], () => 0.45, i % 2 ? DARK : { c: '#ff8a3a', glow: 1.4 }, { side: 5, seg: 8 }); }
   return k.build();
 }
 
@@ -141,12 +195,17 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   const L = track.length;
   const fields: Field[] = [];
   const own: { dispose(): void }[] = [];
-  const dust = { color: ctx.def.mood ? '#7a4a78' : '#eab070', amount: 0.75 };
-  const rock = mats.uber({ field: true, rock: 34, rim: 0.3, env: 0.5, dust });
+  const dusk = ctx.def.mood === 1;
+  const dust = { color: dusk ? '#4a6a88' : '#eab070', amount: 0.75 };
+  // Red sandstone and lava light by day; blue slate with teal crystal running through it under the broken moon.
+  const beds = dusk ? { vein: '#1affd8', glow: 2.6, pale: '#93a6cc', deep: '#34356a' } : { vein: '#ff7a1e', glow: 1.9, pale: '#d9a679', deep: '#5c2320' };
+  const rock = mats.uber({ field: true, rock: 34, rim: 0.3, env: 0.5, dust, beds });
   const metal = mats.uber({ field: true, rock: 20, panel: 15, rim: 0.4, dust });
   const glass = mats.uber({ field: true, rock: 20, rim: 1.2, env: 1.9, key: 'crystal', frag: 'if (cPat == 0 && vMat.z < 1.) { totalEmissiveRadiance += diffuseColor.rgb * pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.) * 5.; }' });
   const f = newFrame();
   const mm = new THREE.Matrix4();
+  /** A shade for one piece of stone. */
+  const stone = (t: number): [number, number, number] => (dusk ? [t * 0.62, t * 1.0, t * 2.4] : [t * 1.05, t, t * 0.95]);
   const showy = (s: number, pad: number) => track.within(track.loops, s, pad) || track.within(track.corks, s, pad);
 
   // The ground: dunes everywhere, dropping away wherever the road runs, with lava standing in the low places.
@@ -182,7 +241,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
       float rip = sin(q.x * .55 + fbm2(q * .035) * 16. + q.y * .16) * smoothstep(240., 30., d);
       vec4 t = texture2D(tRock, q * .011), t2 = texture2D(tRock, q * .0031);
       vec3 sand = mix(vec3(.80, .46, .24), vec3(.62, .30, .17), t2.w) * (.86 + .1 * rip + .16 * t.w);
-      ${ctx.def.mood ? 'sand *= vec3(.60, .52, 1.05);' : ''}
+      ${dusk ? 'sand *= vec3(.34, .62, 1.35);' : ''}
       vec3 rk = vec3(.26, .13, .10) * (.6 + .7 * t.w) * (1. - .6 * t.z);
       float st = smoothstep(.93, .78, wn.y + (t.w - .5) * .1);
       diffuseColor.rgb = mix(sand, rk, st);
@@ -262,19 +321,35 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   yield 0.4;
 
   // Mesas: canyon walls close in, monuments further off.
-  const mesas = [mesa(3, 40, 130), mesa(29, 56, 170), mesa(77, 30, 200), mesa(101, 74, 110)].map((g) => new Field(g, rock, { back: 140, front: view }, true));
+  const wide = [40, 56, 30, 74];
+  const mesas = [mesa(3, wide[0], 130), mesa(29, wide[1], 170), mesa(77, wide[2], 200), mesa(101, wide[3], 110)].map((g) => new Field(g, rock, { back: 140, front: view }, true));
   for (const [x0, x1, gap] of [[78, 140, 96], [170, 330, 110], [380, 760, 100]] as const)
     for (const side of [-1, 1])
       for (let s = -560 + (side > 0 ? 45 : 0); s < L + 1500; s += (gap * range(r, 0.75, 1.35)) / dense) {
         const o = place.at(s, side * range(r, x0, x1));
         const k = range(r, 0.6, 1.4) * (x0 > 300 ? 1.7 : 1);
-        if (!place.clear(o.x, o.z, 62 * k)) continue;
+        // Far enough back for how broad it is: the camera swings wide of the road.
+        const which = Math.floor(r() * mesas.length);
+        if (!place.clear(o.x, o.z, (wide[which] * 1.2 + 8) * k)) continue;
         const tn = range(r, 0.85, 1.3);
-        const dusk = ctx.def.mood === 1;
-        pick(r, mesas).add(s, o.x, groundAt(o.x, o.z) - 6, o.z, r() * 6.28, [k, k * range(r, 0.6, 1.25), k], dusk ? [tn * 0.72, tn * 0.78, tn * 1.35] : [tn * range(r, 0.95, 1.1), tn, tn * range(r, 0.85, 1.05)], r());
+        mesas[which].add(s, o.x, groundAt(o.x, o.z) - 6, o.z, r() * 6.28, [k, k * range(r, 0.6, 1.25), k], dusk ? stone(tn) : [tn * range(r, 0.95, 1.1), tn, tn * range(r, 0.85, 1.05)], r());
       }
   fields.push(...mesas.map((q) => q.done(root)));
   yield 0.55;
+
+  // Gates and wreckage let into the cliffs, turned to face whoever is passing.
+  const gates = [ruin(7), ruin(12)].map((g) => new Field(g, rock, { back: 60, front: 1200 }, true));
+  const crash = new Field(stuck(), metal, { back: 60, front: 1200 }, true);
+  for (let s = 120, i = 0; s < L + 1000; s += range(r, 150, 260) / dense, i++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const k = range(r, 0.8, 1.35);
+    const o = place.at(s, side * (30 + 24 * k));
+    const yaw = o.yaw + (side > 0 ? Math.PI : 0) + range(r, -0.2, 0.2);
+    if (place.isOpen(s) || !place.clearAlong(o.x, o.z, yaw, 46 * k, 22 * k)) continue;
+    const tn = range(r, 0.85, 1.2);
+    (i % 5 === 2 || i % 5 === 4 ? crash : gates[i % 2]).add(s, o.x, groundAt(o.x, o.z) + 10 * k, o.z, yaw, k, stone(tn), r());
+  }
+  fields.push(...gates.map((q) => q.done(root)), crash.done(root));
 
   // Boulders and shards strewn along the road.
   const bo = new Kit();
@@ -290,7 +365,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
     const kind = r() < 0.62 ? bould : hoodoo;
     const k = range(r, 0.7, 2.1);
     if (!place.clear(o.x, o.z, 22 * k)) continue;
-    kind.add(s, o.x, groundAt(o.x, o.z), o.z, r() * 6.28, k, [range(r, 0.8, 1.2), range(r, 0.8, 1.1), range(r, 0.8, 1.1)], r());
+    kind.add(s, o.x, groundAt(o.x, o.z), o.z, r() * 6.28, k, stone(range(r, 0.8, 1.2)), r());
   }
   fields.push(bould.done(root), hoodoo.done(root));
 
@@ -307,19 +382,21 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
 
   const arches = [arch(4), arch(9)].map((g) => new Field(g, rock, { back: 60, front: view }, true));
   for (let s = 260; s < L + 1000; s += range(r, 330, 560)) {
-    if (showy(s, 130) || track.within(track.tunnels, s, 40)) continue;
+    if (place.isOpen(s) || showy(s, 130) || track.within(track.tunnels, s, 40)) continue;
     const o = place.at(s, 0, -4);
-    pick(r, arches).add(s, o.x, o.y, o.z, o.yaw + range(r, -0.2, 0.2), [track.halfAt(s) > 18 ? 1.35 : range(r, 1, 1.2), range(r, 0.95, 1.4), range(r, 1, 1.5)], [range(r, 0.9, 1.15), 1, range(r, 0.9, 1.05)], r());
+    pick(r, arches).add(s, o.x, o.y, o.z, o.yaw + range(r, -0.2, 0.2), [track.halfAt(s) > 18 ? 1.35 : range(r, 1, 1.2), range(r, 0.95, 1.4), range(r, 1, 1.5)], stone(range(r, 0.9, 1.15)), r());
   }
   // Slot canyons: rib after rib of rock with daylight between.
   const sl = new Kit();
   sl.both(() => {
     sl.loft([{ z: -11, w: 7, h: 30, x: 26, y: 8, n: 3 }, { z: 0, w: 9, h: 34, x: 25, y: 8, n: 2.6 }, { z: 11, w: 7, h: 30, x: 26.5, y: 8, n: 3 }], ROCK, { seg: 14 });
     sl.loft([{ z: -10, w: 11, h: 5, x: 13, y: 33, n: 2.4 }, { z: 0, w: 13, h: 7, x: 13, y: 33, n: 2.4 }, { z: 9, w: 10, h: 5, x: 14, y: 34, n: 2.4 }], ROCK2, { seg: 12 });
+    // Ledges worn into the walls, one of them cut into steps by hand.
+    for (let i = 0; i < 6; i++) sl.box(5 + (i % 3) * 1.6, 2.2, 23, i % 2 ? ROCK2 : ROCK, 21 - (i % 3) * 0.7, -8 + i * 7.2, (i % 2) * 2 - 1, { b: 0.6, ry: i % 2 ? 0.12 : -0.1 });
     for (let i = 0; i < 3; i++) sl.at(17.5, 2 + i * 7, -6 + i * 6, () => sl.cyl(0.8, 0.05, 5, GLASS('#ffb030'), 0, 2, 0, { seg: 5 }), 0, 0, 0.9);
   });
   const slot = new Field(sl.build(), rock, { back: 40, front: 900 });
-  for (const t of track.tunnels) for (let s = t.s0 + 12; s < t.s1 - 12; s += 21) slot.addMatrix(s, trackMatrix(track, s, 0, 0, mm, f).scale(new THREE.Vector3(1, range(r, 0.8, 1.15), 1)), [range(r, 0.85, 1.15), 1, 1], r());
+  for (const t of track.tunnels) for (let s = t.s0 + 12; s < t.s1 - 12; s += 21) slot.addMatrix(s, trackMatrix(track, s, 0, 0, mm, f).scale(new THREE.Vector3(1, range(r, 0.8, 1.15), 1)), stone(range(r, 0.85, 1.15)), r());
   fields.push(...arches.map((q) => q.done(root)), slot.done(root));
   yield 0.75;
 
@@ -352,7 +429,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   for (let s = -300; s < L + 900; s += 84) {
     if (showy(s, 24)) continue;
     const o = place.at(s, 0);
-    if (place.clear(o.x, o.z, -18, o.y - 110, o.y - 22)) piers.add(s, o.x, o.y, o.z, o.yaw, 1, [1, 1, 1], r());
+    if (place.clear(o.x, o.z, -18, o.y - 110, o.y - 22)) piers.add(s, o.x, o.y, o.z, o.yaw, 1, stone(1), r());
   }
   fields.push(piers.done(root));
   yield 0.9;

@@ -119,6 +119,12 @@ export class View {
     this.post.cut();
     this.action?.dispose();
     this.action = new Action(this.mats, this.shared, stage.def, this.tier, this.post.feel);
+    this.action.scenes = stage.scenes;
+    const cue = stage.scenes.cue;
+    const act = this.action;
+    cue.flash = (p, c, w, t) => act.flash(p, c, w, t);
+    cue.shockAt = (p, k) => this.post.addShock(p, k);
+    cue.kick = (k) => this.rig.kick(k);
     this.action.shock = (p, k) => this.post.addShock(p, k);
     this.action.kick = (k) => this.rig.kick(k);
     this.scene.add(this.action.group);
@@ -255,6 +261,9 @@ export class View {
     if (!st || !this.craft) return;
     this.shared.uTime.value += dt;
     const time = this.shared.uTime.value;
+    const meet = this.action;
+    if (st.scenes.glanceK > 0 || !meet) this.rig.glance(st.scenes.glance, st.scenes.glanceK);
+    else this.rig.glance(meet.meet, meet.meetK);
     this.rig.follow(run, dt);
     const c = this.craft;
     // The craft, posed on the track.
@@ -274,6 +283,7 @@ export class View {
     c.root.updateMatrixWorld(true);
     c.root.visible = run.wreckT <= 0 && run.state !== 'dead' && !(run.grace > 0 && run.state === 'go' && Math.sin(time * 44) > 0.82);
     const thr = run.boosting || run.padT > 0 || run.overT > 0 ? 1.5 : run.braking ? 0.35 : 0.55 + (run.v / FLY.cruise) * 0.35;
+    c.wear(dt, 1 - run.shield / run.kit.shield);
     c.drive(dt, thr, run.steerIn, run.braking ? 1 : 0, run.overT > 0 ? 1 : 0, clamp((run.v - 90) / 120, 0, 1) * (0.35 + Math.abs(run.bank) * 0.9), this.rig.cam.position);
 
     const n = run.ev.length;
@@ -303,7 +313,8 @@ export class View {
     st.world.tick(run.s, time, dt, this.rig.cam.position, run.state === 'intro' || run.state === 'finish' ? 480 : 0);
     const f = this.post.feel;
     f.speed = damp(f.speed, clamp((run.v - 110) / 120, 0, 1), 4, dt);
-    f.over = damp(f.over, run.overT > 0 ? 1 : 0, 5, dt);
+    // Overdrive steps back while the sun is down: two colours at full strength is just white.
+    f.over = damp(f.over, run.overT > 0 ? 1 - 0.85 * f.dark : 0, 5, dt);
     f.hurt = damp(f.hurt, 0, 3.4, dt);
     f.flash = damp(f.flash, 0, 7, dt);
     f.impact = damp(f.impact, 0, 16, dt);

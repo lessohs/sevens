@@ -3,12 +3,13 @@
 // speakers only read it, plus the events it emits. Nothing here allocates once a run is going.
 
 import { onIce, stepAttacks, stepFoe } from './attacks.ts';
-import { BEAM_Y, buildCourse, LOW_H, type Item } from './course.ts';
+import { BEAM_Y, buildCourse, layScenes, LOW_H, type Item } from './course.ts';
 import { GUNS, type GunDef, type Loadout } from './craft.ts';
 import { BOSSES, foeDef, isBoss, type AnyFoe, type FoeDef } from './foes.ts';
 import { approach, clamp, damp, lerp, rng, type Rng } from './math.ts';
 import { Field, RACE } from './rivals.ts';
 import type { Level } from './roster.ts';
+import { SCENE, type Scene } from './scenes.ts';
 import { earned, STREAK } from './streak.ts';
 import { Track } from './track.ts';
 import type { TrackDef } from './tracks.ts';
@@ -75,7 +76,9 @@ export type EventKind =
   | 'respawn' | 'meet' | 'attack' | 'phase' | 'foebolt' | 'boom' | 'reflect' | 'warp' | 'flip' | 'flipend' | 'scrape' | 'empty' | 'escape' | 'mult'
   | 'strike' | 'rip' | 'spike' | 'blink' | 'pop' | 'record' | 'launch' | 'quake'
   // The field and the streaks.
-  | 'radio' | 'spin' | 'draft' | 'sling' | 'pass' | 'passed' | 'swipe' | 'chain' | 'earn' | 'streak' | 'streakend' | 'dayhit';
+  | 'radio' | 'spin' | 'draft' | 'sling' | 'pass' | 'passed' | 'swipe' | 'chain' | 'earn' | 'streak' | 'streakend' | 'dayhit'
+  // Set pieces: a = 1 it's moving, 2 it hit, 3 you're through; something landed (a = which item, b = its width); over a gap.
+  | 'scene' | 'thud' | 'leap';
 
 export interface Ev {
   kind: EventKind;
@@ -320,6 +323,11 @@ export class Run {
   bodies: Body[] = [];
   zones: Zone[] = [];
   bolts: Bolt[] = [];
+  /** Set pieces on this track, and the one happening now. */
+  scenes: Scene[] = [];
+  scene: Scene | null = null;
+  /** Being thrown across a gap in the road. */
+  leaping = false;
   /** The other cadets, when there are any. */
   readonly field: Field | null = null;
   /** Takedowns since you last wrecked, and the streak in the slot (-1 none). */
@@ -375,7 +383,12 @@ export class Run {
     this.def = def;
     this.track = track;
     this.items = items ?? buildCourse(def, track, this.tutorial);
+    this.scenes = items ? [] : layScenes(track, this.items, (def.scenes ?? []).filter((q) => q.s < track.length - 300), def.seed);
+    this.scene = null;
+    this.leaping = false;
+    // 1 is gone for good; 2 is part of a set piece that hasn't landed yet.
     this.gone = new Uint8Array(this.items.length);
+    this.items.forEach((it, i) => (this.gone[i] = it.scene >= 0 ? 2 : 0));
     this.cursor = 0;
     this.rand = rng(def.seed ^ 0x5bd1e995);
     this.fight = 0;
@@ -523,6 +536,7 @@ export class Run {
     this.lateral(dt, input);
     this.vertical(dt, input);
     this.s += this.v * dt;
+    if (this.scenes.length) this.stepScenes(dt);
     this.timers(dt);
     this.field?.step(dt);
     if (this.state === 'go') {
@@ -675,6 +689,23 @@ export class Run {
   }
 
   private vertical(dt: number, input: Input) {
+    const gap = this.overGap(this.s);
+    if (gap >= 0) {
+      // Thrown across: the arc is the same whatever you do, so all there is to think about is steering.
+      if (!this.leaping) this.emit('leap');
+      this.leaping = this.air = true;
+      this.slamming = false;
+      this.stats.air += dt;
+      this.vy = SCENE.leap * 4 * (1 - 2 * gap);
+      this.y = FLY.hover + SCENE.leap * 4 * gap * (1 - gap);
+      return;
+    }
+    if (this.leaping) {
+      this.leaping = this.air = false;
+      this.y = FLY.hover;
+      this.vy = 0;
+      this.emit('land', 1.4);
+    }
     if (input.hop) this.hopBuf = FLY.buffer;
     else this.hopBuf = Math.max(0, this.hopBuf - dt);
     this.diving = input.dive;
@@ -777,6 +808,62 @@ export class Run {
     }
     this.flip = approach(this.flip, this.flipT > 0 ? 1 : 0, dt * 2.2);
     this.gustT = Math.max(0, this.gustT - dt);
+  }
+
+  // ------------------------------------------------------------------------------------------- set pieces
+
+  private stepScenes(dt: number) {
+    this.scene = null;
+    for (let n = 0; n < this.scenes.length; n++) {
+      const q = this.scenes[n];
+      if (q.phase === 3) continue;
+      if (q.phase < 2) {
+        // Where you are drives it, with a creep so it never stands still while you're being put back together.
+        const by = (this.s + SCENE.hit - q.s) / SCENE.pace;
+        q.t = Math.max(q.phase ? Math.min(-0.01, q.t + dt * 0.1) : -99, Math.min(0, by));
+        if (q.phase === 0 && q.t >= -q.def.lead) {
+          q.phase = 1;
+          this.emit('scene', 1, q.side, q.s, 0, 0, q.def.id);
+        }
+        if (by >= 0) {
+          q.phase = 2;
+          q.t = 0;
+          this.emit('scene', 2, q.side, q.s, 0, 0, q.def.id);
+          this.field?.caught(q);
+        }
+      } else q.t += dt;
+      if (!q.phase) continue;
+      this.scene = q;
+      for (let i = q.i0; i < q.i1; i++) {
+        const it = this.items[i];
+        if (this.gone[i] !== 2 || q.t < it.live) continue;
+        this.gone[i] = 0;
+        if (it.kind !== 'ring' && it.kind !== 'pad') this.emit('thud', i, it.w, it.s, it.x, it.y, it.kind);
+      }
+      if (q.t > -SCENE.hush && this.s < q.s + q.def.len) {
+        this.busy = Math.max(this.busy, this.time + 0.25);
+        // Sidekicks know when to be somewhere else.
+        if (q.phase === 1) for (const f of this.foes) if (f.alive && f.id === 'sidekick' && f.state === 'fight') {
+          f.state = 'leave';
+          f.t = 0;
+        }
+      }
+      if (this.s > q.s + q.def.len + 60) {
+        q.phase = 3;
+        this.emit('scene', 3, q.side, q.s, 0, 0, q.def.id);
+      }
+    }
+  }
+  /** Part of a set piece that's about to land there: not solid yet, but no place to be. */
+  looming(i: number): boolean {
+    return this.gone[i] === 2 && !!this.scene && this.scene.phase > 0 && this.scene.t > this.items[i].live - SCENE.mark;
+  }
+  /** How far across the missing road s is, 0..1, or -1 when there's road there. */
+  overGap(s: number): number {
+    const q = this.scene;
+    const g = q?.def.gap;
+    if (!q || !g || q.t < -1.2 || s <= q.s + g[0] || s >= q.s + g[1]) return -1;
+    return (s - q.s - g[0]) / (g[1] - g[0]);
   }
 
   // ------------------------------------------------------------------------------------------- the course

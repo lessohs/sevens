@@ -143,7 +143,7 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
   const whole = new Field(rib(false, 11), hull, { back: 120, front: view }, true);
   const broke = new Field(rib(true, 23), hull, { back: 120, front: view }, true);
   for (let s = -520; s < L + 1500; s += range(r, 120, 190)) {
-    if (showy(s, 110) || track.within(track.tunnels, s, 20)) continue;
+    if (place.isOpen(s) || showy(s, 110) || track.within(track.tunnels, s, 20)) continue;
     trackMatrix(track, s, 0, 0, mm, f);
     const k = range(r, 0.95, 1.2);
     mm.multiply(new THREE.Matrix4().makeRotationZ(range(r, -0.5, 0.5))).scale(new THREE.Vector3(k, k, 1));
@@ -159,7 +159,7 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
   lb.box(0.5, 0.4, 116, HOT('#ff8a3a', 3), 0, -1.9, 0);
   const longer = new Field(lb.build(), hull, { back: 160, front: 1100 });
   for (let s = -300; s < L + 900; s += 70 / dense) {
-    if (showy(s, 90)) continue;
+    if (place.isOpen(s) || showy(s, 90)) continue;
     trackMatrix(track, s, 0, 26, mm, f);
     const a = range(r, 0, Math.PI * 2);
     mm.multiply(new THREE.Matrix4().makeRotationZ(a)).multiply(new THREE.Matrix4().makeTranslation(70, 0, 0)).multiply(new THREE.Matrix4().makeRotationY(range(r, -0.08, 0.08)));
@@ -177,7 +177,11 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
     if (!place.clear(o.x, o.z, 60 * k, o.y - 40 * k, o.y + 40 * k)) continue;
     pick(r, wrecks).add(s, o.x, o.y, o.z, r() * 6.28, k, [range(r, 0.7, 1.1), range(r, 0.7, 1.05), range(r, 0.75, 1.1)], r(), r() * 6, r() * 6);
   }
-  const rocks = [1, 2, 3].map((i) => new Field(rockGeo(i), hull, { back: 80, front: view }));
+  // Rocks turn over slowly where they hang.
+  const tumble = mats.uber({ field: true, panel: 16, rim: 0.4, rock: 9, env: 1.2, key: 'tumble', vert: `{
+    float a = uTime * (.12 + .5 * fract(aInst.a * 13.7)) * (fract(aInst.a * 5.1) > .5 ? 1. : -1.), c = cos(a), sn = sin(a); mat3 spin = mat3(c, 0., -sn, 0., 1., 0., sn, 0., c);
+    transformed = spin * transformed; vNormal = normalize(normalMatrix * mat3(instanceMatrix) * (spin * normal)); }` });
+  const rocks = [1, 2, 3].map((i) => new Field(rockGeo(i), tumble, { back: 80, front: view }));
   for (let s = -300; s < L + 1300; s += 11 / dense) {
     const side = r() < 0.5 ? -1 : 1;
     const far = r();
@@ -244,6 +248,33 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
     ships.add(s, o.x, o.y, o.z, yaw, k, [0.95, 0.95, 1.05], r(), range(r, -0.12, 0.12), range(r, -0.2, 0.2));
   }
   fields.push(ships.done(root));
+  // Everyone still working here: tugs, couriers and loaders going about it at every height, some of them over your head.
+  const sk = new Kit();
+  sk.loft([{ z: -9, w: 0.8, h: 0.6 }, { z: -6, w: 2, h: 1.4, n: 3 }, { z: 3, w: 2.4, h: 1.8, n: 3.4 }, { z: 8, w: 1.9, h: 1.4, n: 3 }], HULL, { seg: 10 });
+  sk.box(2.6, 0.9, 2, HOT('#bfe6ff', 2.4), 0, 1.1, -5, { b: 0.2 });
+  sk.both(() => {
+    sk.box(5, 0.5, 4.4, RUST, 4, 0.2, 3, { b: 0.15, tz: 0.7 });
+    sk.cyl(1.1, 1.3, 6, DARK, 6.6, 0.2, 4, { rx: Math.PI / 2, seg: 8 });
+    sk.cyl(1, 1, 0.6, HOT('#7fcaff', 9), 6.6, 0.2, 7.2, { rx: Math.PI / 2, seg: 8 });
+    sk.box(0.4, 0.4, 0.4, HOT('#ff5a2a', 8), 6.6, 1.6, 1, { b: 0.1 });
+  });
+  sk.box(3.4, 3, 7, RUST, 0, -2.6, 2, { b: 0.3 });
+  sk.box(0.7, 0.4, 26, HOT('#5fb4ff', 1.8), 6.6, 0.2, 20, { b: 0.05, tx: 0.1 });
+  sk.box(0.7, 0.4, 26, HOT('#5fb4ff', 1.8), -6.6, 0.2, 20, { b: 0.05, tx: 0.1 });
+  const fly = mats.uber({ field: true, panel: 6, rim: 0.8, env: 1.2, key2: 0.2, key: 'tug', vert: `{
+    float go = fract(uTime * (.07 + .07 * fract(aInst.a * 9.1)) + aInst.a * 5.); transformed *= smoothstep(0., .05, go) * smoothstep(1., .95, go);
+    transformed.y += sin(uTime * .9 + aInst.a * 50.) * 2.; transformed.z += 330. - go * 660.; }` });
+  const tugs = new Field(sk.build(), fly, { back: 260, front: 900 });
+  for (let s = 40; s < L + 900; s += range(r, 45, 85) / dense) {
+    const over = r() < 0.3;
+    const side = r() < 0.5 ? -1 : 1;
+    const o = over ? place.at(s, 0, range(r, 34, 70)) : place.at(s, side * range(r, 34, 150), range(r, -26, 50));
+    const yaw = o.yaw + (over ? side * range(r, 0.8, 2.2) : r() < 0.5 ? Math.PI : 0) + range(r, -0.1, 0.1);
+    const k = range(r, 0.7, 1.7);
+    if (place.isOpen(s) || !place.clearAlong(o.x, o.z, yaw, 335, over ? 4 : 12 * k, o.y - 12, o.y + 12)) continue;
+    tugs.add(s, o.x, o.y, o.z, yaw, k, [range(r, 0.8, 1.2), 1, range(r, 0.9, 1.2)], r());
+  }
+  fields.push(tugs.done(root));
   const shots = skyMaterial(shared, {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute vec4 aR; uniform float uTime2; varying float vA; varying vec3 vC;

@@ -144,7 +144,7 @@ function towers(r: () => number): THREE.BufferGeometry[] {
     k.box(76, 60, 44, WALL, 0, 322, 0, { b: 3 });
     k.box(80, 4, 48, FRAME, 0, 291, 0, { b: 1 });
     k.box(80, 4, 48, FRAME, 0, 353, 0, { b: 1 });
-    k.box(28, 1, 46, NEON('#ffc070', 4.5), 0, 288.6, 0);
+    for (let i = -2; i <= 2; i++) k.box(1.2, 1, 40, NEON('#ffc070', 4.5), i * 5.4, 288.6, 0);
     for (const y of [60, 130, 200]) {
       k.box(30, 5, 34, DARK, 0, y, 0, { b: 1 });
       for (let i = 0; i < 6; i++) k.ball(4 + r() * 2, { c: '#2f6b45', rough: 0.9, pat: 'organic' }, -11 + i * 4.4, y + 5, (r() - 0.5) * 22, { seg: 8, sy: 0.8 });
@@ -212,7 +212,7 @@ export function* buildHalcyon(ctx: Ctx): WorldBuilder {
   const night = ctx.def.mood === 1;
   const fields: Field[] = [];
   const own: { dispose(): void }[] = [];
-  const wall = mats.uber({ windows: true, field: true, panel: 14, rim: 0.35, env: 1 });
+  const wall = mats.uber({ windows: ctx.dense < 0.6 ? true : 'rooms', field: true, panel: 14, rim: 0.35, env: 1 });
   const solid = mats.uber({ field: true, panel: 9, rim: 0.4 });
   const L = track.length;
 
@@ -292,7 +292,7 @@ export function* buildHalcyon(ctx: Ctx): WorldBuilder {
     if (place.clear(o.x, o.z, -18, o.y - 300, o.y - 20)) pylons.add(s, o.x, o.y, o.z, o.yaw, 1, [1, 1, 1], r());
   }
   for (let s = 210; s < L + 1000; s += range(r, 260, 420)) {
-    if (showy(s, 60) || track.within(track.tunnels, s, 20)) continue;
+    if (place.isOpen(s) || showy(s, 60) || track.within(track.tunnels, s, 20)) continue;
     track.frame(s, f);
     const k = f.half / 16;
     trackMatrix(track, s, 0, 0, mm, f).scale(new THREE.Vector3(k, 1, 1));
@@ -322,9 +322,9 @@ export function* buildHalcyon(ctx: Ctx): WorldBuilder {
   br.box(150, 0.4, 0.5, NEON('#ffd29a', 4), 0, -5.6, 5);
   for (let i = -5; i <= 5; i++) br.box(1.2, 11, 13.4, DARK, i * 14, 0, 0, { b: 0.3 });
   const bridges = new Field(br.build(), wall, { back: 60, front: view }, true);
-  for (let s = 420; s < L + 900; s += range(r, 240, 460)) {
+  for (let s = 420; s < L + 900; s += range(r, 200, 380)) {
     const o = place.at(s, 0, r() < 0.6 ? range(r, 42, 110) : -range(r, 36, 90));
-    let ok = true;
+    let ok = !place.isOpen(s);
     for (let x = -60; x <= 60; x += 20) ok &&= place.clear(o.x + Math.cos(o.yaw) * x, o.z - Math.sin(o.yaw) * x, -8, o.y - 12, o.y + 12);
     if (ok) bridges.add(s, o.x, o.y, o.z, o.yaw + range(r, -0.35, 0.35), [range(r, 0.9, 1.4), 1, 1], tint(), r());
   }
@@ -335,14 +335,20 @@ export function* buildHalcyon(ctx: Ctx): WorldBuilder {
   const car = new THREE.BoxGeometry(1.6, 0.8, 5);
   const traffic = skyMaterial(shared, {
     uniforms: { uNight: { value: night ? 1 : 0.65 } },
-    vertexShader: `attribute vec4 aInst; varying vec3 vC; varying vec3 vP; varying float vF; uniform float uTime2;
-      void main(){ vec3 p = position; float len = length(instanceMatrix[2].xyz); vec3 dir = instanceMatrix[2].xyz / len;
+    vertexShader: `attribute vec4 aInst; varying vec3 vC; varying vec3 vP; varying float vF; varying vec3 vL; uniform float uTime2;
+      void main(){ vec3 p = position; vL = vec3(position.x / .8, position.y / .4, position.z / 2.5); p.xy *= mix(1., .62, smoothstep(.0, 1., p.y) * .6 + .5 * step(2., p.z)); float len = length(instanceMatrix[2].xyz); vec3 dir = instanceMatrix[2].xyz / len;
         float u = fract(aInst.w + aInst.z * uTime2 / len);
         mat4 im = instanceMatrix; vec3 side = normalize(im[0].xyz), up = normalize(im[1].xyz);
+        float big = length(im[0].xyz); p *= big;
         vec3 w = im[3].xyz + dir * (u - .5) * len + side * (p.x + aInst.y * 7.) + up * (p.y + aInst.y * 2.) + dir * p.z;
         float head = step(0., p.z); vC = mix(vec3(1., .12, .08), vec3(1., .9, .72), head) * mix(1.4, 4.5, head); vF = smoothstep(0., .06, u) * smoothstep(1., .94, u);
         vP = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
-    fragmentShader: 'varying vec3 vC; varying vec3 vP; varying float vF; uniform float uNight; void main(){ if (vF < .05) discard; gl_FragColor = vec4(haze(vC * vF * uNight * 1.6, vP), 1.); }',
+    fragmentShader: `varying vec3 vC; varying vec3 vP; varying float vF; varying vec3 vL; uniform float uNight;
+      void main(){ if (vF < .05) discard; float d = length(vP - cameraPosition);
+        // Two lights from far away; close to, a car: dark shell, a cabin, lamps at the ends and a glow underneath.
+        float cab = step(.1, vL.y) * step(abs(vL.z), .55), end = step(.96, abs(vL.z)) * step(.35, abs(vL.x)) * step(abs(vL.y), .5);
+        vec3 body = mix(vec3(.05, .055, .075), vec3(.9, .7, .45) * .5, cab * step(.25, fract(vL.z * 2.5))) + vec3(.1, .6, 1.) * 1.4 * step(vL.y, -.96) + vC * end * 1.6;
+        gl_FragColor = vec4(haze(mix(body, vC, smoothstep(70., 220., d)) * vF * uNight * 1.6, vP), 1.); }`,
   });
   traffic.uniforms.uTime2 = shared.uTime;
   own.push(traffic);
@@ -366,7 +372,45 @@ export function* buildHalcyon(ctx: Ctx): WorldBuilder {
       for (let i = 0; i < n; i++) cars.addMatrix(s, lane, [0, Math.floor(r() * 3) - 1, sp], (i + r() * 0.6) / n);
     }
   }
+  // And the traffic you share the street with: bigger, closer, keeping pace with the road on either side.
+  for (let s = 60; s < L + 600; s += 190) {
+    const side = r() < 0.5 ? -1 : 1;
+    const o = place.at(s, side * range(r, 27, 36), range(r, -3, 13));
+    const len = 230;
+    const yaw = o.yaw + (side > 0 ? 0 : Math.PI);
+    let ok = true;
+    for (let d = -len / 2; d <= len / 2; d += 12) ok &&= place.clear(o.x + Math.sin(yaw) * d, o.z + Math.cos(yaw) * d, 5, o.y - 12, o.y + 12);
+    if (!ok) continue;
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    lane.compose(new THREE.Vector3(o.x, o.y, o.z), q, new THREE.Vector3(2.1, 1, len));
+    const n = Math.round(6 * dense);
+    for (let i = 0; i < n; i++) cars.addMatrix(s, lane, [0, i % 2 ? 0.5 : -0.4, range(r, 40, 60)], (i + r() * 0.5) / n);
+  }
   fields.push(cars.done(root));
+
+  // Steam off the vents, lit by whatever is underneath it.
+  const steamMat = skyMaterial(shared, {
+    transparent: true, depthWrite: false,
+    uniforms: { uInk: { value: new THREE.Color(night ? '#5a7cc8' : '#ff9c88') } },
+    vertexShader: `attribute vec4 aInst; varying vec2 vUv; varying vec3 vP; flat varying vec4 vI;
+      void main(){ vUv = uv; vI = aInst; vec3 c = instanceMatrix[3].xyz; vec3 to = normalize(vec3(cameraPosition.z - c.z, 0., c.x - cameraPosition.x));
+        vP = c + to * position.x * length(instanceMatrix[0].xyz) * (.5 + uv.y) + vec3(0., (position.y + .5) * length(instanceMatrix[1].xyz), 0.); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`,
+    fragmentShader: `varying vec2 vUv; varying vec3 vP; flat varying vec4 vI; uniform vec3 uInk;
+      void main(){ float t = uTime * .35 + vI.w * 50.; vec2 p = vec2(vUv.x * 2.2 + sin(vUv.y * 3. + t) * .2, vUv.y * 2.6 - t * 1.5);
+        float n = fbm2(p + fbm2(p * 1.7 + t * .3) * .9); float x = abs(vUv.x - .5) * 2.;
+        float a = smoothstep(.36, .8, n) * smoothstep(1., .25, x) * smoothstep(0., .1, vUv.y) * smoothstep(1., .3, vUv.y);
+        float d = length(vP - cameraPosition); a *= .62 * smoothstep(8., 40., d);
+        gl_FragColor = vec4(haze(mix(uInk, vI.rgb, smoothstep(.55, .0, vUv.y)) * (.35 + .5 * n), vP), a); }`,
+  });
+  own.push(steamMat);
+  const steam = new Field(new THREE.PlaneGeometry(1, 1), steamMat, { back: 10, front: 620 });
+  for (let s = 40; s < L + 500; s += range(r, 60, 120) / dense) {
+    const side = r() < 0.5 ? -1 : 1;
+    const o = place.at(s, side * range(r, 25, 46), range(r, -14, 2));
+    if (!place.clear(o.x, o.z, 6, o.y - 4, o.y + 34)) continue;
+    steam.add(s, o.x, o.y, o.z, 0, [range(r, 14, 26), range(r, 26, 52), 1], pick(r, inks), r());
+  }
+  fields.push(steam.done(root));
 
   // The city under the city: a floor of streets and haze far below.
   const floorMat = skyMaterial(shared, {

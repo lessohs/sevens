@@ -390,7 +390,7 @@ void main(){
   #endif
   col *= uExposure;
   // Daybreak: everything but the light itself falls into dusk.
-  if (uDark > .01) { float b = smoothstep(.5, 3.4, max(col.r, max(col.g, col.b))); col *= mix(vec3(1.), mix(vec3(.2, .13, .2), vec3(1.1), b), uDark); }
+  if (uDark > .01) { float b = smoothstep(.5, 3.4, max(col.r, max(col.g, col.b))); col *= mix(vec3(1.), mix(vec3(.36, .25, .3), vec3(1.05), b), uDark); }
   col = aces(col);
   // Grade: tinted shadows, warm or cool gain, contrast round the middle, saturation.
   float l = dot(col, vec3(.2126, .7152, .0722));

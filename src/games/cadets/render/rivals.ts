@@ -55,7 +55,7 @@ export class RivalsView {
       b.matrixWorldAutoUpdate = false;
       this.bones.push(b);
     });
-    const mat = mats.uber({ panel: 4.4, rim: 0.8, env: 1.3, key2: 0.3, key: 'rivals' });
+    const mat = mats.uber({ panel: 4.4, rim: 1.5, env: 1.3, key2: 0.42, key: 'rivals' });
     this.mesh = new THREE.SkinnedMesh(k.build(true), mat);
     this.mesh.bind(new THREE.Skeleton(this.bones, this.bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
     this.mesh.frustumCulled = false;
@@ -114,6 +114,17 @@ export class RivalsView {
       this.b.set(j.p.x, j.p.y, j.p.z + (q.boosting ? 7.5 : 4.2) * (0.9 + 0.1 * Math.sin(time * 70 + q.i))).applyMatrix4(this.m);
       B.add(BEAM.bolt, this.b.x, this.b.y, this.b.z, this.a.x, this.a.y, this.a.z, j.r * (q.boosting ? 2.6 : 2.0), g.r * hot, g.g * hot, g.b * hot);
       if (d > 60) B.add(BEAM.orb, this.a.x, this.a.y, this.a.z, 0, 0, 0, 0.7 + d * 0.006, g.r * hot * 0.5, g.g * hot * 0.5, g.b * hot * 0.5);
+    }
+    // A ribbon of their colour laid along the road behind them: how you find somebody, and how you see the line they took.
+    if (q.state === 'race' && d > 4 && d < 260 && q.v > 60) {
+      const k = (q.boosting ? 0.75 : 0.36) * clamp((d - 4) / 18, 0, 1);
+      for (let i = 0; i < 2; i++) {
+        const back = (n: number, o: THREE.Vector3) => this.spot(run, q.s - 5 - n * (q.boosting ? 22 : 13), q.x - q.vx * n * 0.085, q.y + 0.25, o);
+        back(i, this.a);
+        back(i + 1, this.b);
+        const e = k * (1 - i * 0.45);
+        B.add(BEAM.trail, this.b.x, this.b.y, this.b.z, this.a.x, this.a.y, this.a.z, 0.62, g.r * e, g.g * e, g.b * e);
+      }
     }
     // Vapour off the wingtips when they lean on it.
     const lean = clamp(Math.abs(q.bank) * 2.2 + (q.boosting ? 0.35 : 0), 0, 1);

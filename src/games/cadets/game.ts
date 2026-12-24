@@ -85,6 +85,7 @@ export class App implements Host {
     this.view = new View(this.box, forced ?? this.tier(), this.reduced);
     this.view.pinned = !!forced;
     this.view.rig.scale = this.settings.shake * (this.reduced ? 0.25 : 1);
+    this.view.rig.scale0 = this.reduced ? 0 : 1;
     this.controls = new Controls(this.box, api, this.settings, this.touch);
     this.hud = new Hud(this.controls, () => this.pause());
     this.menus = new Menus(this);
@@ -446,6 +447,7 @@ export class App implements Host {
     let h = 0.22 + (r.mult - 1) * 0.08 + (r.overT > 0 ? 0.4 : 0) + (r.boosting ? 0.08 : 0);
     for (const f of r.foes) if (f.alive && f.id !== 'sidekick') h += 0.28;
     // A close race is a fight too.
+    if (r.scene) h += r.scene.phase === 1 ? 0.25 : 0.4;
     if (r.field) h += (r.field.place === 1 ? 0.08 : 0) + (r.day >= 0 ? 0.4 : 0) + (r.field.draft > 0.3 ? 0.1 : 0) + 0.08;
     return Math.min(1, h);
   }
@@ -534,6 +536,22 @@ export class App implements Host {
         break;
       case 'sling':
         this.tell('draft');
+        break;
+      case 'scene':
+        if (e.a === 1) buzz(0.25, 0.1, 900);
+        if (e.a === 2) {
+          buzz(1, 1, 700);
+          navigator.vibrate?.(this.touch ? [60, 30, 140] : 0);
+          // The hit gets a breath of slow motion: long enough to see it.
+          this.dip(0.42, 0.34);
+        }
+        break;
+      case 'thud':
+        buzz(0.6, 0.2, 110);
+        break;
+      case 'leap':
+        buzz(0.8, 0.8, 260);
+        this.dip(0.55, 0.3);
         break;
       case 'slam':
       case 'quake':

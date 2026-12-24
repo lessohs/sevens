@@ -7,8 +7,8 @@ import { NOISE, SKY_PARS, useShared, type Shared } from './glsl.ts';
 import { panelTexture, rockTexture } from './textures.ts';
 
 export interface UberOpts {
-  /** Lit windows (pattern 2). */
-  windows?: boolean;
+  /** Lit windows (pattern 2); `rooms` works out what's behind each one. */
+  windows?: boolean | 'rooms';
   /** Windows all one colour (somebody's armour, not somebody's office). */
   alarm?: THREE.ColorRepresentation;
   /** Paint slots (patterns 6 to 8) read these. */
@@ -16,6 +16,8 @@ export interface UberOpts {
   /** Metres one repeat of the panel texture covers. */
   panel?: number;
   rock?: number;
+  /** Rock laid down in beds: ledges, fissures and glowing seams of this colour (pattern 3). */
+  beds?: { vein: THREE.ColorRepresentation; glow: number; pale: THREE.ColorRepresentation; deep: THREE.ColorRepresentation };
   rim?: number;
   /** Light from the camera's side, so whoever matters is never just a silhouette. */
   key2?: number;
@@ -32,6 +34,8 @@ export interface UberOpts {
   declV?: string;
   declF?: string;
   uniforms?: Record<string, THREE.IUniform>;
+  /** How much of the haze it gets (1 all): less for whatever you have to see coming from a long way off. */
+  haze?: number;
   key?: string;
   transparent?: boolean;
 }
@@ -65,14 +69,17 @@ export class Materials {
     };
     if (o.paint) Object.assign(own, { uPaintA: { value: o.paint.a }, uPaintB: { value: o.paint.b }, uPaintGlow: { value: o.paint.glow }, uPaintMetal: o.paint.metal });
     if (o.dust) Object.assign(own, { uDust: { value: new THREE.Vector4(...new THREE.Color(o.dust.color).toArray(), o.dust.amount) } });
+    if (o.beds) Object.assign(own, { uVein: { value: new THREE.Color(o.beds.vein).multiplyScalar(o.beds.glow) }, uPale: { value: new THREE.Color(o.beds.pale) }, uDeep: { value: new THREE.Color(o.beds.deep) } });
     m.userData.u = own;
     const defs = [
       o.windows ? '#define WINDOWS' : '',
+      o.windows === 'rooms' ? '#define ROOMS' : '',
       o.paint ? '#define PAINTED' : '',
       o.field ? '#define FIELD' : '',
       o.dust ? '#define DUST' : '',
+      o.beds ? '#define BEDS' : '',
     ].join('\n');
-    m.customProgramCacheKey = () => `cadets-uber|${defs}|${o.key ?? ''}|${o.vert ?? ''}|${o.frag ?? ''}`;
+    m.customProgramCacheKey = () => `cadets-uber|${defs}|${o.key ?? ''}|${o.haze ?? ''}|${o.vert ?? ''}|${o.frag ?? ''}`;
     m.onBeforeCompile = (sh) => {
       useShared(sh.uniforms, this.shared);
       Object.assign(sh.uniforms, own);
@@ -89,6 +96,9 @@ export class Materials {
           #endif
           uniform float uTime, uBeat;
           varying vec4 vMat; varying vec3 vObj, vObjN, vWP;
+          #ifdef WINDOWS
+          varying vec3 vRay;
+          #endif
           ${o.vert ? NOISE : ''}
           ${Object.entries(o.uniforms ?? {}).map(([k, v]) => decl(k, v)).join('\n')}
           ${o.declV ?? ''}`,
@@ -117,7 +127,17 @@ export class Materials {
           #ifdef USE_INSTANCING
             cWP = instanceMatrix * cWP;
           #endif
-          vWP = (modelMatrix * cWP).xyz;`,
+          vWP = (modelMatrix * cWP).xyz;
+          #ifdef WINDOWS
+          { // the line of sight, turned into the building's own axes
+            mat3 cM = mat3(modelMatrix);
+            #ifdef USE_INSTANCING
+              cM = cM * mat3(instanceMatrix);
+            #endif
+            vec3 cR = vWP - cameraPosition;
+            vRay = vec3(dot(cR, normalize(cM[0])), dot(cR, normalize(cM[1])), dot(cR, normalize(cM[2])));
+          }
+          #endif`,
         );
       sh.fragmentShader = sh.fragmentShader
         .replace(
@@ -125,6 +145,9 @@ export class Materials {
           `#include <common>
           ${defs}
           varying vec4 vMat; varying vec3 vObj, vObjN, vWP;
+          #ifdef WINDOWS
+          varying vec3 vRay;
+          #endif
           #ifdef FIELD
           flat varying vec4 vInst;
           #endif
@@ -136,6 +159,9 @@ export class Materials {
           #endif
           #ifdef DUST
           uniform vec4 uDust;
+          #endif
+          #ifdef BEDS
+          uniform vec3 uVein, uPale, uDeep;
           #endif
           ${Object.entries(o.uniforms ?? {}).map(([k, v]) => decl(k, v)).join('\n')}
           ${NOISE}${SKY_PARS}
@@ -163,7 +189,7 @@ export class Materials {
           }
           #include <opaque_fragment>`,
         )
-        .replace('#include <fog_fragment>', 'gl_FragColor.rgb = haze(gl_FragColor.rgb, vWP);');
+        .replace('#include <fog_fragment>', o.haze === undefined ? 'gl_FragColor.rgb = haze(gl_FragColor.rgb, vWP);' : `gl_FragColor.rgb = mix(gl_FragColor.rgb, haze(gl_FragColor.rgb, vWP), ${o.haze.toFixed(2)});`);
     };
     this.made.push(m);
     return m;
@@ -228,7 +254,35 @@ if (cPat == 1 || cPat == 6 || cPat == 7) {
   cCavity = clamp(t.z * .7 + t2.z * .5, 0., 1.);
   float sy = vObj.y * .55 + vn2(vObj.xz * .04) * 5. + t2.w * 3.;
   float strata = .5 + .5 * sin(sy) * smoothstep(1.6, .3, fwidth(sy));
+  #ifndef BEDS
   diffuseColor.rgb *= (.62 + .5 * t.w + .3 * strata) * (1. - .6 * cCavity);
+  #else
+  // Rock laid down a bed at a time: hard beds stand proud and throw a shadow on the soft one below, each its own
+  // colour, split top to bottom by fissures. Sized to be read at speed: metres, not millimetres.
+  float steep = smoothstep(.75, .45, abs(vObjN.y));
+  vec3 bp = vObj + cSeed * vec3(40., 9., 70.);
+  float by = bp.y / 7.5 + (vn2(bp.xz * .022) - .5) * 1.5 + (t2.w - .5) * .55;
+  float bi = floor(by), bf = by - bi, bw = fwidth(by);
+  float h0 = h11(bi * 3.17 + 1.3), h1 = h11(bi * 3.17 + 4.47), hb = h11(bi * 3.17 - 1.87);
+  float seen = smoothstep(.55, .16, bw) * steep;
+  // The lip at the top of a bed that stands out from the one above it, and the shade under one that overhangs.
+  float lip = smoothstep(.16 + bw, .0, 1. - bf) * step(h1, h0), under = smoothstep(.42 + bw, .0, 1. - bf) * step(h0, h1) * (h1 - h0);
+  float thin = .5 + .5 * sin(by * 31. + t2.w * 7.);
+  vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+  normal = normalize(normal + up * seen * (lip * .75 - under * .9 + (thin - .5) * .16));
+  vec4 fs = texture2D(tRock, uv * vec2(1.7, .3) + .13);
+  float fis = smoothstep(.45, .95, fs.z) * steep;
+  vec3 bedc = mix(diffuseColor.rgb, h0 > .6 ? uPale : uDeep, (h0 > .6 ? .75 : h0 < .3 ? .7 : .12) * mix(.45, 1., seen));
+  float light = .62 + .55 * vn3(bp * .021);
+  diffuseColor.rgb = bedc * (.68 + .5 * t.w + .12 * thin * seen) * light * (1. - .55 * cCavity) * (1. - .8 * under * seen) * (1. + .35 * lip * seen) * (1. - .7 * fis);
+  cCavity = clamp(max(cCavity, max(fis * .8, under * seen)), 0., 1.);
+  // A seam of crystal runs through some of it, along the fissures and between the beds.
+  float rich = smoothstep(.60, .74, vn3(bp * .013 + 7.));
+  float vn = abs(vn2(uv * vec2(3.1, 2.2) + t2.xy * .8) - .5), vw = fwidth(vn);
+  float vein = smoothstep(.035 + vw, .0, vn) * rich;
+  totalEmissiveRadiance += uVein * (vein * (.6 + .6 * sin(vWP.x * .05 + vWP.z * .04 + uTime * 1.4)) + rich * .05);
+  roughnessFactor = mix(roughnessFactor, .25, vein);
+  #endif
 } else if (cPat == 4) {
   vec2 uv = cAxis(vObj, vObjN) * uRock * 2.;
   vec4 t = texture2D(tRock, uv);
@@ -256,39 +310,88 @@ if (cPat == 1 || cPat == 6 || cPat == 7) {
 else if (cPat == 2) {
   vec3 an = abs(vObjN);
   if (an.y < .6) {
+    // Four sorts of building: punched windows, ribbons of glass, curtain wall, and flats with balconies.
+    float sort = floor(h11(cSeed * 51.3 + .17) * 3.999);
+    bool rib = sort > .5 && sort < 1.5, flats = sort > 2.5;
+    vec2 cell = sort < .5 ? vec2(3.1, 3.7) : rib ? vec2(6.2, 3.9) : flats ? vec2(5.2, 3.6) : vec2(2.5, 4.1);
+    vec4 hole = sort < .5 ? vec4(.15, .24, .85, .88) : rib ? vec4(.02, .36, .98, .92) : flats ? vec4(.05, .06, .95, .9) : vec4(.04, .05, .96, .95);
+    float deep = sort < .5 ? .7 : rib ? .5 : flats ? 1.9 : .16;
     vec2 w = vec2(an.x > an.z ? vObj.z : vObj.x, vObj.y);
-    vec2 cell = vec2(2.7 + floor(h11(cSeed * 7.7) * 3.) * .8, 3.7);
     vec2 g = w / cell, id = floor(g), f = fract(g);
     vec2 fw = fwidth(g);
     float aa = max(fw.x, fw.y);
     float lod = smoothstep(.28, .9, aa);
     float face = an.x > an.z ? 3. : 9.;
+    // Every dozen floors the machinery gets one to itself: louvres, and a line of light under them.
+    float plant = step(h11(cSeed * 9.1) * 11., mod(id.y + floor(cSeed * 40.), 13.)) * step(mod(id.y + floor(cSeed * 40.), 13.), h11(cSeed * 9.1) * 11. + 1.);
+    // Which way we are looking, in the wall's own terms: along it, up it, and into it.
+    vec3 rd = an.x > an.z ? vec3(vRay.z, vRay.y, -vRay.x * sign(vObjN.x)) : vec3(vRay.x, vRay.y, -vRay.z * sign(vObjN.z));
+    rd.z = max(rd.z, .06); rd /= rd.z;
     // Lights go out by the floor and by the block, not at random.
     float block = vn2(vec2(id.x * .11 + cSeed * 31. + face, id.y * .07));
-    float r = h21(id + cSeed * 57. + face);
-    float on = smoothstep(.62, .68, r * .62 + block * .62);
-    vec2 e = smoothstep(vec2(.06) - fw, vec2(.06) + fw + .01, f) * smoothstep(vec2(.06) - fw, vec2(.06) + fw + .01, 1. - f);
-    float spand = smoothstep(.2 - fw.y, .2 + fw.y + .01, f.y);
-    float glass = e.x * e.y * spand;
-    // A room: brighter by the ceiling lamps, darker at the back, somebody's furniture.
-    float r2 = h21(id * 1.7 + 3.1 + cSeed);
-    vec3 v = normalize(vWP - cameraPosition);
-    vec2 par = f + vec2(dot(v, an.x > an.z ? vec3(0,0,1) : vec3(1,0,0)), v.y) * .35;
-    float lamp = .4 + 1.0 * smoothstep(.2, 1., par.y) * (.75 + .25 * sin(par.x * 9. + r2 * 20.));
-    float blind = step(.62, h11(r * 77.)) * step(1. - r2 * .7, f.y);
-    lamp *= 1. - .75 * blind;
+    float r = h21(id + cSeed * 57. + face), r2 = h21(id * 1.7 + 3.1 + cSeed);
+    float on = smoothstep(.62, .68, r * .62 + block * .62) * (1. - plant);
     vec3 warm = mix(vec3(1., .62, .28), vec3(.5, .82, 1.), step(.52, h11(floor(id.y * .25) + cSeed * 13.)));
     warm = mix(warm, vec3(1., .35, .75), step(.94, r2));
-    vec3 lit = warm * on * max(.08, lamp) * (.5 + 1.3 * r2);
+    // The opening, and the same opening seen through to the glass set back behind it.
+    vec2 p0 = f, p1 = f + rd.xy * deep / cell;
+    vec2 e0 = smoothstep(hole.xy - fw, hole.xy + fw, p0) * smoothstep(hole.zw + fw, hole.zw - fw, p0);
+    vec2 e1 = smoothstep(hole.xy - fw, hole.xy + fw, p1) * smoothstep(hole.zw + fw, hole.zw - fw, p1);
+    float open = e0.x * e0.y * (1. - plant), glass = open * e1.x * e1.y;
+    vec3 room = vec3(0.);
+    #ifdef ROOMS
+    if (lod < .99 && on > .01) {
+      // A real room behind the glass: walls, floor, ceiling lamps, somebody's furniture, worked out along the ray.
+      vec2 q0 = clamp(p1, .001, .999) * cell; float D = 3.4 + 3.2 * r2;
+      vec3 far3 = vec3(step(0., rd.xy) * cell, D);
+      vec2 tt = (far3.xy - q0) / (rd.xy + sign(rd.xy) * 1e-4 + 1e-5);
+      float tz = D, tm = min(tz, min(tt.x, tt.y));
+      vec3 q = vec3(q0 + rd.xy * tm, tm); float back = 1. - q.z / (D * 1.7);
+      vec3 paint = mix(vec3(.95, .86, .74), vec3(.45, .5, .62), step(.5, h11(r * 31.)));
+      float lum;
+      if (tm == tz) lum = .55 + .3 * step(.62, fract(q.x * .43 + r)) * step(1.1, q.y) * step(q.y, 2.5);
+      else if (tm == tt.x) lum = .42;
+      else lum = rd.y > 0. ? .5 + 3.2 * step(.36, fract(q.z * .55 + .2)) * step(abs(q.x / cell.x - .5), .22) : .24;
+      room = warm * paint * lum * (.5 + .9 * back);
+      // Something standing in it, dark against the light.
+      vec2 s1 = q0 + rd.xy * D * .45; float sx = floor(s1.x * 1.7), tall = .5 + 1.5 * step(.6, h21(vec2(sx, r * 90.))) * h21(vec2(sx, r * 50.));
+      if (D * .45 < tm && s1.y < tall && h21(vec2(sx, r * 17.)) > .35) room *= .16;
+      float blind = step(.66, h11(r * 77.)) * step(1. - r2 * .7, f.y); room = mix(room, warm * .34 * (.8 + .2 * sin(f.y * 90.)), blind);
+      room *= .75 + .9 * r2;
+    }
+    #else
+    room = warm * (.35 + .8 * smoothstep(.1, 1., p1.y)) * (.5 + 1.1 * r2) * (1. - .7 * step(.62, h11(r * 77.)) * step(1. - r2 * .7, f.y));
+    #endif
+    vec3 lit = room * on * glass;
+    // The sides of the opening catch what spills out.
+    float reveal = open * (1. - e1.x * e1.y);
+    lit += warm * on * reveal * .16;
+    float rail = 0.;
+    if (flats) { rail = open * step(f.y, .34) * max(step(.30, f.y), step(.55, fract(f.x * cell.x * 3.)) * (1. - lod)); lit *= 1. - rail; }
     vec3 avg = mix(vec3(1., .66, .36), vec3(.6, .8, 1.), step(.52, h11(cSeed * 13.))) * smoothstep(.35, .8, block) * .34;
     lit = mix(lit, uAlarm.rgb * dot(lit, vec3(.5)) * 1.5, uAlarm.a); avg = mix(avg, uAlarm.rgb * dot(avg, vec3(.5)), uAlarm.a);
-    totalEmissiveRadiance += mix(lit * glass, avg, lod) * 1.5;
-    float g2 = mix(glass, .55, lod);
-    diffuseColor.rgb = mix(diffuseColor.rgb * .55, vec3(.012, .017, .026), g2);
+    // A name in lights down one corner of some of them, and a sky lobby that never closes.
+    float col0 = floor(h11(cSeed * 5.3 + face) * 6.) - 3., tag = step(.5, h11(cSeed * 3.7 + face)) * step(abs(id.x - col0), .5) * step(mod(id.y + floor(cSeed * 90.), 34.), 15.) * (1. - uAlarm.a);
+    if (tag > .5) {
+      vec2 gg = vec2(f.x, fract(id.y * .5 + f.y * .5)); vec2 gi = floor(gg * vec2(4., 5.));
+      float ch = h21(gi + floor(id.y * .5) * 3.7 + cSeed * 77.), box = step(.12, gg.x) * step(gg.x, .88) * step(.12, gg.y) * step(gg.y, .88);
+      vec3 ink = h11(cSeed * 21.) > .5 ? vec3(1., .16, .42) : vec3(.1, .85, 1.);
+      float gl = step(.45, ch) * box;
+      lit = ink * mix(gl * 2.6 + .1, 1.1, lod); avg = ink * .8; open = glass = rail = 0.;
+    }
+    totalEmissiveRadiance += mix(lit, avg, lod) * 1.5 + plant * warm * smoothstep(.1 + fw.y, .02, f.y) * .9;
+    float g2 = mix(glass, .55 * (1. - plant), lod);
+    float grime = .78 + .34 * vn2(vec2(w.x * .35, w.y * .03) + cSeed * 9.);
+    float shade = 1. - .72 * reveal * (1. - lod) - .25 * smoothstep(.12, .0, abs(f.y - hole.w)) * (1. - lod);
+    float louvre = plant * (.45 + .55 * step(.4, fract(f.y * 7.))) + 1. - plant;
+    diffuseColor.rgb = mix(diffuseColor.rgb * (sort > 1.5 && !flats ? .4 : .72) * grime * shade * louvre, vec3(.012, .017, .026), g2);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.11, .12, .14), rail * (1. - lod));
     roughnessFactor = mix(.62, .08 + .1 * r2, g2);
     metalnessFactor = mix(metalnessFactor, .35, g2);
-    normal = normalize(normal + (vec3(r2, h11(r * 91.), 0.) - .5) * .035 * glass * (1. - lod));
-    cCavity = (1. - e.x * e.y) * (1. - lod) * .5;
+    // The bevel round each opening, so its edges take the light.
+    vec2 lipN = (smoothstep(.07, .0, abs(p0 - hole.xy)) - smoothstep(.07, .0, abs(p0 - hole.zw))) * (1. - open) * (1. - lod);
+    normal = normalize(normal + (viewMatrix * vec4(0., lipN.y, 0., 0.)).xyz * .5 + (vec3(r2, h11(r * 91.), 0.) - .5) * .035 * glass * (1. - lod));
+    cCavity = reveal * (1. - lod) * .6;
   } else {
     vec2 uv = vObj.xz * .06;
     vec4 t = texture2D(tPanel, uv);

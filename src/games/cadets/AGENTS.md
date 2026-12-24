@@ -18,12 +18,12 @@ The owner wants it bold and polished, and complained that an earlier game was to
   - `track.ts` segments to a ribbon; `tracks.ts` the eight events, their villains and medals, and Survival's generator;
     `course.ts` what's laid on the road (patterns with a way through); `run.ts` one run: flight, guns, score, clock;
     `attacks.ts` what villains do; `foes.ts` who they are; `craft.ts` craft, guns, perks, paint, upgrades, ranks;
-    `roster.ts` who the rivals are and what they say, `rivals.ts` how they fly (`Field`), `streak.ts` the three streaks;
+    `scenes.ts` the set pieces: what each lays on the road and when; `roster.ts` who the rivals are and what they say, `rivals.ts` how they fly (`Field`), `streak.ts` the three streaks;
     `save.ts` localStorage (`cadets:*`), medals, money, unlocks, ghosts; `bot.ts` the autopilot.
 - `render/`: reads a `Run`, never writes to it.
   - `view.ts` owns the renderer; `stage.ts` builds one track dressed as its world, in steps; `action.ts` villains, bullets
     and what each event looks like; `rivals.ts` the class (one mesh, one bone each); `props.ts` obstacles; `deck.ts` the road and the marks attacks leave on it;
-    `camera.ts`; `hangar.ts` the menus' live background; `post.ts` the picture (HDR, bloom, AO, shafts, motion blur, grade).
+    `scenes.ts` runs the set pieces, `sets/*.ts` is what each one looks like; `camera.ts`; `hangar.ts` the menus' live background; `post.ts` the picture (HDR, bloom, AO, shafts, motion blur, grade).
   - `kit.ts` is the model shop (lofts, bevelled boxes, tubes) that every model is built from; `materials.ts` is the one
     material they share, with per-vertex paint/metal/glow and surface patterns; `field.ts` draws scenery by the thousand
     and finds spots clear of the road; `fx.ts` particles and beams; `heroes.ts` villains; `craft.ts` the racers;
@@ -55,10 +55,30 @@ the view, `action`. Nothing in `Run.step` or a frame should allocate.
 - After changing pacing, fly whole races headless at every level with good and bad pilots before trusting it: the bot at any
   skill flies far better than most people, so also try one that never boosts and one whose stick is wrong half the time.
 
+## Set pieces
+
+Ten scripted disasters, one or two per track (`TrackDef.scenes`), and one on most Survival stages (`sceneFor`).
+
+- **Rules and picture are separate.** `core/scenes.ts` lays ordinary course items (hurdles, beams, pillars, pads, cells) that carry a
+  `scene` index and a `live` time; `render/sets/*` draws whatever is supposed to have put them there. The bot, rivals, near
+  misses and prompts need no special cases beyond `run.looming(i)` ("about to land there").
+- **One clock.** `scene.t` is seconds from the moment it hits (0). Before that it's worked out from how far away you are, at
+  `SCENE.pace`, so it always lands `SCENE.hit` metres in front of you however fast you come; afterwards it runs in real time.
+  Everything in a show is a function of `t`, so ghosts and medals stay fair. Nothing random may touch the rules.
+- `run.gone[i] === 2` is asleep: not solid until its `live` time. Marks are painted on the deck for `SCENE.mark` seconds first.
+- No villain walks on during one (`run.busy`), and sidekicks clear off. `Field.caught` catches one of the leading rivals.
+- **To add one:** a `SceneId` and a row in `SCENES` (the banner, what to do about it, `lead`, `len`, `lay`), a `Maker` in `render/sets/`
+  listed in `MAKE` and given `ROOM` (circles kept clear of scenery so it can be seen), a voice in `sound.ts`'s `scene()`, and a spot on a
+  track that `roomFor` accepts. In a show use the `Cue` (`blast`, `dust`, `chunks`, `pass(t)`, `ramp(a, b)`); list in `own` the item
+  kinds you draw yourself. `tests/cadets-scenes.test.ts` flies every one at several speeds and lines and fails if any can't be
+  got through, isn't marked in time, or plays differently twice.
+- After moving one, or adding one to a track with medals, re-fly the bot and check gold. Only ever make a medal easier: saved
+  times are re-judged against the table.
+
 ## Tuning
 
 `FLY` (flight), `HIT` (damage), `BOOST`, `OVER` (overdrive), `COMBO`, `SCORE`, `CLIMB` (Survival's ramp) in `run.ts`; `ATK` in
-`attacks.ts`; `GAP`/`PACE` in `course.ts`; `PAY` in `save.ts`; `RACE` in `rivals.ts`; `STREAK` and `STREAKS` in `streak.ts`; `CAM` in `camera.ts`; `TIERS` in `post.ts`; `RES` in `game.ts`.
+`attacks.ts`; `GAP`/`PACE` in `course.ts`; `PAY` in `save.ts`; `RACE` in `rivals.ts`; `STREAK` and `STREAKS` in `streak.ts`; `SCENE` in `scenes.ts`; `CAM` in `camera.ts`; `TIERS` in `post.ts`; `RES` in `game.ts`.
 Speeds are m/s; the HUD multiplies by `KPH`.
 
 ## Adding things
@@ -78,6 +98,23 @@ Speeds are m/s; the HUD multiplies by `KPH`.
   in `action.ts`, a song in `music.ts`, a palette in `ui/art.ts`. Place scenery with `Placer.clear` using its real radius times
   its scale (`clearAlong` for long things), or it ends up standing in the road.
 
+## The picture
+
+- `materials.uber({ beds })` is layered rock: ledges, fissures and glowing seams in the world's own colours. `windows: 'rooms'` works out a real
+  room behind every lit window (the lowest tier gets `true`: lit panes only); each building's seed picks one of four kinds of front.
+- Things that move without costing anything (shoals, rays, tugs, tumbling rocks, traffic) are ordinary `Field`s whose movement is in `vert`.
+- `fx.ts`: `burst` is any explosion, `wreckage` what a big kill leaves (blasts in sequence, burning pieces). The last argument of `add`
+  is a delay. Explosions stack up fast at 200 m/s: when several go off together, make each one small.
+- There's one lamp (`Action.flash`). It dims itself near the camera and won't leave a fading blast for a muzzle flash.
+- Your craft shows its shield (`CraftView.wear`, `Action.damage`).
+- A villain's entrance over your head is only drawn: in the rules they start far up the road and can't be hit yet.
+
+## The heads-up display
+
+Every part has its own patch of screen: announcements at the top, the target's name right of the brackets and damage left of them,
+pats on the back under the craft's nose, prompts below that, the slipstream bar at the very bottom. `hush` in `hud.ts` is the
+priority: a prompt beats an announcement, which beats a callout (`RANK`); when it's busy there's one name and one number.
+
 ## Gotchas
 
 - **Never change three.js's shared `ShaderChunk`**: other games use the same copy. Extend through `materials.uber`.
@@ -90,7 +127,7 @@ Speeds are m/s; the HUD multiplies by `KPH`.
 
 ## Testing
 
-`npm test` runs `tests/cadets.test.ts` (sums), `tests/cadets-sim.test.ts` (flying) and `tests/cadets-race.test.ts` (the class, streaks).
+`npm test` runs `tests/cadets.test.ts` (sums), `tests/cadets-sim.test.ts` (flying) and `tests/cadets-race.test.ts` (the class, streaks), `tests/cadets-scenes.test.ts` (set pieces).
 
 In `npm run dev`, `dev.ts` puts `window.__cadets` on `/play/cadets` (never in the built site). `?tier=low|medium|high|ultra` pins the
 graphics level, `?bot` turns the autopilot on. With no graphics card, hold the loop and draw single frames:
@@ -100,6 +137,7 @@ const C = __cadets; C.hold(); await C.load('skyline'); C.bot(true);
 await C.load('skyline', true);           // time attack: no class
 C.jump(4200); C.go(3); C.draw();        // jump to 4200 m, fly 3 s without drawing, draw one frame (returns draw calls)
 C.foe('volta', 'strikes'); C.go(3); C.draw();
+C.scene(0, 1000);                       // wind the track's first set piece back and stand 1000 m short of it
 C.hangar(2);                            // the menus' background
 ```
 

@@ -93,7 +93,7 @@ test('the same hands fly the same run', () => {
 test('a hop clears a barrier, a dive clears a beam, and neither works by accident', () => {
   const at = (kind: 'low' | 'beam', act: 'hop' | 'dive' | 'none') => {
     const r = empty();
-    r.items = [{ kind, s: 400, x: 0, y: kind === 'low' ? 1.15 : 7.15, w: 18, h: kind === 'low' ? 1.15 : 5, swing: 0, rate: 0, phase: 0 }];
+    r.items = [{ kind, s: 400, x: 0, y: kind === 'low' ? 1.15 : 7.15, w: 18, h: kind === 'low' ? 1.15 : 5, swing: 0, rate: 0, phase: 0, scene: -1, live: 0 }];
     r.gone = new Uint8Array(1);
     const i = newInput();
     while (r.s < 460) {
@@ -128,7 +128,7 @@ test('rolling sends fire back; overdrive goes through walls', () => {
   assert.ok(f.hp < f.max || !f.alive || f.state === 'dying');
 
   const o = empty();
-  o.items = [{ kind: 'pillar', s: o.s + 120, x: 0, y: 7, w: 18, h: 7, swing: 0, rate: 0, phase: 0 }];
+  o.items = [{ kind: 'pillar', s: o.s + 120, x: 0, y: 7, w: 18, h: 7, swing: 0, rate: 0, phase: 0, scene: -1, live: 0 }];
   o.gone = new Uint8Array(1);
   o.overdrive();
   for (let n = 0; n < 200; n++) o.step(DT, i);

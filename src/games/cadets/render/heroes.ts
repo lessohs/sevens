@@ -2,7 +2,7 @@
 // by code: they hover, wind up, throw, point, get hit and fall. A villain is two draws: the figure and the cape.
 
 import * as THREE from 'three';
-import type { AnyFoe } from '../core/foes.ts';
+import { BOSSES, FOES, type AnyFoe } from '../core/foes.ts';
 import { clamp, damp } from '../core/math.ts';
 import { Kit, type Look } from './kit.ts';
 import type { Materials } from './materials.ts';
@@ -617,7 +617,10 @@ export function heroModel(id: AnyFoe, mats: Materials): HeroModel {
   const b = spec.build;
   const tall = b.torso * 1.16 + b.head * 2 + b.thigh + b.shin;
   const geo = k.build(true);
-  const mat = mats.uber({ rim: spec.windows ? 1.6 : 0.95, env: 1.25, key2: spec.windows ? 1.15 : 0.55, windows: spec.windows, alarm: spec.windows ? '#ff4a3a' : undefined, panel: 0.6, rock: 1.1, key: `hero${spec.windows ? 'w' : ''}` });
+  const mat = mats.uber({ rim: spec.windows ? 1.6 : 0.95, env: 1.25, key2: spec.windows ? 1.15 : 0.55, windows: spec.windows, alarm: spec.windows ? '#ff4a3a' : undefined, panel: 0.6, rock: 1.1, key: `hero${spec.windows ? 'w' : ''}`,
+    // Edged in their own colour, like ink round a drawing: at two hundred metres a second it's the edge you see.
+    uniforms: { uTint: { value: new THREE.Color((BOSSES as Record<string, { color: string }>)[id]?.color ?? (FOES as Record<string, { color: string }>)[id].color) } },
+    frag: 'totalEmissiveRadiance += uTint * pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.6) * 2.2;' });
   if (spec.windows) {
     // The window pattern is drawn in metres: scale the body's coordinates up to building size for it.
     const old = mat.onBeforeCompile;

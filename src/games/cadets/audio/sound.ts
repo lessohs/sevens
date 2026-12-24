@@ -290,6 +290,41 @@ export class Sound {
     if (this.cellT <= 0) this.cellN = 0;
   }
 
+  /** Set pieces: something groans, it comes, it hits. Each has its own voice over the same three beats. */
+  private scene(id: string, what: number) {
+    const wet = { wet: true };
+    if (what === 1) {
+      // The sirens and the ground both start at once.
+      this.tone('sine', 34, 58, 5.5, 0.42, { attack: 3.6 });
+      this.hiss('lowpass', 120, 700, 1, 5.8, 0.42, { attack: 4.4 });
+      if (id === 'leviathan') {
+        this.tone('sine', 130, 72, 2.6, 0.3, { attack: 0.7, ...wet });
+        this.tone('triangle', 196, 98, 3, 0.12, { at: 0.5, attack: 0.9, ...wet });
+      } else if (id === 'colossus') {
+        this.tone('sawtooth', 62, 38, 2.8, 0.26, { attack: 0.8, filter: 420, ...wet });
+        this.tone('sawtooth', 94, 55, 2.4, 0.14, { at: 0.4, attack: 0.7, filter: 640, ...wet });
+      } else if (id === 'barrel') this.hiss('bandpass', 260, 900, 0.8, 5, 0.34, { attack: 3.4, ...wet });
+      else if (id === 'dreadnought' || id === 'moonstrike') this.tone('sawtooth', 300, 70, 6, 0.12, { attack: 2.4, filter: 900, ...wet });
+      else
+        for (let i = 0; i < 3; i++) {
+          // Steel under more load than it was ever meant to take.
+          this.tone('sawtooth', 210 + i * 37, 120 + i * 20, 1.5, 0.1, { at: i * 1.1, attack: 0.5, filter: 900, ...wet });
+          this.tone('triangle', 720 - i * 90, 380, 1.1, 0.05, { at: 0.3 + i * 1.2, attack: 0.3, ...wet });
+        }
+      for (let i = 0; i < 4; i++) this.tone('square', i % 2 ? 466 : 587, i % 2 ? 466 : 587, 0.34, 0.045, { at: 0.2 + i * 0.42, filter: 1800, wet: true });
+      return;
+    }
+    if (what !== 2) return;
+    this.boom(1.4);
+    this.tone('sine', 88, 24, 2.6, 0.55);
+    this.hiss('lowpass', 2600, 90, 0.7, 3.2, 0.55, wet);
+    for (let i = 1; i < 5; i++) this.tone('sine', 90 - i * 9, 32, 0.5, 0.26, { at: 0.18 * i + Math.random() * 0.1 });
+    if (id === 'flood' || id === 'barrel' || id === 'leviathan') this.hiss('bandpass', 1500, 420, 0.6, 4, 0.36, { attack: 0.1, ...wet });
+    else if (id === 'topple' || id === 'derail') for (let i = 0; i < 12; i++) this.tone('sine', 1900 + Math.random() * 3400, 900, 0.3, 0.04, { at: 0.1 + Math.random() * 1.1, wet: true });
+    else if (id === 'tether') for (let i = 0; i < 4; i++) this.tone('sawtooth', 1500 - i * 220, 160, 0.5, 0.09, { at: i * 0.2, filter: 4200, wet: true });
+    else this.chord([33, 40, 45, 52], 2.6, 0.09, 'sawtooth', 0.02);
+  }
+
   event(run: Run, e: Ev) {
     if (!this.ctx) return;
     const pan = clamp((e.x - run.x) / 26, -0.8, 0.8);
@@ -502,6 +537,18 @@ export class Sound {
       case 'warp':
         this.hiss('bandpass', 200, 5000, 0.8, 2.4, 0.4, { attack: 1.2 });
         this.chord([50, 57, 64, 69, 76], 2.6, 0.08, 'sawtooth', 0.12);
+        break;
+      case 'scene':
+        this.scene(e.id, e.a);
+        break;
+      case 'thud':
+        this.boom(0.85, pan);
+        this.hiss('bandpass', 700, 180, 1.4, 0.5, 0.3, { pan });
+        break;
+      case 'leap':
+        this.hiss('bandpass', 300, 3800, 0.9, 1.4, 0.34, { attack: 0.08 });
+        this.tone('sine', 70, 210, 1.1, 0.3, { attack: 0.05 });
+        this.chord([50, 57, 62, 69], 1.3, 0.06, 'sawtooth', 0.05);
         break;
       case 'radio':
         // Squelch: somebody has pressed the button.

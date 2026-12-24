@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { BEAM_Y, LOW_H } from '../core/course.ts';
 import type { Run } from '../core/run.ts';
+import { drop, FALL, type Scenes } from './scenes.ts';
 import { newFrame } from '../core/track.ts';
 import type { WorldId } from '../core/tracks.ts';
 import { trackMatrix } from './field.ts';
@@ -120,6 +121,13 @@ function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.A
         #elif KIND == 8
           // Speed cone (a craft at full tilt): thin shell of shocked air.
           c = vI.rgb * smoothstep(1., .2, uv.y) * pow(uv.y, .4) * (.25 + .75 * smoothstep(.5, .9, vn2(vec2(vUv.x * 40., vUv.y * 4. - uTime * 12.)))) * al;
+        #elif KIND == 9
+          // A ring running out across the ground: one thin bright edge and the scuffed air behind it.
+          float r = length(uv - .5) * 2., an = atan(uv.y - .5, uv.x - .5), w = 1.6 / max(4., vS.x) + .012;
+          float rag = (vn2(vec2(an * 9., uTime * 6.)) - .5) * .03; r += rag;
+          // Gone by the time it's in the lens: a ring you're inside is just a white screen.
+          al *= smoothstep(9., 34., length(vP - cameraPosition));
+          c = vI.rgb * (smoothstep(w, 0., abs(r - .95)) * 2.6 + smoothstep(.5, .95, r) * step(r, .95) * .22 * vn2(vec2(an * 24., r * 9. - uTime * 8.))) * al;
         #endif
         #if KIND == 5
           gl_FragColor = vec4(c, a);
@@ -146,7 +154,7 @@ export class Props {
   private f = newFrame();
   private warn = new THREE.Color();
   private safe = new THREE.Color();
-  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'bubble' | 'sparrow', Pool>;
+  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'hoop' | 'bubble' | 'sparrow' | 'chunk', Pool>;
   readonly mat: THREE.MeshStandardMaterial;
 
   constructor(mats: Materials, shared: Shared, world: WorldId) {
@@ -296,6 +304,21 @@ export class Props {
       blade: E(plane(), 4, 6),
       well: E(new THREE.SphereGeometry(1, 26, 18), 5, 6, THREE.NormalBlending),
       disc: E(plane(2, 2), 6, 12),
+      hoop: E(plane(2, 2), 9, 24),
+      // Wreckage off a set piece: whatever this place is built of, torn off and dropped, seven metres either side of the
+      // middle and lit down its edges so you can see what's left of the road.
+      chunk: P(mk((k) => {
+        let q = 131;
+        const r = () => ((q = (q * 16807) % 2147483647) / 2147483647);
+        const hot = LIT('#ff7a2a', 5);
+        const main: Look = world === 'halcyon' ? { c: '#7a7683', rough: 0.8, metal: 0.1, pat: 'panel' } : world === 'abyss' ? { c: '#38535a', rough: 0.5, metal: 0.4, pat: 'panel' } : S.body;
+        k.box(13.2, 12, 6.4, main, 0, 5.4, 0, { b: 0.7, tx: 0.86, tz: 0.8, rz: 0.04 });
+        for (let i = 0; i < 20; i++) k.box(1.6 + r() * 4, 1.2 + r() * 4, 1.6 + r() * 3.4, i % 3 ? main : S.dark, (r() - 0.5) * 11.6, r() * 12.4, (r() - 0.5) * 7, { b: 0.35, rx: r() * 0.8, ry: r(), rz: r() * 0.9 });
+        for (let i = 0; i < 4; i++) k.box(11.6 - i, 0.7, 7.2, S.dark, 0, 2 + i * 3, 0, { b: 0.15, rz: (r() - 0.5) * 0.12 });
+        for (let i = 0; i < 9; i++) k.tube([[(r() - 0.5) * 11, 11, (r() - 0.5) * 4], [(r() - 0.5) * 12, 13, (r() - 0.5) * 5], [(r() - 0.5) * 13, 14 + r() * 3, (r() - 0.5) * 6]], 0.12, i % 3 ? S.trim : hot, { side: 4, seg: 5 });
+        for (let i = 0; i < 9; i++) k.box(0.6 + r() * 2.4, 0.3 + r() * 0.8, 0.3, hot, (r() - 0.5) * 10.6, 1 + r() * 10, 3.3 + r() * 0.4, { b: 0.08, rz: r() });
+        k.both(() => k.box(0.3, 11.5, 0.5, LIT(S.warn, 5), 6.75, 5.8, 3.1, { b: 0.06 }));
+      }), 10),
       // Your wingmen: a dart with a lamp for an eye and two little guns.
       sparrow: P(mk((k) => {
         const green = LIT('#7dffb0', 5);
@@ -321,7 +344,7 @@ export class Props {
     return _m.multiply(_k);
   }
 
-  sync(run: Run, time: number, view: number) {
+  sync(run: Run, time: number, view: number, scenes: Scenes | null = null) {
     const p = this.p;
     for (const q of this.pools) q.begin();
     const w = this.warn;
@@ -331,7 +354,11 @@ export class Props {
       const it = run.items[i];
       const ds = it.s - run.s;
       if (ds > far) break;
-      if (run.gone[i]) continue;
+      if (it.scene >= 0 && it.kind !== 'ring' && it.kind !== 'pad' && it.kind !== 'mine') {
+        if (run.gone[i] !== 1) this.wreck(run, i, scenes);
+        continue;
+      }
+      if (run.gone[i] && !(it.scene >= 0 && it.kind !== 'mine' && run.scene)) continue;
       switch (it.kind) {
         case 'low':
         case 'beam': {
@@ -425,12 +452,35 @@ export class Props {
     for (const q of this.pools) q.end();
   }
 
+  /** One of a set piece's obstacles: falling into place, or down. */
+  private wreck(run: Run, i: number, scenes: Scenes | null) {
+    const it = run.items[i];
+    const q = run.scenes[it.scene];
+    if (!q || q.phase < 1) return;
+    const left = run.gone[i] === 2 ? it.live - q.t : 0;
+    if (left > FALL) return;
+    if (scenes?.draws(it.scene, it.kind)) {
+      // The show has this one, bar the moon's shock, which is the same rolling front the villains throw.
+      if (q.def.id === 'moonstrike' && it.kind === 'low' && left < 0.3) for (let j = 0; j < 3; j++) this.p.shock.add(this.place(run, it.s + j * 1.4, 0, 1.6 + j * 0.6, it.w * 2, 3.2 + j * 1.3, 1), 1, 0.45, 0.12, 1 - j * 0.3);
+      return;
+    }
+    const y = left > 0 ? drop(left) : 0;
+    const spin = left > 0 ? left * 1.9 * (i % 2 ? 1 : -1) : 0;
+    if (it.kind === 'pillar') this.p.chunk.add(this.place(run, it.s, it.x + left * 9 * (i % 2 ? 1 : -1), it.y - 7 + y, it.w / 7, 1, 1, spin * 0.6, 0, spin), 1, 1, 1, i);
+    else {
+      const n = Math.max(1, Math.round((it.w * 2) / 4));
+      const step = (it.w * 2) / n;
+      const pool = it.kind === 'low' ? this.p.low : this.p.beam;
+      for (let j = 0; j < n; j++) pool.add(this.place(run, it.s, it.x - it.w + step * (j + 0.5), y, step / 4, 1, 1, 0, 0, spin * 0.3));
+    }
+  }
+
   /** A shield bubble or aura, for this frame only (call between sync's begin and the draw). */
   bubble(m: THREE.Matrix4, c: THREE.Color, a: number) {
     this.more('bubble', m, c.r, c.g, c.b, a);
   }
   /** One more of something, for this frame only. */
-  more(what: 'bubble' | 'disc' | 'shock' | 'sparrow', m: THREE.Matrix4, r = 1, g = 1, b = 1, a = 0) {
+  more(what: 'bubble' | 'disc' | 'hoop' | 'shock' | 'sparrow', m: THREE.Matrix4, r = 1, g = 1, b = 1, a = 0) {
     this.p[what].add(m, r, g, b, a);
     this.p[what].end();
   }

@@ -133,6 +133,14 @@ export class Placer {
   private size = 60;
   private f = newFrame();
   readonly o = { x: 0, y: 0, z: 0, yaw: 0, roadY: 0 };
+  /** Ground set aside for the set pieces: nothing else gets put there. */
+  readonly keep: { x: number; z: number; r: number }[] = [];
+  /** And stretches of road kept open to the sky, so you can see one coming. */
+  readonly open: { s0: number; s1: number }[] = [];
+  isOpen(s: number): boolean {
+    for (const o of this.open) if (s > o.s0 && s < o.s1) return true;
+    return false;
+  }
 
   constructor(readonly track: Track) {
     for (let i = 0; i < track.n; i++) {
@@ -159,6 +167,7 @@ export class Placer {
   }
   /** True if a cylinder of radius r from y0 to y1 there keeps off the track. */
   clear(x: number, z: number, r: number, y0 = -1e9, y1 = 1e9): boolean {
+    for (const k of this.keep) if ((x - k.x) ** 2 + (z - k.z) ** 2 < (Math.max(0, r) + k.r) ** 2) return false;
     const reach = r + 20;
     const c = Math.ceil(reach / this.size);
     const cx = Math.floor(x / this.size);

@@ -3,7 +3,8 @@
 
 import type { BossId, FoeId } from './foes.ts';
 import { pick, range, rng } from './math.ts';
-import type { Seg } from './track.ts';
+import { sceneFor, type SceneId } from './scenes.ts';
+import { Track, type Seg } from './track.ts';
 
 export type WorldId = 'halcyon' | 'halo' | 'abyss' | 'ember';
 export const WORLD_IDS: readonly WorldId[] = ['halcyon', 'halo', 'abyss', 'ember'];
@@ -28,6 +29,8 @@ export interface TrackDef {
   segs: readonly Seg[];
   fights: readonly Encounter[];
   boss?: { id: BossId; at: number };
+  /** Set pieces, and the metre of road each one lands on (scenes.ts; `roomFor` says where one fits). */
+  scenes?: readonly { id: SceneId; s: number }[];
   /** Finish times in seconds. Set from bot runs (tests/cadets-sim.test.ts keeps them honest). */
   medals: { gold: number; silver: number; bronze: number };
   /** Timing lines, as fractions; the finish is always the last. */
@@ -62,6 +65,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.68, foes: ['stutterstep'] },
       { at: 0.87, foes: ['sidekick', 'sidekick', 'sidekick', 'sidekick'] },
     ],
+    scenes: [{ id: 'derail', s: 2600 }, { id: 'topple', s: 10140 }],
     medals: { gold: 65.5, silver: 71.5, bronze: 84 },
     sectors: [0.25, 0.5, 0.75],
   },
@@ -80,6 +84,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.4, foes: ['stutterstep', 'sidekick', 'sidekick'] },
     ],
     boss: { id: 'highrise', at: 0.53 },
+    scenes: [{ id: 'flood', s: 7060 }],
     medals: { gold: 88.5, silver: 95.5, bronze: 112 },
     sectors: [0.25, 0.5, 0.75],
   },
@@ -99,6 +104,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.66, foes: ['sidekick', 'sidekick', 'sidekick', 'sidekick', 'sidekick'] },
       { at: 0.78, foes: ['plumbline', 'sidekick', 'sidekick'] },
     ],
+    scenes: [{ id: 'snap', s: 8260 }],
     medals: { gold: 63.5, silver: 70.5, bronze: 84 },
     sectors: [0.25, 0.5, 0.75],
   },
@@ -117,6 +123,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.38, foes: ['plumbline', 'sidekick', 'sidekick'] },
     ],
     boss: { id: 'syzygy', at: 0.53 },
+    scenes: [{ id: 'tether', s: 7360 }],
     medals: { gold: 86.5, silver: 94, bronze: 110 },
     sectors: [0.25, 0.5, 0.75],
   },
@@ -136,6 +143,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.64, foes: ['specula'] },
       { at: 0.83, foes: ['sidekick', 'sidekick', 'sidekick', 'sidekick', 'sidekick'] },
     ],
+    scenes: [{ id: 'leviathan', s: 10300 }],
     medals: { gold: 64, silver: 71, bronze: 85 },
     sectors: [0.25, 0.5, 0.75],
   },
@@ -154,6 +162,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.4, foes: ['specula', 'sidekick', 'sidekick'] },
     ],
     boss: { id: 'fathom', at: 0.53 },
+    scenes: [{ id: 'barrel', s: 2140 }],
     medals: { gold: 80.5, silver: 87.5, bronze: 103 },
     sectors: [0.25, 0.5, 0.75],
   },
@@ -173,7 +182,8 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.62, foes: ['volta'] },
       { at: 0.81, foes: ['kelvane', 'stutterstep'] },
     ],
-    medals: { gold: 64.5, silver: 72, bronze: 86 },
+    scenes: [{ id: 'colossus', s: 6550 }, { id: 'dreadnought', s: 9700 }],
+    medals: { gold: 65.5, silver: 72, bronze: 86 },
     sectors: [0.25, 0.5, 0.75],
   },
   {
@@ -191,6 +201,7 @@ export const TRACKS: readonly TrackDef[] = [
       { at: 0.38, foes: ['specula', 'kelvane'] },
     ],
     boss: { id: 'aureon', at: 0.53 },
+    scenes: [{ id: 'moonstrike', s: 7560 }],
     medals: { gold: 90.5, silver: 98.5, bronze: 116 },
     sectors: [0.25, 0.5, 0.75],
   },
@@ -254,10 +265,13 @@ export function survivalStage(seed: number, stage: number): TrackDef {
   }
   const bosses: Record<WorldId, BossId> = { halcyon: 'highrise', halo: 'syzygy', abyss: 'fathom', ember: 'aureon' };
   if (boss) segs.push(R(range(r, -30, 30), 700), st(300), L(range(r, -30, 30), 700), st(700));
-  return {
+  const def: TrackDef = {
     id: 'survival', world, kind: boss ? 'hunt' : 'sprint', name: `STAGE ${stage + 1}`, place: 'Survival', blurb: '',
     seed: (seed + stage * 977) >>> 0, heat: Math.min(5, 1.5 + stage * SURVIVAL.heatPerStage), mood: ((stage >> 2) % 2) as 0 | 1,
     segs, fights, boss: boss ? { id: bosses[world], at: 0.36 } : undefined,
     medals: { gold: 0, silver: 0, bronze: 0 }, sectors: [],
   };
+  const scene = sceneFor(def, new Track(segs), r);
+  if (scene) def.scenes = [scene];
+  return def;
 }

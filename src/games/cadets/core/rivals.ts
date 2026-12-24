@@ -3,6 +3,7 @@
 // the same hands get the same race. Nothing here allocates once a race is going.
 
 import type { Loadout } from './craft.ts';
+import { SCENE, type Scene } from './scenes.ts';
 import { BEAM_Y, LOW_H, type Item } from './course.ts';
 import { clamp, damp, lerp, rng, smooth, type Rng } from './math.ts';
 import { FLY, type Run } from './run.ts';
@@ -294,7 +295,7 @@ export class Field {
       const it = items[i];
       const t = (it.s - q.s) / v;
       if (t > 1.35) break;
-      if (gone[i] || t < -0.02) continue;
+      if ((gone[i] && !run.looming(i)) || t < -0.02) continue;
       if (it.kind === 'cell' || it.kind === 'repair' || it.kind === 'ammo') continue;
       if (it.kind === 'pad' || it.kind === 'ring') {
         for (let k = 0; k < LANES; k++) cost[k] -= 5 * Math.max(0, 1 - Math.abs(lane(k) - it.x) / 5);
@@ -399,7 +400,9 @@ export class Field {
         q.vy = FLY.hop * 0.94;
         q.hopAt = -1;
       }
-      if (q.air) {
+      const gap = run.overGap(q.s);
+      if (gap >= 0) q.y = FLY.hover + SCENE.leap * 4 * gap * (1 - gap);
+      else if (q.air) {
         q.vy -= FLY.gravity * dt;
         q.y += q.vy * dt;
         if (q.y <= FLY.hover) {
@@ -475,6 +478,13 @@ export class Field {
     }
   }
 
+  /** A set piece has just come down: one of the leaders is under the edge of it. Never Rook, he'd never stop talking about it. */
+  caught(q: Scene) {
+    let hit: Rival | null = null;
+    for (const o of this.rivals) if (o.i > 0 && o.state === 'race' && o.safeT <= 0 && o.s > this.run.s + 25 && (!hit || o.s > hit.s)) hit = o;
+    if (hit && (q.def.gap || hit.s < q.s + 60)) this.spin(hit, 0, 'scene');
+  }
+
   /** Your guns found one. */
   hit(q: Rival, dmg: number) {
     if (q.state === 'spin' || q.safeT > 0) return;
@@ -494,7 +504,7 @@ export class Field {
       const it = run.items[i];
       const d = it.s - run.s;
       if (d > reach) break;
-      if (d < -3 || run.gone[i] || it.kind === 'cell' || it.kind === 'pad' || it.kind === 'ring' || it.kind === 'repair' || it.kind === 'ammo') continue;
+      if (d < -3 || (run.gone[i] && !run.looming(i)) || it.kind === 'cell' || it.kind === 'pad' || it.kind === 'ring' || it.kind === 'repair' || it.kind === 'ammo') continue;
       return 0;
     }
     for (const z of run.zones) if (z.alive && z.dmg > 0 && z.s1 > run.s) return 0;

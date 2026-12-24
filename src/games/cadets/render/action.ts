@@ -10,6 +10,7 @@ import type { TrackDef, WorldId } from '../core/tracks.ts';
 import { trackMatrix } from './field.ts';
 import { BEAM, Beams, FX, Motes, Particles } from './fx.ts';
 import type { Shared } from './glsl.ts';
+import type { Scenes } from './scenes.ts';
 import { heroModel, HeroView, type HeroModel } from './heroes.ts';
 import { Kit } from './kit.ts';
 import { RivalsView } from './rivals.ts';
@@ -55,10 +56,20 @@ export class Action {
   private lightP = 0;
   private dens: number;
   private lastS = 0;
+  private eye = new THREE.Vector3();
   private aura = 0;
   readonly rivals: RivalsView | null = null;
   private wing = 0;
+  /** The stage's set pieces, run from here so they can throw sparks. */
+  scenes: Scenes | null = null;
   private k2 = new THREE.Matrix4();
+  /** Where to steal a look when somebody makes an entrance, and how hard. */
+  readonly meet = new THREE.Vector3();
+  meetK = 0;
+  /** Rings running out across the road from wherever something landed. */
+  private hoops = Array.from({ length: 8 }, () => ({ s: 0, x: 0, t: 9, life: 1, r: 1, c: new THREE.Color(), k: 1 }));
+  private hi = 0;
+  private smokeT = 0;
   shock: (p: THREE.Vector3, k: number) => void = () => {};
   kick: (k: number) => void = () => {};
   feel: { flash: number; impact: number; hurt: number; dark: number };
@@ -139,12 +150,26 @@ export class Action {
     const f = run.track.frame(s, this.f);
     return o.set(f.tx * k, f.ty * k, f.tz * k);
   }
-  private flash(p: THREE.Vector3, c: THREE.ColorRepresentation, power: number, t = 0.28) {
-    if (power < this.lightP * (this.lightT > 0 ? 1 : 0)) return;
+  flash(p: THREE.Vector3, c: THREE.ColorRepresentation, power: number, t = 0.28) {
+    // Right in front of you the same light would burn the whole road white.
+    power *= clamp(p.distanceTo(this.eye) / 65, 0.1, 1);
+    // There's one lamp. Don't carry it off to a muzzle flash while it's still fading from a blast up the road: that's
+    // the blast's light at the muzzle's distance.
+    if (power < this.lightP * (this.lightT > 0 ? 1 : 0) || power * 9 < this.light.intensity * 0.5) return;
     this.light.position.copy(p);
     this.light.color.set(c);
     this.lightP = power;
     this.lightT = t;
+  }
+  private hoop(s: number, x: number, r: number, life: number, c: THREE.ColorRepresentation, k = 1, wait = 0) {
+    const h = this.hoops[this.hi++ % this.hoops.length];
+    h.s = s;
+    h.x = x;
+    h.t = -wait;
+    h.life = life;
+    h.r = r;
+    h.k = k;
+    h.c.set(c);
   }
   private zap(kind: number, a: THREE.Vector3, b: THREE.Vector3, c: THREE.ColorRepresentation, w: number, life: number) {
     const z = this.zaps[this.zi++ % this.zaps.length];
@@ -218,14 +243,18 @@ export class Action {
         const boss = e.kind === 'bosskill';
         const def = boss ? BOSSES[e.id as 'aureon'] : FOES[e.id as 'volta'];
         this.spot(run, e.s, e.x, e.y, p);
-        this.along(run, e.s, run.v * 0.86, v);
+        this.along(run, e.s, run.v * 0.9, v);
         const size = boss ? 17 : e.id === 'sidekick' ? 4.2 : 8.5;
-        P.burst(p, v, size, def.color, this.dens * (boss ? 2 : 1.2));
-        this.flash(p, def.color, boss ? 2400 : 640, boss ? 0.9 : 0.4);
+        P.burst(p, v, size, def.color, this.dens * (boss ? 2 : 1.2), true, 0.3);
+        this.flash(p, def.color, boss ? 1100 : 280, boss ? 0.9 : 0.4);
         this.shock(p, boss ? 2.4 : e.id === 'sidekick' ? 0.7 : 1.3);
         this.kick(boss ? 1.2 : e.id === 'sidekick' ? 0.22 : 0.55);
-        this.feel.flash = Math.max(this.feel.flash, boss ? 0.9 : e.id === 'sidekick' ? 0.06 : 0.35);
-        if (e.id !== 'sidekick') this.feel.impact = 1;
+        this.feel.flash = Math.max(this.feel.flash, boss ? 0.6 : e.id === 'sidekick' ? 0.04 : 0.14);
+        if (e.id !== 'sidekick') {
+          this.feel.impact = 1;
+          P.wreckage(p, v, size, def.color, this.dens * (boss ? 1.6 : 1));
+          this.hoop(e.s, e.x, boss ? 120 : 62, boss ? 1.1 : 0.7, def.color, 1);
+        }
         break;
       }
       case 'phase':
@@ -243,6 +272,7 @@ export class Action {
         this.spot(run, run.s + 2, run.x, run.y, p);
         this.along(run, run.s, run.v * (e.kind === 'crash' ? 0.85 : 0.35), v);
         P.burst(p, v, e.kind === 'crash' ? 2.6 : 7, '#ff9a50', this.dens * (e.kind === 'crash' ? 0.8 : 1.8));
+        if (e.kind !== 'crash') P.wreckage(p, v, 5, '#ff9a50', this.dens);
         this.shock(p, e.kind === 'crash' ? 0.6 : 1.4);
         this.kick(e.kind === 'crash' ? 0.75 : 1.3);
         this.feel.hurt = 1;
@@ -305,7 +335,7 @@ export class Action {
         this.spot(run, run.s + 2, run.x, run.y, p);
         this.along(run, run.s, run.v, v);
         P.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.6, 2, 26, 1.2, 0.5, 1.8, 0);
-        P.add(FX.glow, p.x, p.y, p.z, v.x, v.y, v.z, 0.5, 14, 6, 0.9, 0.4, 1.6, 0);
+        P.add(FX.glow, p.x, p.y, p.z, v.x, v.y, v.z, 0.4, 8, 4, 0.7, 0.3, 1.3, 0);
         this.shock(p, 1.6);
         this.kick(0.7);
         this.feel.flash = Math.max(this.feel.flash, 0.5);
@@ -391,7 +421,10 @@ export class Action {
         const who = run.field?.rivals.find((q) => q.who.id === id);
         this.spot(run, e.s, e.x, e.y, p);
         this.along(run, e.s, run.v * 0.75, v);
-        P.burst(p, v, e.b ? 3.4 : 2.4, who?.who.tag ?? '#ffa060', this.dens * (e.b ? 1 : 0.6), true);
+        // A streak takes the lot of them at once: seven full fireballs in your face is a white screen.
+        const many = /day|wave/.test(e.id);
+        P.burst(p, v, many ? 1.8 : e.b ? 3.4 : 2.4, who?.who.tag ?? '#ffa060', this.dens * (many ? 0.35 : e.b ? 1 : 0.6), true);
+        if (e.b && !/day|wave/.test(e.id)) this.hoop(e.s, e.x, 30, 0.5, who?.who.tag ?? '#ffa060', 0.7);
         // One ripple each when it's you and them; a streak takes several at once and has its own.
         if (e.b && !/day|wave/.test(e.id)) {
           this.shock(p, 0.55);
@@ -432,14 +465,37 @@ export class Action {
           this.flash(p, '#6fd0ff', 160, 0.4);
         } else if (e.a === 0) P.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.5, 3, 13, 0.6, 1.5, 0.9, 0);
         break;
+      case 'thud': {
+        // A piece of it lands: dust kicked out low and wide, and a shove you can feel.
+        this.along(run, e.s, 0, v);
+        const w = Math.min(9, e.b);
+        for (let i = 0; i < 9 * this.dens; i++) {
+          this.spot(run, e.s + R() * 4, e.x + R() * w, 0.8, p);
+          P.add(i % 3 ? FX.smoke : FX.chunk, p.x, p.y, p.z, R() * 16, 5 + Math.random() * 12, R() * 16, 0.9 + Math.random() * 0.5, i % 3 ? 1.6 : 0.6, i % 3 ? 5 : 0.3, 0.24, 0.21, 0.21, 1.2);
+        }
+        for (let i = 0; i < 14 * this.dens; i++) {
+          this.spot(run, e.s + R() * 4, e.x + R() * w, 0.6, p);
+          P.add(FX.spark, p.x, p.y, p.z, R() * 40, 6 + Math.random() * 26, R() * 40, 0.5, 0.24, 0.05, 2.2, 1.1, 0.35, 1);
+        }
+        this.kick(0.35);
+        break;
+      }
+      case 'leap':
+        this.kick(0.5);
+        this.along(run, run.s, run.v * 0.6, v);
+        for (let i = 0; i < 26 * this.dens; i++) {
+          this.spot(run, run.s + R() * 3, run.x + R() * 5, 0.4, p);
+          P.add(FX.spark, p.x, p.y, p.z, v.x + R() * 34, v.y + Math.random() * 26, v.z + R() * 34, 0.5, 0.3, 0.05, 2.4, 1.2, 0.4, 1);
+        }
+        break;
       case 'dayhit': {
         // The ground under it: thrown road, fire left behind, and a ring you feel. No flashes: the light is the flash.
-        this.along(run, e.s, run.v * 0.3, v);
+        this.along(run, e.s, run.v * 0.55, v);
         const n = this.dens;
-        for (let i = 0; i < 9 * n; i++) {
+        for (let i = 0; i < 4 * n; i++) {
           const x = R() * 13;
           this.spot(run, e.s + R() * 8, x, 0.6 + Math.random() * 2, p);
-          P.add(FX.fire, p.x, p.y, p.z, v.x + R() * 14, v.y + 8 + Math.random() * 26, v.z + R() * 14, 0.7 + Math.random() * 0.6, 1.6, 5 + Math.random() * 4, 1.35, 0.55, 0.14, 1.2);
+          P.add(FX.fire, p.x, p.y, p.z, v.x + R() * 14, v.y + 8 + Math.random() * 26, v.z + R() * 14, 0.6 + Math.random() * 0.4, 1.2, 3.4 + Math.random() * 2.6, 1.0, 0.36, 0.08, 1.2);
         }
         for (let i = 0; i < 20 * n; i++) {
           this.spot(run, e.s + R() * 10, R() * 14, 0.6, p);
@@ -450,10 +506,21 @@ export class Action {
           P.add(FX.smoke, p.x, p.y, p.z, v.x * 0.5, 12, v.z * 0.5, 1.5, 4, 13, 0.3, 0.17, 0.12, 0.8);
         }
         if (run.day < STREAK.dayWait + 0.2) {
+          // It lands. The road jumps, everything loose goes up, and rings run out through the scenery.
           this.spot(run, e.s, 0, 1, p);
-          this.shock(p, 1);
-          P.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.9, 6, 90, 1.6, 0.9, 0.3, 0);
-          this.kick(0.9);
+          this.shock(p, 1.6);
+          this.kick(1.3);
+          this.feel.flash = Math.max(this.feel.flash, 0.22);
+          this.along(run, e.s, 0, v);
+          P.wreckage(p, v, 8, '#ff9030', n);
+          for (let i = 0; i < 3; i++) this.hoop(e.s, 0, 150 + i * 70, 1.1 + i * 0.35, i ? '#ff9a30' : '#fff0c0', 1.3 - i * 0.3, i * 0.12);
+          for (let i = 0; i < 18 * n; i++) {
+            const a = (i / (18 * n)) * Math.PI * 2;
+            this.spot(run, e.s + Math.sin(a) * 17, Math.cos(a) * 17, 1, p);
+            const f = run.track.frame(e.s, this.f);
+            const go = 62 + Math.random() * 34;
+            P.add(i % 3 ? FX.smoke : FX.fire, p.x, p.y, p.z, (f.rx * Math.cos(a) + f.tx * Math.sin(a)) * go, 7 + Math.random() * 10, (f.rz * Math.cos(a) + f.tz * Math.sin(a)) * go, 0.9 + Math.random() * 0.5, 3, i % 3 ? 11 : 6, i % 3 ? 0.42 : 1.1, i % 3 ? 0.24 : 0.4, i % 3 ? 0.13 : 0.1, 1.3);
+          }
         } else this.kick(0.12);
         break;
       }
@@ -475,12 +542,35 @@ export class Action {
   sync(run: Run, dt: number, time: number, view: number, craftM: THREE.Matrix4, glow: THREE.Color, camV: THREE.Vector3, eye: THREE.Vector3) {
     const P = this.parts;
     P.now = time;
-    this.props.sync(run, time, view);
+    this.eye.copy(eye);
+    this.props.sync(run, time, view, this.scenes);
     this.beams.begin();
     this.rivals?.sync(run, dt, time, this.beams, P, eye);
     this.streaks(run, dt, time, craftM);
+    if (this.scenes) {
+      const c = this.scenes.cue;
+      c.P = P;
+      c.B = this.beams;
+      c.dens = this.dens;
+      this.scenes.sync(run, dt, time, view);
+    }
     this.bolts(run, dt, glow);
+    this.meetK = 0;
     this.villains(run, dt, time);
+    this.damage(run, dt, craftM);
+    for (const h of this.hoops) {
+      if (h.t > h.life) continue;
+      h.t += dt;
+      const u = clamp(h.t / h.life, 0, 1);
+      if (h.t <= 0 || u >= 1) continue;
+      const w = h.r * (1 - Math.pow(1 - u, 2.4));
+      trackMatrix(run.track, h.s, h.x, 0.5, this.m, this.f);
+      this.k.makeRotationX(-Math.PI / 2);
+      this.m.multiply(this.k);
+      this.k.makeScale(w, w, 1);
+      const a = h.k * (1 - u) * (1 - u);
+      this.props.more('hoop', this.m.multiply(this.k), h.c.r, h.c.g, h.c.b, Math.min(1, a * 1.3));
+    }
     this.clonesNow(run, dt, time);
     this.zonesNow(run);
     for (const z of this.zaps) {
@@ -519,7 +609,7 @@ export class Action {
       this.k.makeScale(4.6, 2.6, 5.4);
       this.m.copy(craftM).multiply(this.k);
       this.c.set(run.overT > 0 ? '#c060ff' : run.rollT > 0 ? '#ffe9a0' : '#7fd8ff');
-      this.props.bubble(this.m, this.c, this.aura * (run.overT > 0 ? 0.5 : run.rollT > 0 ? 0.6 : 0.24));
+      this.props.bubble(this.m, this.c, this.aura * (run.overT > 0 ? 0.36 : run.rollT > 0 ? 0.6 : 0.24));
     }
     this.beams.end();
     P.flush(time);
@@ -527,6 +617,24 @@ export class Action {
     this.lightT = Math.max(0, this.lightT - dt);
     this.light.intensity = damp(this.light.intensity, this.lightT > 0 ? this.lightP * 9 : 0, 26, dt);
     this.shared.uBolt.value = damp(this.shared.uBolt.value, 0, 7, dt);
+  }
+
+  /** Your own craft, the worse for wear: smoke from half a shield down, then sparks, then fire from the engine. */
+  private damage(run: Run, dt: number, craftM: THREE.Matrix4) {
+    const left = run.shield / run.kit.shield;
+    if (dt <= 0 || left > 0.55 || run.state !== 'go' || run.wreckT > 0) return;
+    const bad = clamp((0.55 - left) / 0.5, 0, 1);
+    this.smokeT -= dt;
+    if (this.smokeT > 0) return;
+    this.smokeT = 0.05 - 0.022 * bad;
+    const P = this.parts;
+    this.along(run, run.s, run.v * 0.9, this.v);
+    // From one side, so it reads as a wound and leaves the middle of the road clear.
+    this.p.set(1.7, 0.5, 2.4).applyMatrix4(craftM);
+    const R = () => Math.random() * 2 - 1;
+    P.add(FX.smoke, this.p.x, this.p.y, this.p.z, this.v.x + R() * 3, this.v.y + 5, this.v.z + R() * 3, 0.6, 0.8, 2.6 + bad, 0.3, 0.28, 0.3, 0.25);
+    if (left < 0.4 && Math.random() < 0.55) for (let i = 0; i < 3; i++) P.add(FX.spark, this.p.x, this.p.y, this.p.z, this.v.x + R() * 14, this.v.y + 4 + Math.random() * 12, this.v.z + R() * 14, 0.3 + Math.random() * 0.2, 0.13, 0.04, 2.2, 1.3, 0.5, 1);
+    if (left < 0.26) P.add(FX.fire, this.p.x, this.p.y, this.p.z, this.v.x * 1.06, this.v.y + 2, this.v.z * 1.06, 0.26, 0.3, 0.95, 1.4, 0.55, 0.15, 1);
   }
 
   /** Drones on your wings, the wave going out, and the sun coming down. */
@@ -572,6 +680,7 @@ export class Action {
     // DAYBREAK.
     const T = run.day;
     const over = STREAK.dayWait + STREAK.dayTime;
+    if (T < 0) this.light.distance = 140;
     this.feel.dark = damp(this.feel.dark, T >= 0 && T < over - 0.7 ? 1 : 0, T >= 0 && T < over - 0.7 ? 3.4 : 2, dt);
     if (T < 0) return;
     const aim = clamp(T / STREAK.dayWait, 0, 1);
@@ -613,18 +722,46 @@ export class Action {
       const fat = Math.min(1, t * 7) * (1 - smooth((T - (over - 0.45)) / 0.45));
       up(-14, this.p);
       up(640, this.q);
-      const w = 15 * fat * (1 + 0.05 * Math.sin(time * 47));
-      B.add(BEAM.sun, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, w * 2.1, 0.42 * fat, 0.16 * fat, 0.03 * fat, 1);
-      B.add(BEAM.sun, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, w, 1.7 * fat, 0.82 * fat, 0.2 * fat, 2);
+      const w = 14 * fat * (1 + 0.03 * Math.sin(time * 47));
+      B.add(BEAM.sun, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, w / 0.74, 0.95 * fat, 0.42 * fat, 0.09 * fat, 2);
+      // A cage of light winding round it: eight strands, each in short lengths so they read as going round the back.
+      for (let i = 0; i < 8; i++) {
+        const way = i % 2 ? -1 : 1;
+        for (let j = 0; j < 5; j++) {
+          const end = (n: number, o: THREE.Vector3) => {
+            const h = Math.pow(n / 5, 1.5) * 170;
+            const a = way * (time * 3.4 + n * 0.62) + i * 0.785;
+            const r = w * (1.34 + 0.5 * Math.exp(-h * 0.05));
+            const cx = Math.cos(a) * r;
+            const cz = Math.sin(a) * r;
+            up(h, o);
+            o.x += rx * cx + tx * cz;
+            o.y += ry * cx + ty * cz;
+            o.z += rz * cx + tz * cz;
+            return cz;
+          };
+          const z = end(j, this.p) + end(j + 1, this.q);
+          const e = (z > w * 0.5 ? 0.25 : 1) * fat * (1 - j * 0.15);
+          B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, 0.5 + j * 0.1, 1.3 * e, 0.62 * e, 0.16 * e);
+        }
+      }
+      // Lightning off it into whatever is standing beside the road.
+      if (dt > 0 && Math.random() < 0.3 * this.dens) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        up(12 + Math.random() * 60, this.p);
+        this.spot(run, run.s + at + (Math.random() - 0.5) * 90, side * (36 + Math.random() * 50), Math.random() * 24 - 6, this.q);
+        this.zap(BEAM.zap, this.p, this.q, '#ffb84a', 4.5, 0.2);
+        P.burst(this.q, this.v.set(0, 8, 0), 3.4, '#ffa040', this.dens * 0.5, false);
+      }
       // Hoops of light dropping down it, and one lying on the ground.
-      for (let i = 0; i < 5; i++) {
-        const h = i ? 150 * (1 - ((time * 1.5 + i / 4) % 1)) : 1.2;
-        const r = (i ? 24 + h * 0.12 : 44) * fat;
+      for (let i = 0; i < 4; i++) {
+        const h = i ? 130 * (1 - ((time * 1.3 + i / 3) % 1)) : 0.9;
+        const r = (i ? 19 + h * 0.05 : 40 + Math.sin(time * 9) * 2) * fat;
         trackMatrix(run.track, run.s + at, 0, h, this.m, this.f);
         this.k.makeRotationX(-Math.PI / 2);
         this.m.multiply(this.k);
         this.k.makeScale(r, r, 1);
-        this.props.more('disc', this.m.multiply(this.k), 2.2, 0.95, 0.2, fat);
+        this.props.more('hoop', this.m.multiply(this.k), 1.5, 0.66, 0.14, fat * (i ? 0.7 : 1));
       }
       for (let i = 0; i < 5; i++) {
         const a = Math.random() * Math.PI * 2;
@@ -632,7 +769,10 @@ export class Action {
         up(Math.random() * 14, this.p);
         P.add(FX.glow, this.p.x + (rx * Math.cos(a) + tx * Math.sin(a)) * r, this.p.y, this.p.z + (rz * Math.cos(a) + tz * Math.sin(a)) * r, tx * run.v * 0.4, 70 + Math.random() * 90, tz * run.v * 0.4, 0.8, 0.8, 0.1, 1.4, 0.7, 0.2, 0.4);
       }
-      this.flash(up(20, this.v), '#ffb850', 420 * fat, 0.1);
+      // It lights the whole valley, not just the road.
+      this.light.distance = 520;
+      this.lightT = 0;
+      this.flash(up(26, this.v), '#ffb04a', 1500 * fat, 0.1);
       this.kick(dt * 1.4);
     }
   }
@@ -729,13 +869,60 @@ export class Action {
       y = f.y - 30 + (f.state === 'dying' ? -f.t * f.t * 9 : 0) - (f.state === 'enter' ? (1 - smooth(f.t / 2.4)) * 90 : 0);
       x = f.x * 1.1;
     }
+    let lean = 0;
+    const big = f.id !== 'highrise' && f.id !== 'fathom';
+    if (f.state === 'enter' && big) {
+      // The entrance: from behind you, right over your head, and away up the road to turn and face you. Only the picture
+      // does this; nobody can hit or be hit until they're in place.
+      const T = f.boss ? 1.9 : 1.3;
+      const u = clamp(f.t / T, 0, 1);
+      const go = Math.pow(u, 1.55);
+      const side = f.x >= 0 ? 1 : -1;
+      d = THREE.MathUtils.lerp(-16, f.d, go);
+      x = THREE.MathUtils.lerp(run.x + side * (f.id === 'sidekick' ? 5 + f.slot * 3 : 3.5), f.x, go * go);
+      y = THREE.MathUtils.lerp(spec.tall * 0.55 + 9, y, Math.min(1, go * 1.15));
+      lean = (1 - go) * 1.15;
+      if (u < 1) {
+        this.c.set(f.def.color);
+        const e = (1 - u) * (f.id === 'sidekick' ? 0.8 : 1.6);
+        for (const w of [-1, 1]) {
+          this.spot(run, run.s + d, x + w * spec.tall * 0.22, y, this.p);
+          this.spot(run, run.s + d - 34 * (1 - u) - 4, x + w * spec.tall * 0.3, y + 2, this.q);
+          this.beams.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, spec.tall * 0.06, this.c.r * e, this.c.g * e, this.c.b * e);
+        }
+        if (f.id !== 'sidekick' && f.t - dt <= 0.12 && f.t > 0.12) this.kick(f.boss ? 0.7 : 0.4);
+      } else if (f.t - dt < T && f.id !== 'sidekick') {
+        // Stops dead and the air doesn't.
+        this.spot(run, run.s + d, x, y, this.p);
+        this.along(run, run.s + d, run.v, this.v);
+        this.c.set(f.def.color);
+        for (let i = 0; i < 2; i++) this.parts.add(FX.ring, this.p.x, this.p.y, this.p.z, this.v.x, this.v.y, this.v.z, 0.55, spec.tall * 0.3, spec.tall * (2.2 + i * 1.6), this.c.r * 1.3, this.c.g * 1.3, this.c.b * 1.3, 0, i * 0.1);
+        this.parts.add(FX.star, this.p.x, this.p.y, this.p.z, this.v.x, this.v.y, this.v.z, 0.3, spec.tall * 1.5, spec.tall * 0.6, this.c.r * 1.5, this.c.g * 1.5, this.c.b * 1.5, 0);
+        this.hoop(run.s + d, x, f.boss ? 80 : 40, 0.7, f.def.color, 0.9);
+        this.kick(f.boss ? 0.6 : 0.3);
+      }
+    }
     const s = run.s + d;
+    if (f.id !== 'sidekick' && f.state === 'enter' && f.t > 0.25 && this.meetK < 0.7) {
+      this.spot(run, s, x, y, this.meet);
+      this.meetK = 0.7;
+    }
+    if (big && f.id !== 'sidekick' && f.state !== 'dying' && f.state !== 'leave' && dt > 0) {
+      // Their colour on the road under them, so you know where they are before you've read who.
+      trackMatrix(run.track, s, x, 0.35, this.m, this.f);
+      this.k.makeRotationX(-Math.PI / 2);
+      this.m.multiply(this.k);
+      this.k.makeScale(spec.tall * 0.75, spec.tall * 0.75, 1);
+      this.c.set(f.def.color);
+      this.props.more('hoop', this.m.multiply(this.k), this.c.r, this.c.g, this.c.b, 0.7);
+    }
     trackMatrix(run.track, s, x, y, this.m, this.f);
     const tumble = f.state === 'dying' && !f.boss ? f.t * 9 : 0;
     const up = spec.stance === 'inverted' && f.state !== 'dying' ? Math.PI : 0;
-    this.k.makeRotationFromEuler(new THREE.Euler(tumble + (f.state === 'leave' ? -0.9 : 0), f.id === 'highrise' ? clamp(-x * 0.012, -0.6, 0.6) : clamp((run.x - f.x) * 0.012, -0.35, 0.35), up - clamp(f.vx * 0.014, -0.55, 0.55) + tumble * 0.4, 'YXZ'));
+    this.k.makeRotationFromEuler(new THREE.Euler(tumble + (f.state === 'leave' ? -0.9 : -lean), f.id === 'highrise' ? clamp(-x * 0.012, -0.6, 0.6) : clamp((run.x - f.x) * 0.012, -0.35, 0.35), up - clamp(f.vx * 0.014, -0.55, 0.55) + tumble * 0.4, 'YXZ'));
     this.m.multiply(this.k);
-    const sc = h.model.scale * (f.state === 'dying' && !f.boss ? Math.max(0.05, 1 - f.t * 0.4) : 1);
+    // A touch larger the further off they are, so a figure up the road is still a figure.
+    const sc = h.model.scale * (big ? 1 + clamp((d - 45) / 110, 0, 0.45) : 1) * (f.state === 'dying' && !f.boss ? Math.max(0.05, 1 - f.t * 0.4) : 1);
     this.k.makeScale(sc, sc, sc);
     h.root.matrix.copy(this.m).multiply(this.k);
     h.root.matrixWorldNeedsUpdate = true;
@@ -823,12 +1010,14 @@ export class Action {
     for (const l of this.free.values()) for (const h of l) h.root.visible = on;
     for (const h of this.clones) h.root.visible = on;
     if (this.rivals) this.rivals.mesh.visible = on;
+    this.scenes?.prime(on);
     if (this.whale) this.whale.visible = on;
   }
 
   clear() {
     this.parts.clear();
     for (const z of this.zaps) z.t = 9;
+    for (const h of this.hoops) h.t = 9;
     for (let i = 0; i < this.seat.length; i++) {
       const h = this.seat[i];
       if (h) this.release(this.seatId[i].match(/^[a-z]+/)![0] as AnyFoe, h);

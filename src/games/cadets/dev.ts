@@ -68,12 +68,24 @@ export function install(app: App, q: URLSearchParams) {
       });
       app.view.reset(r);
     },
+    /** Winds set piece n back and puts you `back` metres short of it. */
+    scene(n = 0, back = 1000) {
+      const r = app.run!;
+      const q = r.scenes[n];
+      api.jump(q.s - back);
+      q.phase = 0;
+      q.t = -99;
+      for (let i = q.i0; i < q.i1; i++) r.gone[i] = 2;
+      return [q.def.id, q.s];
+    },
     /** Advances `sec` seconds of game with the picture following along but not drawn. */
     go(sec: number, dt = STEP) {
       for (let t = 0; t < sec && app.run; t += dt) {
         if (app.mode !== 'run') break;
         app.advance(app.run, dt);
         if (app.mode === 'run') app.view.sync(app.run, dt);
+        // Ripples age when drawn: keep them honest when nothing is.
+        for (const q of (app.view.post as unknown as { shocks: { t: number }[] }).shocks) q.t += dt;
         app.hud.frame(app.run, dt, app.view.rig.cam, (s, x, y, o) => app.view.spot(s, x, y, o), NaN, -1, app.run.tutorial);
       }
     },

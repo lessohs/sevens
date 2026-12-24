@@ -344,10 +344,15 @@ export class CraftView {
     this.mat = mats.uber({
       paint: this.paint, panel: 4.4, rim: 0.55, env: 1.35, key2: ghost ? 0 : 0.16, key: ghost ? 'ghost' : 'craft',
       transparent: ghost,
-      uniforms: { uOver: { value: 0 } },
+      uniforms: { uOver: { value: 0 }, uWear: { value: 0 }, uFresh: { value: 0 } },
       frag: ghost
         ? 'diffuseColor.rgb *= .2; totalEmissiveRadiance = vec3(.25, .75, 1.) * (.18 + .9 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.)) * (.75 + .25 * sin(vWP.y * 60. - uTime * 9.)); diffuseColor.a = .42;'
-        : 'totalEmissiveRadiance += uOver * mix(vec3(.6, .2, 1.4), vec3(1.6, .5, 1.2), .5 + .5 * sin(vObj.z * 2.4 - uTime * 14.)) * (.12 + pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.5) * 1.6);',
+        : `if (uWear > .01) { // Burnt where it's been hit: soot, bare metal round it, and embers in the edge while it's fresh.
+            float b = vn3(vObj * 1.35 + 3.) * .62 + vn3(vObj * 4.6) * .38, k = .96 - uWear * .42; b += (vn3(vObj * vec3(22., 22., 7.)) - .5) * .1; float so = smoothstep(k - .09, k + .06, b), rim = smoothstep(.035, .0, abs(b - k)) * step(.05, uWear);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .33, .32), rim * .8); diffuseColor.rgb *= 1. - .93 * so; roughnessFactor = mix(roughnessFactor, .92, so); metalnessFactor = mix(metalnessFactor, .3, so);
+            float cr = smoothstep(.05, .0, abs(vn3(vObj * 5.5) - .5)) * smoothstep(k + .06, k + .16, b); totalEmissiveRadiance = totalEmissiveRadiance * (1. - so * .8) + vec3(2.6, .6, .09) * (rim * uFresh * .9 + cr * (.35 + uFresh) * uWear) * (.7 + .3 * sin(uTime * 23. + vObj.z * 9.)); }
+          ` +
+          'totalEmissiveRadiance += uOver * mix(vec3(.6, .2, 1.4), vec3(1.6, .5, 1.2), .5 + .5 * sin(vObj.z * 2.4 - uTime * 14.)) * (.06 + pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.5) * 1.2);',
     });
     if (ghost) {
       this.mat.blending = THREE.AdditiveBlending;
@@ -434,6 +439,18 @@ export class CraftView {
   }
   get glow() {
     return this.paint.glow;
+  }
+
+  private worn = 0;
+  private fresh = 0;
+  /** How knocked about it is, 0 (new) to 1 (nothing left). Soot goes on at once and polishes off slowly. */
+  wear(dt: number, k: number) {
+    if (k > this.worn + 0.04) this.fresh = 1;
+    this.worn = k > this.worn ? k : damp(this.worn, k, 0.9, dt);
+    this.fresh = damp(this.fresh, 0, 0.9, dt);
+    const u = this.mat.userData.u as Record<string, { value: number }>;
+    u.uWear.value = clamp(this.worn * 1.15, 0, 1);
+    u.uFresh.value = this.fresh;
   }
 
   /** `throttle` 0..1.6, `steer` -1..1, `brake` 0..1. Trails need the craft's final world matrix. */

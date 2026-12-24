@@ -44,7 +44,7 @@ export function bot(run: Run, o: Input, skill = 1): Input {
     const it = run.items[i];
     const t = (it.s - run.s) / v;
     if (t > horizon + 0.5) break;
-    if (run.gone[i]) continue;
+    if (run.gone[i] && !run.looming(i)) continue;
     const x = it.kind === 'mover' ? Math.sin((run.time + Math.max(0, t)) * it.rate * 2 + it.phase) * it.swing : it.x;
     if (it.kind === 'low') {
       if (it.w > half * 0.8) hopAt(t);

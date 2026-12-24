@@ -4,6 +4,7 @@
 
 import { clamp, pick, range, rng, type Rng } from './math.ts';
 import { HALF, type Track } from './track.ts';
+import { SCENE, SCENES, type Scene } from './scenes.ts';
 import type { TrackDef } from './tracks.ts';
 
 export type ItemKind = 'low' | 'beam' | 'pillar' | 'laser' | 'mover' | 'mine' | 'cell' | 'ring' | 'pad' | 'repair' | 'ammo';
@@ -20,6 +21,9 @@ export interface Item {
   swing: number;
   rate: number;
   phase: number;
+  /** Part of a set piece: which one (-1 none), and when on its clock this lands. It's asleep until then. */
+  scene: number;
+  live: number;
 }
 
 /** Seconds of clear road between one pattern and the next at a fast cruise, by heat 1..5. */
@@ -37,7 +41,7 @@ export function buildCourse(def: TrackDef, track: Track, tutorial = false): Item
   const r = rng(def.seed);
   const items: Item[] = [];
   const add = (kind: ItemKind, s: number, x: number, y: number, w: number, h: number, swing = 0, rate = 0, phase = 0) => {
-    items.push({ kind, s, x, y, w, h, swing, rate, phase });
+    items.push({ kind, s, x, y, w, h, swing, rate, phase, scene: -1, live: 0 });
   };
   const fights = def.fights.map((f) => f.at * track.length);
   const bossAt = def.boss ? def.boss.at * track.length : Infinity;
@@ -105,6 +109,29 @@ export function buildCourse(def: TrackDef, track: Track, tutorial = false): Item
   }
   items.sort((a, b) => a.s - b.s);
   return items;
+}
+
+/**
+ * Puts a track's set pieces into its course: clears their stretch and lays what they drop. The rest of the course is
+ * exactly what it would have been without them.
+ */
+export function layScenes(track: Track, items: Item[], at: readonly { id: Scene['def']['id']; s: number }[], seed: number): Scene[] {
+  const out: Scene[] = [];
+  at.forEach((k, n) => {
+    const def = SCENES[k.id];
+    const keep = items.filter((i) => i.s < k.s - SCENE.clear[0] || i.s > k.s + def.len + SCENE.clear[1]);
+    items.length = 0;
+    items.push(...keep);
+    const side = (seed + n) % 2 ? 1 : -1;
+    def.lay((kind, ds, x, y, w, h, live) => items.push({ kind, s: k.s + ds, x, y, w, h, swing: 0, rate: 0, phase: 0, scene: n, live }), track.halfAt(k.s) - 2, side);
+    out.push({ def, s: k.s, side, t: -99, phase: 0, i0: 0, i1: 0 });
+  });
+  items.sort((a, b) => a.s - b.s);
+  out.forEach((q, n) => {
+    q.i0 = items.findIndex((i) => i.scene === n);
+    q.i1 = q.i0 + items.filter((i) => i.scene === n).length;
+  });
+  return out;
 }
 
 type Add = (kind: ItemKind, s: number, x: number, y: number, w: number, h: number, swing?: number, rate?: number, phase?: number) => void;

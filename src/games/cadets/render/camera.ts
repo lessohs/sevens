@@ -29,8 +29,19 @@ export class Rig {
   private u = new THREE.Vector3();
   private time = 0;
   scale = 1;
+  /** 0 for anyone who asked for less motion. */
+  scale0 = 1;
+  private v = new THREE.Vector3();
   orbit = 0;
 
+  private at = new THREE.Vector3();
+  private atK = 0;
+  private atK2 = 0;
+  /** Steal a look at something: k is how much you want to (it's eased, and never takes your eyes off the road). */
+  glance(p: THREE.Vector3, k: number) {
+    if (k > 0) this.at.copy(p);
+    this.atK = k;
+  }
   kick(k: number) {
     this.shake = Math.min(1.4, this.shake + k);
   }
@@ -90,6 +101,13 @@ export class Rig {
     const lx = lerp(this.x * 0.9, run.x, 0.35);
     const ly = lerp(1.6, 2.2 + run.y * 0.32, intro);
     this.t.set(g.px + g.rx * lx + g.ux * ly, g.py + g.ry * lx + g.uy * ly, g.pz + g.rz * lx + g.uz * ly);
+    this.atK2 = damp(this.atK2, intro < 1 || end > 0 ? 0 : this.atK, 2.6, dt);
+    if (this.atK2 > 0.004) {
+      const d = this.t.distanceTo(this.p);
+      const far = Math.max(1, this.at.distanceTo(this.p));
+      this.v.copy(this.at).sub(this.p).multiplyScalar(d / far).add(this.p);
+      this.t.lerp(this.v, 0.36 * this.atK2 * this.scale0);
+    }
     // Up comes from both ends, so loops and banked corners turn the picture smoothly.
     const roll = this.lean + run.flip * 0;
     this.u.set(f.ux + g.ux, f.uy + g.uy, f.uz + g.uz).normalize();
