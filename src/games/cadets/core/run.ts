@@ -7,6 +7,9 @@ import { BEAM_Y, buildCourse, LOW_H, type Item } from './course.ts';
 import { GUNS, type GunDef, type Loadout } from './craft.ts';
 import { BOSSES, foeDef, isBoss, type AnyFoe, type FoeDef } from './foes.ts';
 import { approach, clamp, damp, lerp, rng, type Rng } from './math.ts';
+import { Field, RACE } from './rivals.ts';
+import type { Level } from './roster.ts';
+import { earned, STREAK } from './streak.ts';
 import { Track } from './track.ts';
 import type { TrackDef } from './tracks.ts';
 
@@ -70,7 +73,9 @@ export type EventKind =
   | 'go' | 'count' | 'shot' | 'missile' | 'hit' | 'hurt' | 'crash' | 'kill' | 'bosskill' | 'near' | 'cell' | 'ring' | 'pad' | 'repair' | 'ammo'
   | 'hop' | 'land' | 'slam' | 'roll' | 'deflect' | 'boost' | 'over' | 'overend' | 'drift' | 'corner' | 'sector' | 'finish' | 'wreck' | 'dead'
   | 'respawn' | 'meet' | 'attack' | 'phase' | 'foebolt' | 'boom' | 'reflect' | 'warp' | 'flip' | 'flipend' | 'scrape' | 'empty' | 'escape' | 'mult'
-  | 'strike' | 'rip' | 'spike' | 'blink' | 'pop' | 'record' | 'launch' | 'quake';
+  | 'strike' | 'rip' | 'spike' | 'blink' | 'pop' | 'record' | 'launch' | 'quake'
+  // The field and the streaks.
+  | 'radio' | 'spin' | 'draft' | 'sling' | 'pass' | 'passed' | 'swipe' | 'chain' | 'earn' | 'streak' | 'streakend' | 'dayhit';
 
 export interface Ev {
   kind: EventKind;
@@ -192,11 +197,13 @@ export interface Input {
   brake: boolean;
   roll: number;
   over: boolean;
+  /** Spend the streak you're holding (pressed). */
+  streak: boolean;
   /** Free aim (mouse, right stick): metres off the nose at 100 m. 0,0 leaves it to the assist. */
   aimX: number;
   aimY: number;
 }
-export const newInput = (): Input => ({ steer: 0, hop: false, up: false, dive: false, fire: false, missile: false, boost: false, brake: false, roll: 0, over: false, aimX: 0, aimY: 0 });
+export const newInput = (): Input => ({ steer: 0, hop: false, up: false, dive: false, fire: false, missile: false, boost: false, brake: false, roll: 0, over: false, streak: false, aimX: 0, aimY: 0 });
 
 export interface Stats {
   kills: number;
@@ -214,10 +221,16 @@ export interface Stats {
   bestMult: number;
   damage: number;
   air: number;
+  /** Rivals passed and spun out, and the longest run of takedowns without a wreck. */
+  passes: number;
+  spins: number;
+  chain: number;
 }
-const newStats = (): Stats => ({ kills: 0, villains: 0, near: 0, cells: 0, rings: 0, shots: 0, hits: 0, crashes: 0, wrecks: 0, corners: 0, deflects: 0, topSpeed: 0, bestMult: 1, damage: 0, air: 0 });
+const newStats = (): Stats => ({ kills: 0, villains: 0, near: 0, cells: 0, rings: 0, shots: 0, hits: 0, crashes: 0, wrecks: 0, corners: 0, deflects: 0, topSpeed: 0, bestMult: 1, damage: 0, air: 0, passes: 0, spins: 0, chain: 0 });
 
-const EVENTS = 96;
+const EVENTS = 128;
+/** Target ids from here up are rivals (foes and bodies sit below, items from 1000). */
+const RIVAL = 101;
 
 export type RunState = 'intro' | 'go' | 'finish' | 'dead' | 'warp';
 
@@ -307,7 +320,20 @@ export class Run {
   bodies: Body[] = [];
   zones: Zone[] = [];
   bolts: Bolt[] = [];
-  /** The foe, body or item the guns are leaning toward: 0 none, >0 foe index+1, <0 -(body index+1), or 1000+item. */
+  /** The other cadets, when there are any. */
+  readonly field: Field | null = null;
+  /** Takedowns since you last wrecked, and the streak in the slot (-1 none). */
+  chain = 0;
+  held = -1;
+  /** Drones: seconds left. The wave: metres out (-1 none). The strike: seconds in (-1 none). */
+  wingT = 0;
+  private wingFire = 0;
+  wave = -1;
+  day = -1;
+  private dayTick = 0;
+  private sweeping = false;
+
+  /** What the guns are leaning toward: 0 none, >0 foe index+1, 101+ rival, <0 -(body index+1), or 1000+item. */
   target = 0;
   lockT = 0;
   aimX = 0;
@@ -328,6 +354,8 @@ export class Run {
     readonly kit: Loadout,
     readonly mode: 'race' | 'survival',
     readonly tutorial = false,
+    /** Race the class at this level; null flies the road alone against the clock. */
+    level: Level | null = null,
   ) {
     this.gun = GUNS.find((g) => g.id === kit.gun) ?? GUNS[0];
     for (let i = 0; i < 12; i++) this.foes.push(newFoe());
@@ -339,6 +367,7 @@ export class Run {
     this.rack = kit.rack;
     this.load(def, new Track(def.segs));
     this.s = -120;
+    if (level !== null && mode === 'race') this.field = new Field(this, level);
   }
 
   /** Puts a track under the craft: at the start, and at every new Survival stage. */
@@ -417,6 +446,9 @@ export class Run {
   private addBoost(n: number) {
     this.boost = Math.min(BOOST.max, this.boost + n);
   }
+  giveBoost(n: number) {
+    this.addBoost(n);
+  }
   addOver(n: number) {
     if (this.overT <= 0) this.over = Math.min(OVER.max, this.over + n * this.kit.overGain);
   }
@@ -429,6 +461,7 @@ export class Run {
     this.flipT = 0;
     this.gustT = 0;
     this.busy = 0;
+    this.wave = this.day = -1;
   }
 
   // ------------------------------------------------------------------------------------------- the step
@@ -446,10 +479,12 @@ export class Run {
       this.v = v;
       this.s = -((v + FLY.cruise * 0.8) / 2) * Math.max(0, left);
       this.lateral(dt, input);
+      this.field?.grid();
       if (left <= 0) {
         this.state = 'go';
         this.s = 0;
         this.emit('go');
+        this.field?.release();
         if (input.boost) {
           this.v = FLY.boost;
           this.padT = 0.8;
@@ -479,6 +514,7 @@ export class Run {
       this.v = damp(this.v, 0, 5, dt);
       if (this.wreckT <= 0) this.respawn();
       this.timers(dt);
+      this.field?.step(dt);
       this.record(dt);
       return;
     }
@@ -488,7 +524,10 @@ export class Run {
     this.vertical(dt, input);
     this.s += this.v * dt;
     this.timers(dt);
+    this.field?.step(dt);
     if (this.state === 'go') {
+      if (input.streak) this.spend();
+      this.streaks(dt);
       this.guns(dt, input);
       this.encounters();
     }
@@ -533,9 +572,12 @@ export class Run {
     this.state = 'finish';
     this.endT = 0;
     this.splits.push(this.clock);
+    this.wave = this.day = -1;
+    this.wingT = 0;
     if (this.stats.crashes === 0) this.score += SCORE.clean;
     const over = this.def.medals.bronze - this.finalTime;
     if (over > 0) this.score += Math.round(over * SCORE.second);
+    this.field?.settle();
     this.emit('finish', this.finalTime);
   }
 
@@ -560,6 +602,7 @@ export class Run {
     if (this.boosting && this.overT > 0) top *= 1.05;
     if (this.braking) top = Math.min(top, FLY.brake);
     if (this.diving && !this.air) top *= 1.03;
+    if (this.field && this.field.drafting >= 0) top *= 1 + RACE.draftTop * this.field.draft;
     top *= this.pace;
     if (this.v < top) this.v = Math.min(top, this.v + acc * dt * clamp((top - this.v) / 26, 0.25, 1));
     else this.v = damp(this.v, top, this.braking ? 1.7 : FLY.drag, dt);
@@ -855,6 +898,8 @@ export class Run {
     this.shield = 0;
     this.stats.wrecks++;
     this.combo = 0;
+    this.chain = 0;
+    this.wingT = 0;
     this.boosting = false;
     if (this.mode === 'survival') {
       this.state = 'dead';
@@ -905,6 +950,8 @@ export class Run {
       const f = this.foes[i];
       if (f.alive && f.state !== 'dying' && f.d > 0) consider(i + 1, f.d, f.x, f.y + (f.boss ? 0 : 0.4), f.boss ? -0.25 : -0.1);
     }
+    if (this.field)
+      for (const q of this.field.rivals) if (q.state === 'race' && q.safeT <= 0) consider(RIVAL + q.i, q.s - this.s, q.x, q.y, 0.06);
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i];
       if (b.alive && b.hp > 0 && b.t > b.arm * 0.6) consider(-(i + 1), b.s - this.s, b.x, b.y, b.kind === 'mirror' ? 0.35 : -0.2);
@@ -928,6 +975,14 @@ export class Run {
       this.aimY = it.y;
       this.aimD = it.s - this.s;
       return this.aimD > 0;
+    }
+    if (id >= RIVAL) {
+      const q = this.field?.rivals[id - RIVAL];
+      if (!q || q.state !== 'race' || q.safeT > 0) return false;
+      this.aimX = q.x;
+      this.aimY = q.y;
+      this.aimD = q.s - this.s;
+      return this.aimD > 8;
     }
     if (id > 0) {
       const f = this.foes[id - 1];
@@ -1086,6 +1141,13 @@ export class Run {
           ty = this.items[i].y;
           td = this.items[i].s - this.s;
         }
+      } else if (b.target >= RIVAL) {
+        const q = this.field?.rivals[b.target - RIVAL];
+        if (q && q.state === 'race') {
+          tx = q.x;
+          ty = q.y;
+          td = q.s - this.s;
+        }
       } else if (b.target > 0) {
         const f = this.foes[b.target - 1];
         if (f.alive && f.state !== 'dying') {
@@ -1134,6 +1196,20 @@ export class Run {
         b.target = 0;
       }
     }
+    if (this.field)
+      for (const q of this.field.rivals) {
+        const d = q.s - this.s;
+        if (q.state === 'spin' || q.safeT > 0 || d < Math.max(8, from - 2) || d > b.d + 2) continue;
+        if (Math.abs(q.x - b.x) > 2 + reach || Math.abs(q.y - b.y) > 1.3 + reach) continue;
+        this.stats.hits++;
+        this.emit('hit', b.dmg, 0, q.s, b.x, b.y, 'rival');
+        this.field.hit(q, b.dmg);
+        if (b.missile) this.emit('boom', 0.6, 0, q.s, b.x, b.y, 'missile');
+        if (!b.pierce) {
+          b.alive = false;
+          return;
+        }
+      }
     for (const k of this.bodies) {
       if (!k.alive || k.hp <= 0 || k.t < k.arm * 0.6) continue;
       const d = k.s - this.s;
@@ -1190,7 +1266,155 @@ export class Run {
         best = i + 1;
       }
     }
+    if (best || !this.field) return best;
+    // No villains about: the nearest cadet in front will do.
+    bd = 200;
+    for (const q of this.field.rivals) {
+      const d = q.s - this.s;
+      if (q.state !== 'race' || q.safeT > 0 || d < 12 || d > bd) continue;
+      bd = d;
+      best = RIVAL + q.i;
+    }
     return best;
+  }
+
+  // ------------------------------------------------------------------------------------------- streaks
+
+  private addChain(n: number) {
+    // What a streak does for you doesn't count toward the next one.
+    if (this.sweeping) return;
+    const was = this.chain;
+    this.chain += n;
+    this.stats.chain = Math.max(this.stats.chain, this.chain);
+    this.emit('chain', this.chain, n);
+    const got = earned(was, this.chain);
+    // The slot keeps the better of what's in it and what's just been won.
+    if (got > this.held) {
+      this.held = got;
+      this.emit('earn', got);
+    }
+  }
+  /** You put a rival out of it for a moment. Returns what it paid. */
+  takedown(): number {
+    this.stats.spins++;
+    this.addBoost(BOOST.kill);
+    this.addOver(OVER.kill);
+    this.addChain(STREAK.rival);
+    return this.points(300);
+  }
+
+  private spend() {
+    if (this.held < 0 || this.wreckT > 0) return;
+    const i = this.held;
+    this.held = -1;
+    this.emit('streak', i);
+    if (i === 0) {
+      this.wingT = STREAK.wingTime;
+      this.wingFire = 0.5;
+    } else if (i === 1) this.wave = 0;
+    else {
+      this.day = 0;
+      this.dayTick = 0;
+    }
+  }
+
+  /** Metres ahead the strike is landing right now (0 while it's still coming). */
+  get dayAt(): number {
+    return this.day < STREAK.dayWait ? 0 : STREAK.dayNear + (this.day - STREAK.dayWait) * STREAK.daySpeed;
+  }
+
+  private streaks(dt: number) {
+    if (this.wingT > 0) {
+      this.wingT -= dt;
+      this.wingFire -= dt;
+      if (this.wingFire <= 0) {
+        this.wingFire = STREAK.wingEvery;
+        const t = this.nearestFoe();
+        const b = t ? this.spawnBolt(0) : null;
+        if (b) {
+          const side = this.stats.shots++ % 2 ? 1 : -1;
+          b.d = 6;
+          b.x = this.x + side * 6.5;
+          b.y = this.y + 1.6;
+          b.vd = 430;
+          b.vx = b.vy = 0;
+          b.dmg = STREAK.wingDmg * this.kit.power;
+          b.target = t;
+          b.color = '#7dffb0';
+        }
+      }
+      if (this.wingT <= 0) this.emit('streakend', 0);
+    }
+    this.sweeping = true;
+    if (this.wave >= 0) {
+      const from = this.wave;
+      this.wave += STREAK.waveSpeed * dt;
+      this.sweepRoad(from, this.wave, true);
+      for (const f of this.foes) {
+        if (!f.alive || f.state === 'dying' || f.d < from || f.d >= this.wave) continue;
+        // Whatever they were winding up is gone.
+        f.atk = '';
+        f.next = Math.max(f.next, 2.4);
+        this.hitFoe(f, STREAK.waveDmg, f.x, f.y);
+      }
+      if (this.wave > STREAK.waveReach) {
+        this.wave = -1;
+        this.emit('streakend', 1);
+      }
+    }
+    if (this.day >= 0) {
+      const from = this.dayAt;
+      this.day += dt;
+      const at = this.dayAt;
+      if (at > 0) {
+        this.sweepRoad(from ? from - STREAK.dayReach * 0.4 : 0, at + STREAK.dayReach * 0.7, false);
+        this.dayTick -= dt;
+        const tick = this.dayTick <= 0;
+        if (tick) {
+          this.dayTick = 0.12;
+          this.emit('dayhit', at, 0, this.s + at, 0, 0);
+          for (const f of this.foes) {
+            // It finds them wherever they've got to: nobody hovers out of the way of the sun.
+            if (!f.alive || f.state === 'dying' || (Math.abs(f.d - at) > STREAK.dayReach && this.day < STREAK.dayWait + 0.6)) continue;
+            this.hitFoe(f, (f.boss ? STREAK.dayBoss : STREAK.dayDmg) * 0.12, f.x, f.y);
+          }
+        }
+      }
+      if (this.day > STREAK.dayWait + STREAK.dayTime) {
+        this.day = -1;
+        this.emit('streakend', 2);
+      }
+    }
+    this.sweeping = false;
+  }
+
+  /** Clears a stretch of road, `from` to `to` metres ahead: mines, walls, whatever's been thrown, and any rival in it. */
+  private sweepRoad(from: number, to: number, soft: boolean) {
+    for (let i = this.cursor; i < this.items.length; i++) {
+      const it = this.items[i];
+      const d = it.s - this.s;
+      if (d > to) break;
+      if (d < from || this.gone[i]) continue;
+      // The wave only switches off what has a switch. Daybreak doesn't ask.
+      if (it.kind === 'mine' || it.kind === 'laser' || it.kind === 'mover' || (!soft && (it.kind === 'pillar' || it.kind === 'low' || it.kind === 'beam'))) {
+        this.gone[i] = 1;
+        this.score += SCORE.mine;
+        this.emit('pop', 0, 0, it.s, this.itemX(it), it.y, it.kind);
+      }
+    }
+    for (const k of this.bodies) {
+      const d = k.s - this.s;
+      if (!k.alive || d < from || d > to) continue;
+      k.alive = false;
+      if (k.kind !== 'meteor') this.emit('pop', 0, 0, k.s, k.x, k.y, k.kind);
+    }
+    for (const b of this.bolts) if (b.alive && b.side === 1 && b.d >= from && b.d <= to) b.alive = false;
+    for (const z of this.zones) if (z.alive && z.kind !== 'hole' && z.s1 > this.s + from && z.s0 < this.s + to) z.alive = false;
+    if (this.field)
+      for (const q of this.field.rivals) {
+        const d = q.s - this.s;
+        if (d >= from && d <= to && q.state === 'race' && q.safeT <= 0) this.field.spin(q, 1, soft ? 'wave' : 'day');
+      }
   }
 
   hitBody(k: Body, dmg: number) {
@@ -1229,6 +1453,7 @@ export class Run {
         for (const z of this.zones) z.alive = false;
         this.busy = this.time + 1.4;
         this.emit('phase', n, 0, this.s + f.d, f.x, f.y, f.id);
+        this.addChain(STREAK.phase);
         return;
       }
     }
@@ -1239,6 +1464,7 @@ export class Run {
     f.atk = '';
     const got = this.points(f.def.score);
     this.stats.kills++;
+    this.addChain(f.id === 'sidekick' ? STREAK.kick : STREAK.villain);
     this.addBoost(f.boss ? 100 : f.id === 'sidekick' ? BOOST.kill : 40);
     if (this.kit.perk === 'scavenger') {
       this.shield = Math.min(this.kit.shield, this.shield + (f.id === 'sidekick' ? 4 : 25));

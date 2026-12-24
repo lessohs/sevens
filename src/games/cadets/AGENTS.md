@@ -1,7 +1,7 @@
 # CADETS (agent instructions)
 
 A single-player arcade racer/shooter set in 2500. You're a cadet in a repulsor racer flying down a road through four
-worlds, dodging (hop, dive, roll), shooting down "the Exalted" (fallen superheroes), and chasing track records.
+worlds against the seven other cadets in your class, dodging (hop, dive, roll), shooting down "the Exalted" (fallen superheroes), and chasing track records.
 Stay in this folder (plus `tests/cadets*.test.ts`). Everything on screen and every sound is made by code: no image, model
 or audio files, and nothing borrowed from an existing franchise (names, characters, ships, logos, music). When you design a
 villain, check it can't be mistaken for somebody's: we changed three for that reason.
@@ -18,16 +18,17 @@ The owner wants it bold and polished, and complained that an earlier game was to
   - `track.ts` segments to a ribbon; `tracks.ts` the eight events, their villains and medals, and Survival's generator;
     `course.ts` what's laid on the road (patterns with a way through); `run.ts` one run: flight, guns, score, clock;
     `attacks.ts` what villains do; `foes.ts` who they are; `craft.ts` craft, guns, perks, paint, upgrades, ranks;
+    `roster.ts` who the rivals are and what they say, `rivals.ts` how they fly (`Field`), `streak.ts` the three streaks;
     `save.ts` localStorage (`cadets:*`), medals, money, unlocks, ghosts; `bot.ts` the autopilot.
 - `render/`: reads a `Run`, never writes to it.
   - `view.ts` owns the renderer; `stage.ts` builds one track dressed as its world, in steps; `action.ts` villains, bullets
-    and what each event looks like; `props.ts` obstacles; `deck.ts` the road and the marks attacks leave on it;
+    and what each event looks like; `rivals.ts` the class (one mesh, one bone each); `props.ts` obstacles; `deck.ts` the road and the marks attacks leave on it;
     `camera.ts`; `hangar.ts` the menus' live background; `post.ts` the picture (HDR, bloom, AO, shafts, motion blur, grade).
   - `kit.ts` is the model shop (lofts, bevelled boxes, tubes) that every model is built from; `materials.ts` is the one
     material they share, with per-vertex paint/metal/glow and surface patterns; `field.ts` draws scenery by the thousand
     and finds spots clear of the road; `fx.ts` particles and beams; `heroes.ts` villains; `craft.ts` the racers;
     `sky.ts` a shader per world; `worlds/*.ts` the scenery and mood (light, haze, grade) of each world.
-- `ui/`: `hud.ts`, `menus.ts`, `art.ts` (painted event cards), `cadets.css` (all under `.cadets`).
+- `ui/`: `hud.ts`, `menus.ts`, `art.ts` (painted event cards), `faces.ts` (the rivals' portraits), `cadets.css` (all under `.cadets`).
 - `audio/`: `sound.ts` effects and engine, `music.ts` a small sequencer whose layers follow the action.
 - `input.ts`: keys, mouse, controller and touch become one `Input`. `game.ts`: the loop, screens, loading, Survival warps,
   automatic graphics.
@@ -35,10 +36,29 @@ The owner wants it bold and polished, and complained that an earlier game was to
 `Run` steps at 120 Hz (`DT`) and emits events (`run.emit`) into a ring; `game.ts` hands each to `sound`, `hud` and, through
 the view, `action`. Nothing in `Run.step` or a frame should allocate.
 
+## Racing the class
+
+- `new Run(def, kit, 'race', tutorial, level)`: a `level` (0 Cadet, 1 Ace, 2 Legend) makes `run.field`; `null` is time attack, a hunt
+  or Survival, and must fly exactly as it did before there were rivals (the medals depend on it). FLY and RACE start races on
+  sprints. **Hunts have no field on purpose**: a boss's telegraphs need a road you can read, and the fight is the event.
+- Each rival flies their own race against the clock, `q.true`: quick off the line, fading, so you catch them one by one. **Its
+  sign against you is the only thing that decides who is in front.** `q.s`, what's drawn, is the same order with the big gaps
+  drawn smaller (`RACE.ahead`/`behind`), opening out to the real gaps by the line (`RACE.open`). A nudge toward you on `true`
+  (`wait`, `chase`, `lost`) fades out between 76% and 86% of the track: the finish is honest.
+- They read the same obstacles, make mistakes (`slip`, `tidy`), get hit by villains, and spin when shot, rammed or swept.
+- Fairness, all tested: never more than `abreast` of them in `slot` metres of road, so there's always a way through; contact costs
+  no shield; `fair()` is 0 when anything solid is near, and every shove and every shot of Fuse's is multiplied by or waits for it.
+- Races have their own book (`save.race`, `bankField`). They never write the solo time, medal or ghost.
+- **Streaks** work in every mode: kills, spin-outs, villains and boss phases add to `run.chain`; a wreck empties it but not the
+  slot (`run.held`). What a streak itself destroys doesn't count toward the next. A first-time prompt is shown until the
+  streak has been used once (`save.told`).
+- After changing pacing, fly whole races headless at every level with good and bad pilots before trusting it: the bot at any
+  skill flies far better than most people, so also try one that never boosts and one whose stick is wrong half the time.
+
 ## Tuning
 
 `FLY` (flight), `HIT` (damage), `BOOST`, `OVER` (overdrive), `COMBO`, `SCORE`, `CLIMB` (Survival's ramp) in `run.ts`; `ATK` in
-`attacks.ts`; `GAP`/`PACE` in `course.ts`; `PAY` in `save.ts`; `CAM` in `camera.ts`; `TIERS` in `post.ts`; `RES` in `game.ts`.
+`attacks.ts`; `GAP`/`PACE` in `course.ts`; `PAY` in `save.ts`; `RACE` in `rivals.ts`; `STREAK` and `STREAKS` in `streak.ts`; `CAM` in `camera.ts`; `TIERS` in `post.ts`; `RES` in `game.ts`.
 Speeds are m/s; the HUD multiplies by `KPH`.
 
 ## Adding things
@@ -50,6 +70,7 @@ Speeds are m/s; the HUD multiplies by `KPH`.
   a cape, a stance), and add it to a track's `fights`. A **new attack** is an `AttackId`, a case in `attack()` that spawns
   bodies and zones with a telegraph of about a second, `run.busy` for as long as it needs your attention, how the bot
   avoids it (`bot.ts`), its look (`props.ts`/`action.ts`/`deck.ts`), a sound, and a pose. `every attack can be dodged` must pass.
+- **A rival:** a row in `RIVALS` (their numbers are their personality), a face in `ui/faces.ts`. Lines at most 52 characters.
 - **A boss:** the same in `BOSSES`, with `phases`.
 - **A craft:** `CRAFT` in `core/craft.ts` and a branch in `craftShape` (`render/craft.ts`): hull, engines (`engine()` + `jets`), guns,
   wingtips. Bones 1–6 are ailerons, air brakes and engines.
@@ -69,13 +90,14 @@ Speeds are m/s; the HUD multiplies by `KPH`.
 
 ## Testing
 
-`npm test` runs `tests/cadets.test.ts` (sums) and `tests/cadets-sim.test.ts` (flying).
+`npm test` runs `tests/cadets.test.ts` (sums), `tests/cadets-sim.test.ts` (flying) and `tests/cadets-race.test.ts` (the class, streaks).
 
 In `npm run dev`, `dev.ts` puts `window.__cadets` on `/play/cadets` (never in the built site). `?tier=low|medium|high|ultra` pins the
 graphics level, `?bot` turns the autopilot on. With no graphics card, hold the loop and draw single frames:
 
 ```js
 const C = __cadets; C.hold(); await C.load('skyline'); C.bot(true);
+await C.load('skyline', true);           // time attack: no class
 C.jump(4200); C.go(3); C.draw();        // jump to 4200 m, fly 3 s without drawing, draw one frame (returns draw calls)
 C.foe('volta', 'strikes'); C.go(3); C.draw();
 C.hangar(2);                            // the menus' background

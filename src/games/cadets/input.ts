@@ -8,18 +8,18 @@ import { type Input, newInput, type Run } from './core/run.ts';
 import type { Settings } from './core/save.ts';
 
 export type Device = 'keys' | 'pad' | 'touch';
-export type Act = 'steer' | 'hop' | 'dive' | 'fire' | 'missile' | 'boost' | 'brake' | 'roll' | 'over';
+export type Act = 'steer' | 'hop' | 'dive' | 'fire' | 'missile' | 'boost' | 'brake' | 'roll' | 'over' | 'streak';
 
 /** What to print on a prompt for each device. */
 export const GLYPH: Record<Device, Record<Act, string>> = {
-  keys: { steer: 'A  D', hop: 'W', dive: 'S', fire: 'SPACE', missile: 'F', boost: 'SHIFT', brake: 'C', roll: 'Q  E', over: 'X' },
-  pad: { steer: 'L STICK', hop: 'A', dive: 'B', fire: 'RT', missile: 'X', boost: 'RB', brake: 'LT', roll: 'LB', over: 'Y' },
-  touch: { steer: 'DRAG', hop: 'SWIPE UP', dive: 'SWIPE DOWN', fire: 'AUTO', missile: 'MISSILE', boost: 'BOOST', brake: 'BRAKE', roll: 'ROLL', over: 'OVERDRIVE' },
+  keys: { steer: 'A  D', hop: 'W', dive: 'S', fire: 'SPACE', missile: 'F', boost: 'SHIFT', brake: 'C', roll: 'Q  E', over: 'X', streak: 'Z' },
+  pad: { steer: 'L STICK', hop: 'A', dive: 'B', fire: 'RT', missile: 'X', boost: 'RB', brake: 'LT', roll: 'LB', over: 'Y', streak: 'R STICK' },
+  touch: { steer: 'DRAG', hop: 'SWIPE UP', dive: 'SWIPE DOWN', fire: 'AUTO', missile: 'MISSILE', boost: 'BOOST', brake: 'BRAKE', roll: 'ROLL', over: 'OVERDRIVE', streak: 'TAP IT' },
 };
 
 const KEYS: Record<string, Act | 'left' | 'right'> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'hop', ArrowUp: 'hop', KeyS: 'dive', ArrowDown: 'dive',
-  Space: 'fire', KeyF: 'missile', KeyG: 'missile', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'brake', ControlLeft: 'brake', KeyX: 'over', Enter: 'over',
+  Space: 'fire', KeyF: 'missile', KeyG: 'missile', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'brake', ControlLeft: 'brake', KeyX: 'over', Enter: 'over', KeyZ: 'streak', KeyV: 'streak',
 };
 
 /** Touch: how far a finger moves the craft, and how far counts as a swipe. */
@@ -29,7 +29,7 @@ export class Controls {
   readonly out = newInput();
   device: Device;
   private held = new Set<string>();
-  private edge = { hop: false, missile: false, over: false, roll: 0 };
+  private edge = { hop: false, missile: false, over: false, streak: false, roll: 0 };
   private btn = { boost: false, brake: false };
   private finger = -1;
   private fx = 0;
@@ -71,6 +71,7 @@ export class Controls {
       if (a === 'hop') this.edge.hop = true;
       if (a === 'missile') this.edge.missile = true;
       if (a === 'over') this.edge.over = true;
+      if (a === 'streak') this.edge.streak = true;
       if (a === 'left' || a === 'right') {
         // Two quick taps the same way roll that way too.
         const now = performance.now();
@@ -152,6 +153,7 @@ export class Controls {
     else if (!down) return;
     else if (a === 'missile') this.edge.missile = true;
     else if (a === 'over') this.edge.over = true;
+    else if (a === 'streak') this.edge.streak = true;
     else if (a === 'roll') this.edge.roll = this.out.steer < -0.1 ? -1 : 1;
     else if (a === 'hop') this.edge.hop = true;
   }
@@ -161,7 +163,7 @@ export class Controls {
     this.mdown = false;
     this.finger = -1;
     this.steering = this.diveHeld = false;
-    this.edge = { hop: false, missile: false, over: false, roll: 0 };
+    this.edge = { hop: false, missile: false, over: false, streak: false, roll: 0 };
   }
   private any(a: string): boolean {
     for (const k of this.held) if (KEYS[k] === a) return true;
@@ -201,6 +203,7 @@ export class Controls {
       o.boost ||= pad.down[BTN.RB];
       if (pad.pressed[BTN.X]) e.missile = true;
       if (pad.pressed[BTN.Y]) e.over = true;
+      if (pad.pressed[BTN.RS]) e.streak = true;
       if (pad.pressed[BTN.LB]) e.roll = steer < -0.1 ? -1 : 1;
       if (pad.pressed[BTN.Menu]) this.onPause();
       if (pad.pressed[BTN.View]) this.onRestart();
@@ -224,16 +227,17 @@ export class Controls {
     o.hop = e.hop;
     o.missile = e.missile;
     o.over = e.over;
+    o.streak = e.streak;
     o.roll = e.roll;
     return o;
   }
   /** The simulation has taken a step: presses are spent. */
   spent() {
     const o = this.out;
-    o.hop = o.missile = o.over = false;
+    o.hop = o.missile = o.over = o.streak = false;
     o.roll = 0;
     const e = this.edge;
-    e.hop = e.missile = e.over = false;
+    e.hop = e.missile = e.over = e.streak = false;
     e.roll = 0;
   }
   destroy() {

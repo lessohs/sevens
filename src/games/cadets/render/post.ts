@@ -54,7 +54,7 @@ export class Post {
   private shocks = Array.from({ length: SHOCKS }, () => ({ pos: new THREE.Vector3(), t: 9, power: 0 }));
   private shock = 0;
   /** Knobs the game turns every frame, all 0..1 unless noted. */
-  feel = { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, flip: 0, dead: 0, white: 0 };
+  feel = { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, flip: 0, dead: 0, white: 0, dark: 0 };
   reduced = false;
 
   constructor(
@@ -79,7 +79,7 @@ export class Post {
       uNear: { value: 0.1 }, uFarZ: { value: 1000 }, uTime: { value: 0 }, uExposure: { value: 1 }, uLift: { value: new THREE.Color() },
       uGain: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 }, uCon: { value: 1 }, uBloom: { value: 0.6 }, uRays: { value: 0 },
       uRaysCol: { value: new THREE.Color() }, uSun: { value: new THREE.Vector2() }, uSunVis: { value: 0 }, uSpeed: { value: 0 }, uHurt: { value: 0 },
-      uOver: { value: 0 }, uFlash: { value: 0 }, uImpact: { value: 0 }, uLow: { value: 0 }, uDead: { value: 0 }, uWhite: { value: 0 }, uAspect: { value: 1 },
+      uOver: { value: 0 }, uFlash: { value: 0 }, uImpact: { value: 0 }, uLow: { value: 0 }, uDead: { value: 0 }, uWhite: { value: 0 }, uDark: { value: 0 }, uAspect: { value: 1 },
       uHeatA: { value: new THREE.Vector4(0, 0, 0, 0) }, uShock: { value: Array.from({ length: SHOCKS }, () => new THREE.Vector4()) }, uVel: { value: 1 },
     });
   }
@@ -208,7 +208,7 @@ export class Post {
     u.uFarZ.value = cam.far;
     u.uTime.value = time;
     // The shutter is open for the same slice of time at any frame rate.
-    u.uVel.value = Math.min(2, 1 / 72 / Math.max(0.004, dt));
+    u.uVel.value = Math.min(1.5, 1 / 170 / Math.max(0.004, dt));
     const f = this.feel;
     u.uSpeed.value = f.speed;
     u.uHurt.value = f.hurt;
@@ -217,6 +217,7 @@ export class Post {
     u.uImpact.value = this.reduced ? 0 : f.impact;
     u.uLow.value = f.low;
     u.uDead.value = f.dead;
+    u.uDark.value = f.dark;
     u.uWhite.value = f.white;
     (u.uHeatA.value as THREE.Vector4).copy(heat);
     const su = u.uShock.value as THREE.Vector4[];
@@ -318,7 +319,7 @@ void main(){
 const FINAL = /* glsl */ `
 uniform sampler2D t, tD, tB, tAO, tR;
 uniform mat4 uInvVP, uPrevVP; uniform vec2 uRes, uSun;
-uniform float uNear, uFarZ, uTime, uExposure, uSat, uCon, uBloom, uRays, uSunVis, uSpeed, uHurt, uOver, uFlash, uImpact, uLow, uAspect, uVel, uDead, uWhite;
+uniform float uNear, uFarZ, uTime, uExposure, uSat, uCon, uBloom, uRays, uSunVis, uSpeed, uHurt, uOver, uFlash, uImpact, uLow, uAspect, uVel, uDead, uWhite, uDark;
 uniform vec3 uLift, uGain, uRaysCol; uniform vec4 uHeatA; uniform vec4 uShock[SHOCKS];
 varying vec2 vUv;
 float lin(float z){ z = z * 2. - 1.; return 2. * uNear * uFarZ / (uFarZ + uNear - z * (uFarZ - uNear)); }
@@ -359,7 +360,7 @@ void main(){
     v *= smoothstep(14., 26., d0) * smoothstep(.02, .3, length(c)) * (.55 + .75 * uSpeed);
     float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
     // Fringing is folded into the same taps: red leans one way along the blur, blue the other.
-    vec2 ca = c * dot(c, c) * (.005 + .005 * uSpeed + .03 * uHurt + .02 * uFlash);
+    vec2 ca = c * dot(c, c) * (.004 + .002 * uSpeed + .03 * uHurt + .02 * uFlash);
     vec3 a = texture2D(t, uv).rgb, w = vec3(1.);
     for (int i = 1; i < BLUR; i++) {
       float k = float(i) / float(BLUR - 1) * 2. - 1.;
@@ -388,6 +389,8 @@ void main(){
     col += texture2D(tR, uv).rgb * uRaysCol * uRays * uSunVis;
   #endif
   col *= uExposure;
+  // Daybreak: everything but the light itself falls into dusk.
+  if (uDark > .01) { float b = smoothstep(.5, 3.4, max(col.r, max(col.g, col.b))); col *= mix(vec3(1.), mix(vec3(.2, .13, .2), vec3(1.1), b), uDark); }
   col = aces(col);
   // Grade: tinted shadows, warm or cool gain, contrast round the middle, saturation.
   float l = dot(col, vec3(.2126, .7152, .0722));

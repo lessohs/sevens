@@ -91,8 +91,9 @@ function wing(k: Kit, look: Look, root: { x: number; y: number; z: number; c: nu
   k.loft(secs, look, { seg: 16, ry: Math.PI / 2 });
 }
 
-export function craftShape(id: CraftId): CraftShape {
-  const k = new Kit();
+/** Puts the craft together. Given a kit it only adds to it (rivals.ts packs the whole field into one mesh). */
+export function craftShape(id: CraftId, into: Kit | null = null): CraftShape {
+  const k = into ?? new Kit();
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const pivots = Array.from({ length: BONES }, () => V(0, 0, 0));
   const jets: CraftShape['jets'] = [];
@@ -288,7 +289,7 @@ export function craftShape(id: CraftId): CraftShape {
       pad(k, 1.3, -0.3, 1.0, 0.4);
     });
   }
-  return { geo: k.build(true), pivots, jets, tips, guns };
+  return { geo: into ? new THREE.BufferGeometry() : k.build(true), pivots, jets, tips, guns };
 }
 
 const PLUME_V = /* glsl */ `

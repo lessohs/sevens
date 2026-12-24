@@ -5,9 +5,10 @@ import type { GameApi } from '../types.ts';
 import { loadout, type CraftId, type Loadout } from './core/craft.ts';
 import type { AnyFoe } from './core/foes.ts';
 import { clamp, damp, smooth } from './core/math.ts';
+import { LEVELS } from './core/roster.ts';
 import { DT, Run, type Ev } from './core/run.ts';
 import {
-  bankRace, bankSurvival, buy, buyLevel, ghostAt, ghostTime, loadGhost, loadSave, loadSettings, medalFor, storeGhost, storeSave, storeSettings,
+  bankField, bankRace, bankSurvival, buy, buyLevel, ghostAt, ghostTime, loadGhost, loadSave, loadSettings, medalFor, storeGhost, storeSave, storeSettings,
   type Ghost, type Save, type Settings,
 } from './core/save.ts';
 import { Track } from './core/track.ts';
@@ -270,8 +271,10 @@ export class App implements Host {
     const s = this.save;
     return loadout(s.craft, s.gun, s.perk, s.levels);
   }
-  fly(def: TrackDef) {
-    void this.begin(def, new Run(def, this.kit(), 'race', def.id === 'skyline' && !this.save.taught));
+  /** Sprints are races against the class; a hunt is you and the boss (see AGENTS.md). `solo` is time attack. */
+  fly(def: TrackDef, solo = false) {
+    const level = solo || def.kind === 'hunt' ? null : this.settings.level;
+    void this.begin(def, new Run(def, this.kit(), 'race', def.id === 'skyline' && !this.save.taught, level));
   }
   survive() {
     this.seed = (Math.random() * 0x7fffffff) | 0;
@@ -286,7 +289,7 @@ export class App implements Host {
     this.mode = 'loading';
     this.def = def;
     this.controls.on = false;
-    this.menus.open('loading', { def, title: run.mode === 'survival' ? 'SURVIVAL' : def.name, sub: run.mode === 'survival' ? 'THE ROAD DOESN’T END' : def.place });
+    this.menus.open('loading', { def, title: run.mode === 'survival' ? 'SURVIVAL' : def.name, sub: run.mode === 'survival' ? 'THE ROAD DOESN’T END' : run.field ? `${def.place}  //  ${LEVELS[run.field.level]} CLASS` : def.kind === 'sprint' ? `${def.place}  //  TIME ATTACK` : def.place });
     this.wake();
     this.sound.music?.mood(0, false, 1);
     const stale = () => this.gone || job !== this.job;
@@ -308,7 +311,7 @@ export class App implements Host {
     }
     this.view.show(step.value);
     this.view.setCraft(this.save.craft, this.save.paint);
-    this.ghost = run.mode === 'race' ? loadGhost(def.id) : null;
+    this.ghost = run.mode === 'race' && !run.field ? loadGhost(def.id) : null;
     this.view.setGhost(this.ghost);
     await rest(0);
     if (stale()) return;
@@ -332,8 +335,8 @@ export class App implements Host {
     this.gap = NaN;
     this.view.post.feel.white = 0;
     this.view.reset(run);
-    const best = this.save.best[def.id];
-    this.hud.start(run, def, run.mode === 'survival' ? this.save.survival.dist : best?.time ?? 0, run.mode === 'survival' ? [] : best?.splits ?? []);
+    const best = run.field ? undefined : this.save.best[def.id];
+    this.hud.start(run, def, run.mode === 'survival' ? this.save.survival.dist : best?.time ?? 0, run.mode === 'survival' ? [] : best?.splits ?? [], this.save.told);
     this.controls.release();
     this.mode = 'run';
     this.menus.open('');
@@ -362,8 +365,8 @@ export class App implements Host {
       const next = new Run(r.def, this.kit(), 'survival');
       return this.start(next, 1.5);
     }
-    const next = new Run(r.def, this.kit(), 'race', r.def.id === 'skyline' && !this.save.taught);
-    if (this.save.best[r.def.id]) {
+    const next = new Run(r.def, this.kit(), 'race', r.def.id === 'skyline' && !this.save.taught, r.field ? this.settings.level : null);
+    if (!r.field && this.save.best[r.def.id]) {
       this.ghost = loadGhost(r.def.id);
       this.view.setGhost(this.ghost);
     }
@@ -442,6 +445,8 @@ export class App implements Host {
     if (this.mode === 'results' || r.state === 'dead') return 0.15;
     let h = 0.22 + (r.mult - 1) * 0.08 + (r.overT > 0 ? 0.4 : 0) + (r.boosting ? 0.08 : 0);
     for (const f of r.foes) if (f.alive && f.id !== 'sidekick') h += 0.28;
+    // A close race is a fight too.
+    if (r.field) h += (r.field.place === 1 ? 0.08 : 0) + (r.day >= 0 ? 0.4 : 0) + (r.field.draft > 0.3 ? 0.1 : 0) + 0.08;
     return Math.min(1, h);
   }
 
@@ -507,6 +512,29 @@ export class App implements Host {
         buzz(0.7, 1, 320);
         this.dip(0.4, 0.16);
         break;
+      case 'spin':
+        if (e.b) {
+          buzz(0.6, 0.4, 160);
+          this.dip(0.5, 0.12);
+        }
+        break;
+      case 'swipe':
+        buzz(0.5, 0.6, 120);
+        break;
+      case 'pass':
+        buzz(0.1, 0.5, 90);
+        break;
+      case 'streak':
+        buzz(e.a ? 1 : 0.4, 0.8, e.a === 2 ? 900 : 320);
+        if (e.a === 1) this.dip(0.3, 0.2);
+        this.tell(`streak${e.a}`);
+        break;
+      case 'dayhit':
+        buzz(0.8, 0.5, 130);
+        break;
+      case 'sling':
+        this.tell('draft');
+        break;
       case 'slam':
       case 'quake':
         buzz(0.7, 0.3, 140);
@@ -519,6 +547,12 @@ export class App implements Host {
         break;
       default:
     }
+  }
+  /** Used it once: it never needs explaining again. */
+  private tell(what: string) {
+    if (this.save.told.includes(what)) return;
+    this.save.told.push(what);
+    storeSave(this.save);
   }
   private dip(to: number, t: number) {
     this.slowmo = to;
@@ -596,18 +630,23 @@ export class App implements Host {
     this.box.classList.remove('flying');
     const race = run.mode === 'race';
     const def = race ? run.def : null;
-    const prev = def ? this.save.best[def.id]?.splits.slice() ?? [] : [];
-    const out = race
+    const field = run.field;
+    const order = field?.standings() ?? null;
+    const place = order ? order.findIndex((o) => o.i < 0) + 1 : 0;
+    const prev = def && !field ? this.save.best[def.id]?.splits.slice() ?? [] : [];
+    const out = field
+      ? bankField(this.save, run.def, { time: run.finalTime, place, level: field.level, score: Math.round(run.score), kills: run.stats.kills })
+      : race
       ? bankRace(this.save, run.def, { time: run.finalTime, score: Math.round(run.score), splits: run.splits, kills: run.stats.kills })
       : bankSurvival(this.save, { dist: run.dist, score: Math.round(run.score), stage: run.stage, kills: run.stats.kills });
     if (race) this.save.taught = true;
     storeSave(this.save);
-    if (def && out.record) storeGhost(def.id, { craft: this.save.craft, paint: this.save.paint, n: run.trailN, data: run.trail });
+    if (def && !field && out.record) storeGhost(def.id, { craft: this.save.craft, paint: this.save.paint, n: run.trailN, data: run.trail });
     this.menus.open('results', {
       def, title: race ? run.def.place.toUpperCase() : `REACHED STAGE ${run.stage + 1}`, time: run.finalTime, penalty: run.penalty, splits: run.splits.slice(), prevSplits: prev,
-      score: Math.round(run.score), dist: run.dist, stage: run.stage, stats: run.stats, out,
+      order, level: field?.level ?? 0, score: Math.round(run.score), dist: run.dist, stage: run.stage, stats: run.stats, out,
     });
-    const m = def ? medalFor(def, run.finalTime) : 0;
+    const m = field ? Math.max(0, 4 - place) : def ? medalFor(def, run.finalTime) : 0;
     setTimeout(() => {
       if (this.gone || this.mode !== 'results') return;
       if (out.record && out.prev) this.sound.record();

@@ -9,7 +9,7 @@ const LANES = 17;
 const cost = new Float32Array(LANES);
 
 export function bot(run: Run, o: Input, skill = 1): Input {
-  o.hop = o.missile = o.over = false;
+  o.hop = o.missile = o.over = o.streak = false;
   o.roll = 0;
   o.aimX = o.aimY = 0;
   const v = Math.max(80, run.v);
@@ -96,6 +96,15 @@ export function bot(run: Run, o: Input, skill = 1): Input {
     avoid(b.x + b.vx * t, 0.3, t, 0.5);
     if (t < 0.14 && Math.abs(b.x + b.vx * t - run.x) < 2.6) shots++;
   }
+  // Other cadets: tuck in behind one for the tow, then go round.
+  if (run.field) {
+    for (const q of run.field.rivals) {
+      const ds = q.s - run.s;
+      if (ds < -4 || ds > 70) continue;
+      if (ds < 16 || run.field.draft > 0.9) for (let i = 0; i < LANES; i++) cost[i] += 9 * Math.max(0, 1 - Math.abs(lane(i) - q.x) / 5);
+      else if (skill > 0.4) for (let i = 0; i < LANES; i++) cost[i] -= 5 * Math.max(0, 1 - Math.abs(lane(i) - q.x) / 4);
+    }
+  }
   // Line up on whoever we're fighting when nothing else matters.
   for (const f of run.foes) if (f.alive && f.d > 0) bait = f.x;
   const isle = run.track.island(run.s + v * 0.7);
@@ -126,8 +135,9 @@ export function bot(run: Run, o: Input, skill = 1): Input {
   const sharp = Math.abs(run.track.curve(run.s + 25)) > 0.0019;
   o.brake = skill > 0.7 && sharp && Math.abs(run.vx) > 7 && !o.hop && run.driftT < 0.7 && run.boost < 80;
   o.boost = !sharp && run.boost > (run.boosting ? 4 : 45) && bestC < 30;
-  o.over = run.over >= OVER.max && run.nearestFoe() > 0;
-  const tgt = run.target > 0 ? run.foes[run.target - 1] : null;
+  o.over = run.over >= OVER.max && (run.nearestFoe() > 0 || !!run.field);
+  o.streak = run.held >= 0 && (run.nearestFoe() > 0 || run.held === 1) && run.time % 1 < 0.02;
+  const tgt = run.target > 0 && run.target < 100 ? run.foes[run.target - 1] : null;
   o.missile = !!tgt && tgt.id !== 'sidekick' && tgt.state === 'fight' && run.rack > 0 && run.lockT > 0.25 && run.time % 0.5 < 0.02;
   if (skill > 0.6 && shots && run.rollCool <= 0) o.roll = (goal > run.x ? 1 : -1) * (run.flip > 0.5 ? -1 : 1);
   return o;

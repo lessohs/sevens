@@ -3,6 +3,7 @@
 // or hand-edited save loses only what's wrong with it), and a browser that refuses storage just plays without it.
 
 import { CRAFT, GUNS, NO_LEVELS, PAINTS, PERKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId, type GunId, type Levels, type PerkId, type UpgradeId } from './craft.ts';
+import type { Level } from './roster.ts';
 import { TRACKS, type TrackDef } from './tracks.ts';
 
 export type Medal = 0 | 1 | 2 | 3;
@@ -14,6 +15,14 @@ export interface Best {
   medal: Medal;
   splits: number[];
 }
+/** Racing the class keeps its own book, so the solo times and medals above stay what they always were. */
+export interface RaceBest {
+  /** Best place, and the hardest level that was won: 0 none, 1 Cadet, 2 Ace, 3 Legend. */
+  place: number;
+  won: number;
+  time: number;
+  score: number;
+}
 export interface Save {
   xp: number;
   credits: number;
@@ -24,6 +33,7 @@ export interface Save {
   owned: string[];
   levels: Levels;
   best: Record<string, Best>;
+  race: Record<string, RaceBest>;
   survival: { dist: number; score: number; stage: number };
   runs: number;
   kills: number;
@@ -31,6 +41,8 @@ export interface Save {
   taught: boolean;
   /** Villains whose card has been shown. */
   met: string[];
+  /** Things that have had their one prompt (the streaks, the slipstream). */
+  told: string[];
 }
 export type Quality = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 export interface Settings {
@@ -40,6 +52,8 @@ export interface Settings {
   shake: number;
   autofire: boolean;
   mouse: boolean;
+  /** How hard the class flies. */
+  level: Level;
 }
 
 const KEY = 'cadets:save';
@@ -48,10 +62,10 @@ const ghostKey = (id: string) => `cadets:ghost:${id}`;
 
 export const freshSave = (): Save => ({
   xp: 0, credits: 0, craft: 'kestrel', gun: 'pulse', perk: 'none', paint: 'academy',
-  owned: ['kestrel', 'pulse', 'none', 'academy'], levels: { ...NO_LEVELS }, best: {}, survival: { dist: 0, score: 0, stage: 0 },
-  runs: 0, kills: 0, taught: false, met: [],
+  owned: ['kestrel', 'pulse', 'none', 'academy'], levels: { ...NO_LEVELS }, best: {}, race: {}, survival: { dist: 0, score: 0, stage: 0 },
+  runs: 0, kills: 0, taught: false, met: [], told: [],
 });
-export const freshSettings = (touch = false): Settings => ({ music: 0.45, sfx: 0.5, quality: 'auto', shake: 1, autofire: touch, mouse: false });
+export const freshSettings = (touch = false): Settings => ({ music: 0.45, sfx: 0.5, quality: 'auto', shake: 1, autofire: touch, mouse: false, level: 0 });
 
 type Bag = Record<string, unknown>;
 const bag = (v: unknown): Bag => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Bag) : {});
@@ -88,12 +102,21 @@ export function parseSave(text: string | null): Save {
       splits: Array.isArray(b.splits) ? b.splits.map((x) => num(x, 0)).slice(0, 8) : [],
     };
   }
+  const race = bag(raw.race);
+  for (const t of TRACKS) {
+    const b = bag(race[t.id]);
+    const place = Math.floor(num(b.place, 0, 99));
+    const time = num(b.time, 0);
+    if (place < 1 || time <= 0) continue;
+    s.race[t.id] = { place, time, won: Math.floor(num(b.won, 0, 3)), score: Math.floor(num(b.score, 0)) };
+  }
   const sv = bag(raw.survival);
   s.survival = { dist: num(sv.dist, 0), score: Math.floor(num(sv.score, 0)), stage: Math.floor(num(sv.stage, 0)) };
   s.runs = Math.floor(num(raw.runs, 0));
   s.kills = Math.floor(num(raw.kills, 0));
   s.taught = raw.taught === true;
   s.met = strs(raw.met);
+  s.told = strs(raw.told);
   return s;
 }
 
@@ -107,6 +130,7 @@ export function parseSettings(text: string | null, touch = false): Settings {
     if (['auto', 'low', 'medium', 'high', 'ultra'].includes(raw.quality as string)) s.quality = raw.quality as Quality;
     if (typeof raw.autofire === 'boolean') s.autofire = raw.autofire;
     if (typeof raw.mouse === 'boolean') s.mouse = raw.mouse;
+    if (raw.level === 1 || raw.level === 2) s.level = raw.level;
   } catch {
     /* a broken settings blob: the defaults */
   }
@@ -141,12 +165,14 @@ export function medalFor(t: TrackDef, time: number): Medal {
   return time <= t.medals.gold ? 3 : time <= t.medals.silver ? 2 : time <= t.medals.bronze ? 1 : 0;
 }
 
+/** Finished at all, against the class or alone. */
+export const flown = (s: Save, id: string): boolean => !!s.best[id] || !!s.race[id];
+
 /** Sprints open as you finish the world before; a world's hunt opens once you've finished its sprint. */
 export function unlocked(s: Save, t: TrackDef): boolean {
   const i = TRACKS.indexOf(t);
   if (i <= 0) return true;
-  if (t.kind === 'hunt') return !!s.best[TRACKS[i - 1].id];
-  return !!s.best[TRACKS[i - 2]?.id];
+  return flown(s, TRACKS[t.kind === 'hunt' ? i - 1 : i - 2]?.id);
 }
 /** What you'd have to finish first. */
 export function unlockNeeds(t: TrackDef): TrackDef | null {
@@ -154,7 +180,10 @@ export function unlockNeeds(t: TrackDef): TrackDef | null {
   return i <= 0 ? null : TRACKS[t.kind === 'hunt' ? i - 1 : i - 2] ?? null;
 }
 
-export const PAY = { perPoint: 1 / 90, finish: 350, medal: [0, 300, 700, 1500], record: 250, first: 600, xpScore: 1 / 300, xpFinish: 90 } as const;
+export const PAY = { perPoint: 1 / 90, finish: 350, medal: [0, 300, 700, 1500], record: 250, first: 600, xpScore: 1 / 300, xpFinish: 90,
+  /** Racing: by place, by level, and once for the first win at each level. */
+  place: [900, 600, 400, 240, 140, 70], level: [1, 1.6, 2.4], win: [700, 1400, 2800],
+} as const;
 
 export interface Outcome {
   credits: number;
@@ -163,6 +192,10 @@ export interface Outcome {
   newMedal: boolean;
   record: boolean;
   scoreRecord: boolean;
+  /** Racing: your place now and your best before (0 if none), and whether it's your first win at this level. */
+  place?: number;
+  prevPlace?: number;
+  firstWin?: boolean;
   /** Best time before this run (0 if there wasn't one). */
   prev: number;
   rankUp: string;
@@ -188,6 +221,26 @@ export function bankRace(s: Save, t: TrackDef, r: { time: number; score: number;
     medal: Math.max(medal, old?.medal ?? 0) as Medal,
   };
   return { ...pay(s, credits, xp, r.kills), medal, newMedal, record, scoreRecord, prev: old?.time ?? 0 };
+}
+
+/** Banks a race against the class. It never touches the solo book: a tow and seven boosts for overtaking aren't a solo time. */
+export function bankField(s: Save, t: TrackDef, r: { time: number; place: number; level: Level; score: number; kills: number }): Outcome {
+  const old = s.race[t.id];
+  const record = !old || r.time < old.time;
+  const scoreRecord = !old || r.score > old.score;
+  const firstWin = r.place === 1 && (old?.won ?? 0) < r.level + 1;
+  let credits = Math.round(r.score * PAY.perPoint) + PAY.finish + Math.round((PAY.place[r.place - 1] ?? 0) * PAY.level[r.level]);
+  if (firstWin) credits += PAY.win[r.level];
+  if (record && old) credits += PAY.record;
+  if (!flown(s, t.id)) credits += PAY.first;
+  const xp = Math.round(r.score * PAY.xpScore) + PAY.xpFinish + (firstWin ? 80 * (r.level + 1) : 0) + Math.max(0, 4 - r.place) * 20;
+  s.race[t.id] = {
+    place: Math.min(r.place, old?.place ?? 99),
+    won: Math.max(old?.won ?? 0, r.place === 1 ? r.level + 1 : 0),
+    time: record ? r.time : old.time,
+    score: Math.max(r.score, old?.score ?? 0),
+  };
+  return { ...pay(s, credits, xp, r.kills), medal: 0, newMedal: false, record, scoreRecord, prev: old?.time ?? 0, place: r.place, prevPlace: old?.place ?? 0, firstWin };
 }
 
 export function bankSurvival(s: Save, r: { dist: number; score: number; stage: number; kills: number }): Outcome {

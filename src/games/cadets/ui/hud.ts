@@ -7,11 +7,17 @@ import { clamp, damp, fmtDelta, fmtInt, fmtTime } from '../core/math.ts';
 import { BOOST, COMBO, OVER, type Ev, type Run } from '../core/run.ts';
 import type { TrackDef } from '../core/tracks.ts';
 import { GLYPH, type Act, type Controls, type Device } from '../input.ts';
+import { RIVALS, rivalIndex, type RivalId, type Say } from '../core/roster.ts';
+import { nextUp, STREAKS } from '../core/streak.ts';
 import { btn, el, icon, say, show, svg } from './dom.ts';
+import { face } from './faces.ts';
 
 /** Sim metres a second to the number on the dial. */
 export const KPH = 8;
 const POPS = 16;
+/** Name tags over the nearest rivals. */
+const TAGS = 2;
+const ORD = ['', 'ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH', 'TH'];
 
 /** Pinned `d` metres ahead of you, so it keeps up with whatever was hit. */
 interface Pop { e: HTMLElement; t: number; life: number; d: number; x: number; y: number; vx: number; big: number }
@@ -83,6 +89,40 @@ export class Hud {
   private touch = el('div', 'cx-touch');
   private overBtn: HTMLElement | null = null;
   private missBtn: HTMLElement | null = null;
+  // Racing the class.
+  private place = el('div', 'cx-place');
+  private placeN = el('b', '', '8');
+  private placeT = el('i');
+  private gapF = el('div', 'cx-gap f');
+  private gapB = el('div', 'cx-gap b');
+  private gapEls = [this.gapF, this.gapB].map((g) => {
+    const name = el('b');
+    const t = el('span');
+    g.append(el('i'), name, t);
+    return { name, t };
+  });
+  private gapT = 0;
+  private shownPlace = 0;
+  private dots: HTMLElement[] = [];
+  private names: { e: HTMLElement; t: HTMLElement; i: number }[] = [];
+  private order: number[] = [];
+  private radio = el('div', 'cx-radio');
+  private radioFace = el('div', 'cx-rface');
+  private radioName = el('b');
+  private radioText = el('span');
+  private radioT = 0;
+  private faces = new Map<string, HTMLCanvasElement>();
+  // The streak.
+  private slot = el('div', 'cx-slot');
+  private slotIcon = el('div', 'cx-sicon');
+  private slotName = el('b');
+  private slotSub = el('small');
+  private slotPips = el('div', 'cx-spips');
+  private slotKey = '';
+  private streakBtn: HTMLElement | null = null;
+  private told: string[] = [];
+  private tipT = 0;
+  private draftBar = el('div', 'cx-draft', '', el('i'), el('b', '', 'SLIPSTREAM'));
   private shownScore = 0;
   private shLag = 1;
   private bLag = 1;
@@ -101,6 +141,8 @@ export class Hud {
   private best = 0;
   private splits: number[] = [];
   private nearN = 0;
+  private passN = 0;
+  private passT = 0;
   private nearT = 0;
   private survival = false;
   w = 1;
@@ -109,9 +151,19 @@ export class Hud {
   constructor(private controls: Controls, private onPause: () => void) {
     const r = this.root;
     // Clock, split and sectors, top left.
-    const tl = el('div', 'cx-tl', '', this.time, el('div', 'cx-row', '', this.delta, this.secs));
+    this.place.append(el('span', '', 'P'), this.placeN, this.placeT);
+    const tl = el('div', 'cx-tl', '', this.place, this.time, el('div', 'cx-row', '', this.delta, this.secs), this.gapF, this.gapB);
+    this.radio.append(this.radioFace, el('div', '', '', this.radioName, this.radioText));
+    this.slot.append(this.slotIcon, el('div', '', '', this.slotName, this.slotSub, this.slotPips));
     // The road as a line, top middle.
-    this.line.append(this.bar, this.them, this.you);
+    this.line.append(this.bar, this.them);
+    for (const q of RIVALS) {
+      const d = el('i', 'r');
+      d.style.background = q.tag;
+      this.dots.push(d);
+      this.line.append(d);
+    }
+    this.line.append(this.you);
     // Score and chain, top right.
     this.multBar = svg('0 0 44 44', 'cx-ring', [['circle', { cx: 22, cy: 22, r: 19 }], ['circle', { cx: 22, cy: 22, r: 19, class: 'k', pathLength: 1 }]]);
     this.multBox = el('div', 'cx-mbox', '', this.multBar as unknown as Node, this.mult);
@@ -125,12 +177,18 @@ export class Hud {
     // Shield, overdrive and missiles, bottom left.
     this.shieldBox = el('div', 'cx-bar cx-shield', '', this.shieldLag, this.shield, el('small', '', 'SHIELD'));
     this.overBox = el('div', 'cx-bar cx-over', '', this.overFill, el('small', '', 'OVERDRIVE'));
-    const bl = el('div', 'cx-bl', '', this.rack, this.overBox, this.shieldBox);
+    const bl = el('div', 'cx-bl', '', this.slot, this.rack, this.overBox, this.shieldBox);
     // On the target.
     this.ret = svg('-50 -50 100 100', 'cx-ret', [['path', { d: 'M -30 -14 L -30 -30 L -14 -30 M 14 -30 L 30 -30 L 30 -14 M 30 14 L 30 30 L 14 30 M -14 30 L -30 30 L -30 14', class: 'c' }], ['path', { d: 'M -5 0 L 5 0 M 0 -5 L 0 5', class: 'p' }]]);
     this.hitX = svg('-20 -20 40 40', 'cx-hit', [['path', { d: 'M -13 -13 L -5 -5 M 13 -13 L 5 -5 M 13 13 L 5 5 M -13 13 L -5 5' }]]);
     this.tag.append(this.tagName, el('div', 'cx-tb', '', this.tagBar));
     this.marks.append(this.ret, this.hitX, this.tag);
+    for (let i = 0; i < TAGS; i++) {
+      const t = el('b');
+      const e = el('div', 'cx-nm', '', t, el('i'));
+      this.marks.append(e);
+      this.names.push({ e, t, i: -1 });
+    }
     for (let i = 0; i < POPS; i++) {
       const e = el('b', 'cx-pop');
       this.marks.append(e);
@@ -139,7 +197,7 @@ export class Hud {
     this.bossBox.append(el('div', 'cx-bn', '', this.bossName, this.bossTitle), el('div', 'cx-bb', '', this.bossLag, this.bossFill, this.bossPips));
     const pause = btn('cx-pause', '', () => this.onPause(), icon('pause') as unknown as Node);
     pause.setAttribute('aria-label', 'Pause');
-    r.append(this.marks, tl, this.line, tr, this.bossBox, this.feed, bl, this.boostBox, this.warn, this.call, this.banner, this.card, this.teach, this.touch, pause);
+    r.append(this.marks, tl, this.line, tr, this.bossBox, this.feed, bl, this.boostBox, this.draftBar, this.radio, this.warn, this.call, this.banner, this.card, this.teach, this.touch, pause);
     this.buildTouch();
     this.device(controls.device);
   }
@@ -163,7 +221,8 @@ export class Hud {
     };
     this.missBtn = mk('missile', 'MISSILE', 'missile', 't-miss');
     this.overBtn = mk('over', 'OVERDRIVE', 'over', 't-over');
-    this.touch.append(mk('roll', 'ROLL', 'roll', 't-roll'), this.missBtn, this.overBtn, mk('boost', 'BOOST', 'boost', 't-boost'));
+    this.streakBtn = mk('streak', 'STREAK', 'sparrows', 't-streak');
+    this.touch.append(this.streakBtn, mk('roll', 'ROLL', 'roll', 't-roll'), this.missBtn, this.overBtn, mk('boost', 'BOOST', 'boost', 't-boost'));
   }
 
   device(d: Device) {
@@ -177,7 +236,18 @@ export class Hud {
   }
 
   /** A fresh run: wipes everything and lays out this track's line. */
-  start(run: Run, def: TrackDef, best: number, splits: number[]) {
+  start(run: Run, def: TrackDef, best: number, splits: number[], told: string[] = []) {
+    this.told = told;
+    const field = run.field;
+    this.root.classList.toggle('race', !!field);
+    this.shownPlace = 0;
+    this.radioT = this.tipT = this.gapT = 0;
+    this.slotKey = '';
+    this.order = field ? field.rivals.map((_, i) => i) : [];
+    // Faces are painted here, before the lights go green, so a radio call never costs a frame.
+    if (field) for (const q of RIVALS) if (!this.faces.has(q.id)) this.faces.set(q.id, face(q.id, 128));
+    show(this.radio, false);
+    for (const n of this.names) show(n.e, false);
     this.survival = run.mode === 'survival';
     this.root.classList.toggle('surv', this.survival);
     this.best = best;
@@ -256,6 +326,36 @@ export class Hud {
     setTimeout(() => e.remove(), 3000);
   }
 
+  /** Somebody on the radio. */
+  private hear(id: RivalId, what: Say, n: number) {
+    // Never over a villain's card: that one matters more.
+    if (this.cardT > 0) return;
+    const who = RIVALS[rivalIndex(id)];
+    const line = who.lines[what][n % who.lines[what].length];
+    const f = this.faces.get(id);
+    if (f) this.radioFace.replaceChildren(f);
+    this.radio.style.setProperty('--c', who.tag);
+    say(this.radioName, who.name);
+    say(this.radioText, line);
+    this.radio.classList.remove('on');
+    void this.radio.offsetWidth;
+    show(this.radio, true);
+    this.radioT = 1.7 + line.length * 0.045;
+  }
+  /** One line of help, once ever, for something new. */
+  private tip(key: string, act: Act | '', title: string, text: string, color: string, t: number) {
+    if (this.told.includes(key)) return;
+    const keys = el('div', 'cx-keys');
+    if (act) for (const k of GLYPH[this.controls.device][act].split('  ')) keys.append(el('kbd', '', k));
+    const box = el('div', '', '', el('b', '', title), el('span', '', text));
+    this.teach.style.setProperty('--c', color);
+    this.teach.classList.add('tip');
+    this.teach.replaceChildren(...(act ? [keys, box] : [box]));
+    void this.teach.offsetWidth;
+    show(this.teach, true);
+    this.tipT = t;
+  }
+
   event(run: Run, e: Ev) {
     const ds = e.s - run.s;
     switch (e.kind) {
@@ -307,6 +407,53 @@ export class Hud {
       case 'ring':
         this.pop(`+${e.a}`, ds, e.x, e.y, 'pts', 0.5);
         break;
+      case 'radio': {
+        const [id, what] = e.id.split(':');
+        this.hear(id as RivalId, what as Say, e.a);
+        break;
+      }
+      case 'pass':
+        if (e.a > 0) {
+          this.passN = this.passT > 0 ? this.passN + 1 : 1;
+          this.passT = 3.2;
+          this.say(this.passN > 1 ? ['', '', 'DOUBLE OVERTAKE', 'TRIPLE OVERTAKE'][Math.min(3, this.passN)] : `PAST ${RIVALS[rivalIndex(e.id)].name}`, e.a, 'good');
+        }
+        break;
+      case 'spin': {
+        const [id, how] = e.id.split(':');
+        const who = RIVALS[rivalIndex(id)];
+        if (e.b) {
+          this.hitT = 0.3;
+          this.hitKill = true;
+          this.log(`${who.name} ${{ ram: 'RAMMED', shot: 'SPUN OUT', wave: 'SWITCHED OFF', day: 'SUNBURNT' }[how] ?? 'SPUN OUT'}`, e.a, who.tag);
+          if (how === 'ram' || how === 'shot') this.say(how === 'ram' ? 'TAKEDOWN' : 'SPIN-OUT', e.a, 'hot');
+        } else if (Math.abs(ds) < 220) this.log(`${who.name} ${how === 'villain' ? 'GOT HIT' : 'CRASHED'}`, 0, who.tag);
+        break;
+      }
+      case 'swipe':
+        if (e.a > 0) this.pop(`+${e.a}`, 16, e.x, e.y, 'pts', 0.5);
+        break;
+      case 'draft':
+        this.tip('draft', '', 'SLIPSTREAM', 'Sit behind them to charge it, then pull out', '#9fe8ff', 4.5);
+        break;
+      case 'sling':
+        if (e.b > 0.8 && this.callT <= 0) this.say('SLINGSHOT', e.a, 'good');
+        break;
+      case 'earn': {
+        const st = STREAKS[e.a];
+        this.slot.classList.remove('pop');
+        void this.slot.offsetWidth;
+        this.slot.classList.add('pop');
+        if (this.told.includes(`streak${e.a}`)) this.say(`${st.name} READY`, 0, 'streak');
+        else this.tip(`streak${e.a}`, 'streak', st.name, st.does, st.color, 7);
+        break;
+      }
+      case 'streak': {
+        const st = STREAKS[e.a];
+        if (this.teach.classList.contains('tip')) this.tipT = 0;
+        this.announce(st.name, ['WINGMEN ON STATION', 'ROAD GOING DARK', 'LOOK UP'][e.a], `st${e.a}`, 0.85);
+        break;
+      }
       case 'deflect':
         this.say('DEFLECTED', e.a, 'good');
         break;
@@ -363,6 +510,7 @@ export class Hud {
         this.card.replaceChildren(el('small', '', boss ? 'THE EXALTED // PRIORITY TARGET' : 'THE EXALTED'), el('b', '', d.name), el('i', '', d.title), el('span', '', d.tip));
         void this.card.offsetWidth;
         show(this.card, true);
+        this.radioT = 0;
         this.cardT = boss ? 3.4 : 2.6;
         if (boss) this.openBoss(e.id as BossId);
         break;
@@ -434,6 +582,7 @@ export class Hud {
     this.you.style.left = this.bar.style.width = `${clamp(run.s / L, 0, 1) * 100}%`;
     show(this.them, ghostS >= 0);
     if (ghostS >= 0) this.them.style.left = `${clamp(ghostS / L, 0, 1) * 100}%`;
+    this.race(run, dt, project, at);
     this.shownScore = Math.abs(run.score - this.shownScore) < 2 ? run.score : damp(this.shownScore, run.score, 12, dt);
     say(this.score, fmtInt(this.shownScore));
     say(this.mult, `×${run.mult}`);
@@ -471,7 +620,8 @@ export class Hud {
       const k = has ? 26 : 14;
       this.rx = damp(this.rx, v.x, k, dt);
       this.ry = damp(this.ry, v.y, k, dt);
-      const f = run.target > 0 ? run.foes[run.target - 1] : null;
+      const f = run.target > 0 && run.target < 100 ? run.foes[run.target - 1] : null;
+      const rival = run.target > 100 && run.target < 1000 ? run.field?.rivals[run.target - 101] ?? null : null;
       const size = has ? clamp((f ? f.def.h * 9 : 34) * (90 / Math.max(30, run.aimD)) * (h / 900), 20, 150) / 30 : 0.6;
       const snap = has ? 1 + Math.max(0, 0.22 - run.lockT) * 3 : 1;
       this.put(this.ret, this.rx - 50, this.ry - 50, size * snap, has ? Math.max(0, 0.25 - run.lockT) * 160 : 0);
@@ -484,6 +634,13 @@ export class Hud {
         say(this.tagName, f.def.name);
         this.tagBar.style.transform = `scaleX(${clamp(f.hp / f.max, 0, 1).toFixed(3)})`;
         this.put(this.tag, clamp(this.rx + 34 * size, 0, w - 190), this.ry - 30 * size);
+      } else if (rival && rival.hp < run.field!.tough * 0.98) {
+        // Their name is already over them: this is only how close they are to going round.
+        show(this.tag, true);
+        this.tag.style.setProperty('--c', rival.who.tag);
+        say(this.tagName, '');
+        this.tagBar.style.transform = `scaleX(${clamp(rival.hp / run.field!.tough, 0, 1).toFixed(3)})`;
+        this.put(this.tag, clamp(this.rx + 34 * size, 0, w - 190), this.ry + 10);
       } else show(this.tag, false);
     } else {
       this.ret.style.opacity = '0';
@@ -547,7 +704,110 @@ export class Hud {
     if (this.cardT <= 0) show(this.card, false);
     this.streakT -= dt;
     this.nearT -= dt;
-    if (teach) this.lessons(run);
+    this.passT -= dt;
+    this.radioT -= dt;
+    if (this.radioT <= 0) show(this.radio, false);
+    if (this.tipT > 0) {
+      this.tipT -= dt;
+      if (this.tipT <= 0) {
+        show(this.teach, false);
+        this.lesson = -1;
+      }
+    } else if (teach) this.lessons(run);
+  }
+
+  /** Place, gaps, the dots on the line, the names over the nearest few, the slipstream and the streak slot. */
+  private race(run: Run, dt: number, project: (p: THREE.Vector3) => boolean, at: (s: number, x: number, y: number, o: THREE.Vector3) => THREE.Vector3) {
+    // The slot, whatever kind of run it is.
+    const st = run.held >= 0 ? STREAKS[run.held] : null;
+    const nx = nextUp(run.chain);
+    const key = `${run.held}|${run.chain}|${this.controls.device}`;
+    if (key !== this.slotKey) {
+      this.slotKey = key;
+      const to = st ?? STREAKS[nx.i];
+      this.slot.classList.toggle('ready', !!st);
+      this.slot.classList.toggle('idle', !st && run.chain === 0);
+      this.slot.style.setProperty('--c', to.color);
+      this.slotIcon.replaceChildren(icon(to.id) as unknown as Node);
+      say(this.slotName, to.name);
+      say(this.slotSub, st ? (this.controls.device === 'touch' ? 'READY' : `PRESS ${GLYPH[this.controls.device].streak}`) : `${nx.need} MORE`);
+      const total = nx.need + (run.chain - nx.from);
+      this.slotPips.replaceChildren(...Array.from({ length: total }, (_, i) => el('i', i < run.chain - nx.from ? 'on' : '')));
+      if (this.streakBtn) {
+        show(this.streakBtn, !!st);
+        if (st) {
+          this.streakBtn.style.setProperty('--c', st.color);
+          this.streakBtn.replaceChildren(icon(st.id) as unknown as Node, el('small', '', st.name));
+        }
+      }
+    }
+    const field = run.field;
+    if (!field) return;
+    if (field.place !== this.shownPlace) {
+      const was = this.shownPlace;
+      this.shownPlace = field.place;
+      say(this.placeN, String(field.place));
+      say(this.placeT, `${ORD[field.place]} / ${field.size}`);
+      this.place.dataset.p = String(field.place);
+      if (was) {
+        this.place.classList.remove('up', 'down');
+        void this.place.offsetWidth;
+        this.place.classList.add(field.place < was ? 'up' : 'down');
+      }
+    }
+    // Gaps as time, a few times a second so they can be read.
+    this.gapT -= dt;
+    if (this.gapT <= 0) {
+      this.gapT = 0.2;
+      const v = Math.max(90, run.v);
+      [field.front, field.back].forEach((i, k) => {
+        const g = k ? this.gapB : this.gapF;
+        show(g, i >= 0);
+        if (i < 0) return;
+        const q = field.rivals[i];
+        g.style.setProperty('--c', q.who.tag);
+        say(this.gapEls[k].name, q.who.name);
+        say(this.gapEls[k].t, `${k ? '+' : '−'}${(Math.abs(q.s - run.s) / v).toFixed(1)}`);
+      });
+    }
+    const L = run.track.length;
+    for (const q of field.rivals) this.dots[q.i].style.left = `${clamp(q.s / L, 0, 1) * 100}%`;
+    show(this.draftBar, field.draft > 0.08 && run.state === 'go' && run.wreckT <= 0);
+    (this.draftBar.firstElementChild as HTMLElement).style.transform = `scaleX(${field.draft.toFixed(3)})`;
+    this.draftBar.classList.toggle('full', field.draft > 0.95);
+    // Names over whoever is nearest in front.
+    this.order.sort((a, b) => field.rivals[a].s - field.rivals[b].s);
+    let n = 0;
+    let lx = -999;
+    let ly = -999;
+    const v = this.v;
+    if (run.state === 'go' || run.state === 'intro')
+      for (const i of this.order) {
+        const q = field.rivals[i];
+        const d = q.s - run.s;
+        if (d < 14 || n >= TAGS) continue;
+        if (d > 230) break;
+        at(q.s, q.x, q.y + 2.4 + d * 0.012, v);
+        if (!project(v)) continue;
+        const tag = this.names[n++];
+        if (tag.i !== i) {
+          tag.i = i;
+          say(tag.t, q.who.name);
+          tag.e.style.setProperty('--c', q.who.tag);
+        }
+        const k = clamp(1.05 - d / 300, 0.6, 1);
+        // Two in a line would print over each other: the further one steps up.
+        if (Math.abs(v.x - lx) < 92 && v.y > ly - 27) v.y = ly - 27;
+        lx = v.x;
+        ly = v.y;
+        this.put(tag.e, v.x, v.y, k);
+        tag.e.style.opacity = String(clamp((230 - d) / 60, 0, 1) * clamp((d - 14) / 10, 0, 1) * (q.state === 'spin' ? 0.4 : 0.92));
+        show(tag.e, true);
+      }
+    for (; n < TAGS; n++) {
+      show(this.names[n].e, false);
+      this.names[n].e.style.opacity = '0';
+    }
   }
 
   /** "HOP", "DIVE" and the like, when a villain's attack needs it. */
@@ -590,6 +850,7 @@ export class Hud {
       const l = LESSONS[on];
       const keys = el('div', 'cx-keys');
       for (const k of GLYPH[this.controls.device][l.act].split('  ')) keys.append(el('kbd', '', k));
+      this.teach.classList.remove('tip');
       this.teach.replaceChildren(keys, el('b', '', l.act === 'fire' && this.controls.device === 'touch' ? 'LINE THEM UP' : l.text));
       void this.teach.offsetWidth;
     }

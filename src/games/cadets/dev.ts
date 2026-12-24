@@ -34,10 +34,10 @@ export function install(app: App, q: URLSearchParams) {
     bot(on: boolean) {
       auto = on;
     },
-    async load(id: string | TrackDef) {
+    async load(id: string | TrackDef, solo = false) {
       const def = typeof id === 'string' ? trackById(id)! : id;
       app.held = true;
-      app.fly(def);
+      app.fly(def, solo);
       while ((app.mode as string) !== 'run') await new Promise((r) => setTimeout(r, 20));
     },
     async survive() {
@@ -57,6 +57,15 @@ export function install(app: App, q: URLSearchParams) {
       r.v = 150;
       while (r.def.fights[r.fight] && r.def.fights[r.fight].at * r.track.length < s) r.fight++;
       r.cursor = 0;
+      r.field?.rivals.forEach((q, i) => {
+        q.s = q.true = s + 18 + i * 17;
+        q.x = ((i % 3) - 1) * 6;
+        q.v = 170;
+        q.cursor = 0;
+        q.state = 'race';
+        q.ahead = true;
+        q.time = 0;
+      });
       app.view.reset(r);
     },
     /** Advances `sec` seconds of game with the picture following along but not drawn. */

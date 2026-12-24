@@ -5,12 +5,14 @@ import { CRAFT, GUNS, loadout, NO_LEVELS, PAINTS, PERKS, RANKS, rankOf, UPGRADE_
 import { BOSSES, FOES, foeDef, type AnyFoe } from '../core/foes.ts';
 import { clamp01, fmtDelta, fmtInt, fmtTime } from '../core/math.ts';
 import type { Stats } from '../core/run.ts';
-import { MEDALS, medalFor, unlocked, unlockNeeds, type Medal, type Outcome, type Quality, type Save, type Settings } from '../core/save.ts';
+import { LEVELS, RIVALS, type Level } from '../core/roster.ts';
+import { flown, MEDALS, medalFor, unlocked, unlockNeeds, type Medal, type Outcome, type Quality, type Save, type Settings } from '../core/save.ts';
 import { Track } from '../core/track.ts';
 import { TRACKS, trackById, type TrackDef } from '../core/tracks.ts';
 import { accentOf, paintWorld } from './art.ts';
 import { pickNext, type Dir } from '../../../client/pad.ts';
 import { btn, el, icon, svg } from './dom.ts';
+import { face } from './faces.ts';
 import { KPH } from './hud.ts';
 
 export type Screen = 'home' | 'events' | 'hangar' | 'wanted' | 'settings' | 'pause' | 'results' | 'loading' | '';
@@ -20,7 +22,8 @@ export interface Host {
   save: Save;
   settings: Settings;
   touch: boolean;
-  fly(t: TrackDef): void;
+  /** `solo` is time attack: no class, just you and your ghost. */
+  fly(t: TrackDef, solo?: boolean): void;
   survive(): void;
   exit(): void;
   resume(): void;
@@ -50,6 +53,9 @@ export interface RaceResult {
   score: number;
   dist: number;
   stage: number;
+  /** The finishing order of a race against the class (i is -1 for you), or null. */
+  order: { i: number; time: number }[] | null;
+  level: Level;
   stats: Stats;
   out: Outcome;
 }
@@ -144,11 +150,12 @@ export class Menus {
 
   // -------------------------------------------------------------------------------------------------- home
 
-  /** What the big button does: the first event you haven't finished, or the first without a gold. */
+  /** What the big button does: the first event you haven't finished, then the first you haven't won or taken gold on. */
   next(): TrackDef {
     const s = this.host.save;
     const open = TRACKS.filter((t) => unlocked(s, t));
-    return open.find((t) => !s.best[t.id]) ?? open.find((t) => s.best[t.id].medal < 3) ?? open[open.length - 1];
+    const done = (t: TrackDef) => (t.kind === 'hunt' ? s.best[t.id]?.medal === 3 : (s.race[t.id]?.won ?? 0) > this.host.settings.level);
+    return open.find((t) => !flown(s, t.id)) ?? open.find((t) => !done(t)) ?? open[open.length - 1];
   }
 
   private home(b: HTMLElement) {
@@ -162,11 +169,11 @@ export class Menus {
     const xp = el('div', 'cx-xp', '', el('i'));
     (xp.firstChild as HTMLElement).style.width = `${r.into * 100}%`;
     const logo = el('div', 'cx-logo', '', el('h1', '', 'CADETS'), el('p', '', 'FLIGHT ACADEMY  //  2500'));
-    const fly = btn('cx-go', '', () => h.fly(next), el('b', '', 'FLY'), el('span', '', fresh ? 'FIRST SOLO: SKYLINE RUN' : `${s.best[next.id] ? 'BEAT YOUR BEST' : 'NEXT UP'}: ${next.name}`));
+    const fly = btn('cx-go', '', () => h.fly(next), el('b', '', 'FLY'), el('span', '', `${next.kind === 'hunt' ? 'HUNT' : fresh ? 'FIRST RACE' : `RACE, ${LEVELS[h.settings.level]} CLASS`}: ${next.name}`));
     fly.dataset.autofocus = '';
     const nav = el('nav', 'cx-nav', '',
       fly,
-      btn('cx-nb', 'EVENTS', () => this.open('events'), el('small', '', `${golds} / ${TRACKS.length} GOLD`)),
+      btn('cx-nb', 'EVENTS', () => this.open('events'), el('small', '', `${Object.values(s.race).filter((r) => r.won).length} WON  //  ${golds} GOLD`)),
       btn('cx-nb', 'SURVIVAL', () => h.survive(), el('small', '', s.survival.dist ? `BEST ${(s.survival.dist / 1000).toFixed(1)} KM` : 'NO FINISH LINE')),
       btn('cx-nb', 'HANGAR', () => this.open('hangar'), el('small', '', `${fmtInt(s.credits)} CR`)),
       btn('cx-nb', 'MOST WANTED', () => this.open('wanted'), el('small', '', `${fmtInt(s.kills)} DOWNED`)),
@@ -201,11 +208,15 @@ export class Menus {
       const card = btn(`cx-card2 ${open ? '' : 'locked'}`, '', () => (open && this.pick === t && matchMedia('(min-width:900px)').matches && card.dataset.twice ? h.fly(t) : (choose(t), (card.dataset.twice = '1'))), c, el('span', 'cx-kind', t.kind === 'hunt' ? 'HUNT' : 'SPRINT'), el('b', '', t.name), el('i', '', t.place));
       card.style.setProperty('--c', accentOf(t.world, t.mood));
       if (!open) card.append(el('span', 'cx-lock', '', icon('lock') as unknown as Node));
-      else if (best) card.append(el('span', `cx-med m${best.medal}`, '', icon('gold') as unknown as Node), el('span', 'cx-pb', fmtTime(best.time)));
+      else {
+        const race = s.race[t.id];
+        if (best) card.append(el('span', `cx-med m${best.medal}`, '', icon('gold') as unknown as Node), el('span', 'cx-pb', fmtTime(best.time)));
+        if (race) card.append(el('span', `cx-pl ${race.won ? 'won' : ''}`, race.won ? `WON ${LEVELS[race.won - 1]}` : `BEST P${race.place}`));
+      }
       cards.set(t.id, card);
       grid.append(card);
     }
-    b.append(this.head('EVENTS', 'Eight roads. Three medals on each. Your ghost flies with you.'), el('div', 'cx-two', '', grid, side));
+    b.append(this.head('EVENTS', 'Race the class, or fly alone against the clock for the medals.'), el('div', 'cx-two', '', grid, side));
     choose(this.pick);
     cards.get(this.pick.id)!.dataset.autofocus = '';
   }
@@ -228,9 +239,38 @@ export class Menus {
     }
     const needs = unlockNeeds(t);
     const go = open
-      ? btn('cx-go small', '', () => h.fly(t), el('b', '', 'FLY'), el('span', '', best ? `BEST ${fmtTime(best.time)}` : 'NO TIME SET'))
+      ? t.kind === 'sprint'
+        ? this.entry(t)
+        : btn('cx-go small', '', () => h.fly(t), el('b', '', 'HUNT'), el('span', '', best ? `BEST ${fmtTime(best.time)}` : 'JUST YOU AND THEM'))
       : el('p', 'cx-need', `Finish ${needs?.name ?? ''} to open this one.`);
     side.replaceChildren(el('small', 'cx-kind', t.kind === 'hunt' ? 'HUNT  //  BOSS AT THE END' : 'SPRINT'), el('h3', '', t.name), el('p', 'cx-blurb', t.blurb), map(t), el('div', 'cx-mts', '', med(3, t.medals.gold), med(2, t.medals.silver), med(1, t.medals.bronze)), chips, go);
+  }
+
+  /** A sprint's way in: race the class at a level, or time attack. */
+  private entry(t: TrackDef): HTMLElement {
+    const h = this.host;
+    const s = h.save;
+    const race = s.race[t.id];
+    const seg = el('div', 'cx-seg lv');
+    LEVELS.forEach((name, i) => {
+      const o = btn(h.settings.level === i ? 'on' : '', name, () => {
+        h.settings.level = i as Level;
+        h.setsChanged();
+        for (const c of [...seg.children]) c.classList.toggle('on', c === o);
+      });
+      if ((race?.won ?? 0) > i) o.append(el('em', '', '✓'));
+      seg.append(o);
+    });
+    const line = el('div', 'cx-class');
+    for (const r of RIVALS) {
+      const f = face(r.id, 64);
+      f.title = `${r.full}: ${r.about}`;
+      f.style.borderColor = r.tag;
+      line.append(f);
+    }
+    return el('div', 'cx-entry', '', line, seg,
+      btn('cx-go small', '', () => h.fly(t), el('b', '', 'RACE'), el('span', '', race ? `BEST P${race.place}  //  ${fmtTime(race.time)}` : 'SEVEN RIVALS. YOU START LAST')),
+      btn('cx-nb', 'TIME ATTACK', () => h.fly(t, true), el('small', '', s.best[t.id] ? `BEST ${fmtTime(s.best[t.id].time)}` : 'FOR THE MEDALS')));
   }
 
   // -------------------------------------------------------------------------------------------------- hangar
@@ -423,7 +463,7 @@ export class Menus {
     box.append(el('h3', '', 'SETTINGS'));
     this.controls(box);
     const keys = el('div', 'cx-help');
-    const rows: [string, string, string][] = [['STEER', 'A D or arrows', 'Left stick'], ['HOP', 'W or up', 'A'], ['DIVE / SLAM', 'S or down', 'B'], ['FIRE', 'Space', 'RT'], ['BOOST', 'Shift', 'RB'], ['AIR BRAKE (DRIFT)', 'C', 'LT'], ['BARREL ROLL', 'Q E, or double-tap steer', 'LB'], ['MISSILES', 'F', 'X'], ['OVERDRIVE', 'X', 'Y'], ['RESTART', 'R', 'View'], ['PAUSE', 'Esc or P', 'Menu']];
+    const rows: [string, string, string][] = [['STEER', 'A D or arrows', 'Left stick'], ['HOP', 'W or up', 'A'], ['DIVE / SLAM', 'S or down', 'B'], ['FIRE', 'Space', 'RT'], ['BOOST', 'Shift', 'RB'], ['AIR BRAKE (DRIFT)', 'C', 'LT'], ['BARREL ROLL', 'Q E, or double-tap steer', 'LB'], ['MISSILES', 'F', 'X'], ['OVERDRIVE', 'X', 'Y'], ['SPEND A STREAK', 'Z or V', 'Right stick click'], ['RESTART', 'R', 'View'], ['PAUSE', 'Esc or P', 'Menu']];
     for (const r of rows) keys.append(el('div', '', '', el('span', '', r[0]), el('b', '', r[1]), el('i', '', r[2])));
     const done = btn('cx-nb wide', 'DONE', () => this.goBack());
     done.dataset.autofocus = '';
@@ -450,7 +490,7 @@ export class Menus {
     paintWorld(c, o.def.world, o.def.mood, o.def.seed);
     b.style.setProperty('--c', accentOf(o.def.world, o.def.mood));
     this.loadBar = el('i');
-    const tips = ['Let go of the air brake after a corner for a free kick of speed.', 'Roll through incoming fire and it goes back where it came from.', 'Dive in mid-air to slam: it clears the mines around you.', 'Scraping past things fills your boost.', 'Hold the hop to float a little further.', 'Overdrive flies straight through walls. Save it for the ugly bit.', 'Hold boost as the count hits GO.'];
+    const tips = ['Let go of the air brake after a corner for a free kick of speed.', 'Roll through incoming fire and it goes back where it came from.', 'Dive in mid-air to slam: it clears the mines around you.', 'Scraping past things fills your boost.', 'Hold the hop to float a little further.', 'Overdrive flies straight through walls. Save it for the ugly bit.', 'Hold boost as the count hits GO.', 'Sit in a rival’s slipstream until it’s full, then pull out.', 'Five takedowns without wrecking and the Sparrows are yours.', 'Rivals can be shot. They get up again, and they remember.'];
     b.append(c, el('div', 'cx-lt', '', el('small', '', o.sub), el('h2', '', o.title), el('p', '', o.def.kind === 'hunt' || !o.def.blurb ? o.def.blurb || tips[Math.floor(Math.random() * tips.length)] : tips[Math.floor(Math.random() * tips.length)]), el('div', 'cx-lb', '', this.loadBar)));
   }
   progress(v: number) {
@@ -462,18 +502,28 @@ export class Menus {
   private results(b: HTMLElement, r: RaceResult) {
     const h = this.host;
     const s = h.save;
-    const { out, stats, def } = r;
+    const { out, stats, def, order } = r;
     const race = !!def;
+    b.classList.toggle('field', !!order);
     if (def) b.style.setProperty('--c', accentOf(def.world, def.mood));
     const big = el('b', 'cx-rt', race ? fmtTime(0) : '0.00 km');
     const flags = el('div', 'cx-flags');
-    if (out.record && out.prev) flags.append(el('span', 'rec', 'NEW RECORD'));
-    else if (out.record && race) flags.append(el('span', 'rec', 'FIRST TIME ON THE BOARD'));
+    if (out.firstWin) flags.append(el('span', 'rec', `FIRST ${LEVELS[r.level]} WIN HERE`));
+    else if (order && out.prevPlace && r.order!.findIndex((o) => o.i < 0) + 1 < out.prevPlace) flags.append(el('span', 'rec', 'BEST FINISH YET'));
+    if (out.record && out.prev) flags.append(el('span', order ? '' : 'rec', order ? 'BEST RACE TIME' : 'NEW RECORD'));
+    else if (out.record && race && !order) flags.append(el('span', 'rec', 'FIRST TIME ON THE BOARD'));
     if (out.scoreRecord && out.prev) flags.append(el('span', '', 'BEST SCORE'));
     if (stats.crashes === 0 && race) flags.append(el('span', '', 'CLEAN RUN'));
     if (r.penalty) flags.append(el('span', 'bad', `TARGET ESCAPED +${r.penalty}.000`));
-    const left = el('div', 'cx-rl', '', el('small', 'cx-kind', r.title), el('h2', '', race ? def.name : 'SURVIVAL'), big, flags);
-    if (race) {
+    const place = order ? order.findIndex((o) => o.i < 0) + 1 : 0;
+    const left = el('div', 'cx-rl', '', el('small', 'cx-kind', order ? `${def?.name ?? ''}  //  ${LEVELS[r.level]} CLASS` : r.title), order ? null : el('h2', '', race ? def.name : 'SURVIVAL'));
+    if (order) {
+      const verdict = place === 1 ? 'YOU WON' : place <= 3 ? 'ON THE PODIUM' : place <= 5 ? 'IN THE PACK' : 'LONG WAY BACK';
+      left.append(el('div', `cx-vd p${place}`, '', el('b', '', `P${place}`), el('div', '', '', el('h2', '', verdict), big)), flags, this.podium(order));
+    } else left.append(big, flags);
+    if (order) {
+      /* the podium says it */
+    } else if (race) {
       const m = medalFor(def, r.time);
       const tgt = m === 3 ? null : m === 2 ? def.medals.gold : m === 1 ? def.medals.silver : def.medals.bronze;
       left.append(el('div', `cx-rm m${m}`, '', icon('gold') as unknown as Node, el('div', '', '', el('b', '', m ? MEDALS[m].toUpperCase() : 'NO MEDAL'), el('span', '', tgt === null ? 'Nothing left to take but your own time.' : `${(r.time - tgt).toFixed(2)}s off ${MEDALS[(m + 1) as Medal]}`))));
@@ -499,12 +549,19 @@ export class Menus {
     const fill = xp.firstChild as HTMLElement;
     fill.style.width = `${rankOf(Math.max(0, s.xp - out.xp)).i === rk.i ? rankOf(Math.max(0, s.xp - out.xp)).into * 100 : 0}%`;
     const pay = el('div', 'cx-pay', '', el('div', '', '', el('b', '', `+${fmtInt(out.credits)}`), el('small', '', 'CREDITS')), el('div', '', '', el('b', '', `+${fmtInt(out.xp)}`), el('small', '', 'XP')), el('div', 'cx-prk', '', el('b', '', rk.name), xp));
-    const right = el('div', 'cx-rr', '', grid, pay);
+    const right = el('div', 'cx-rr', '', order ? this.board(order, r.time) : grid, pay);
     if (out.rankUp) right.append(el('div', 'cx-up', '', el('small', '', 'PROMOTED'), el('b', '', out.rankUp)));
     const nx = def ? TRACKS[TRACKS.indexOf(trackById(def.id)!) + 1] : null;
-    const again = btn('cx-go small', '', () => h.restart(), el('b', '', race ? 'AGAIN' : 'ONE MORE'), el('span', '', race ? 'YOUR GHOST IS WAITING' : 'NEW ROADS EVERY TIME'));
+    const again = btn('cx-go small', '', () => h.restart(), el('b', '', race ? 'AGAIN' : 'ONE MORE'), el('span', '', order ? (place === 1 ? 'DEFEND IT' : 'YOU KNOW THEIR TRICKS NOW') : race ? 'YOUR GHOST IS WAITING' : 'NEW ROADS EVERY TIME'));
     again.dataset.autofocus = '';
     const foot = el('div', 'cx-rf', '', again);
+    // Won it? The next class up is one press away.
+    if (order && place === 1 && r.level < 2)
+      foot.append(btn('cx-nb', `TRY ${LEVELS[r.level + 1]}`, () => {
+        h.settings.level = (r.level + 1) as Level;
+        h.setsChanged();
+        h.restart();
+      }, el('small', '', 'SAME ROAD, HARDER')));
     if (nx && unlocked(s, nx)) foot.append(btn('cx-nb', 'NEXT', () => h.fly(nx), el('small', '', nx.name)));
     foot.append(btn('cx-nb', 'HANGAR', () => h.quit(), el('small', '', `${fmtInt(s.credits)} CR`)));
     b.append(el('div', 'cx-res', '', left, right), foot);
@@ -521,6 +578,32 @@ export class Menus {
       }
     };
     this.raf = requestAnimationFrame(tick);
+  }
+  /** The first three on their blocks, you among them if you earned it. */
+  private podium(order: { i: number; time: number }[]): HTMLElement {
+    const box = el('div', 'cx-pod');
+    for (const n of [1, 0, 2]) {
+      const o = order[n];
+      const who = o.i < 0 ? null : RIVALS[o.i];
+      const p = el('div', `cx-st${n + 1} ${who ? '' : 'you'}`);
+      p.style.setProperty('--c', who?.tag ?? '#ff5a26');
+      const top = who ? face(who.id, 160) : el('div', 'cx-helm', '', icon('over') as unknown as Node);
+      p.append(top, el('b', '', who?.name ?? 'YOU'), el('i', '', String(n + 1)));
+      box.append(p);
+    }
+    return box;
+  }
+  /** Everybody home, in order, with what they finished behind the winner by. */
+  private board(order: { i: number; time: number }[], mine: number): HTMLElement {
+    const box = el('div', 'cx-order');
+    order.forEach((o, n) => {
+      const who = o.i < 0 ? null : RIVALS[o.i];
+      const row = el('div', who ? '' : 'you', '', el('i', '', String(n + 1)), who ? face(who.id, 64) : el('div', 'cx-helm', '', icon('over') as unknown as Node), el('b', '', who?.name ?? 'YOU'), el('span', '', n ? `+${(o.time - order[0].time).toFixed(2)}` : fmtTime(o.i < 0 ? mine : o.time)));
+      row.style.setProperty('--c', who?.tag ?? '#ff5a26');
+      row.style.setProperty('--n', String(n));
+      box.append(row);
+    });
+    return box;
   }
   destroy() {
     cancelAnimationFrame(this.raf);

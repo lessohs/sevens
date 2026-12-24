@@ -49,6 +49,14 @@ export class Kit {
   private stack: THREE.Matrix4[] = [new THREE.Matrix4()];
   /** The bone new parts hang from. */
   on = 0;
+  /** Many craft in one mesh: everything hangs from this one bone whatever the parts ask for. */
+  lock = -1;
+  /** How finely round things are cut: 1 as drawn, less for things only ever seen at a distance. */
+  fine = 1;
+  /** Parts smaller than this (metres, corner to corner) are left off. */
+  least = 0;
+  /** Paint put on for good, for a mesh whose material has no paint slots of its own. */
+  coat: { paintA: THREE.Color; paintB: THREE.Color; glow: THREE.Color; metal: number } | null = null;
 
   get verts() {
     return this.pos.length / 3;
@@ -73,6 +81,9 @@ export class Kit {
     this.stack.pop();
     return this;
   }
+  private cut(n: number, least = 5): number {
+    return this.fine === 1 ? n : Math.max(least, Math.round(n * this.fine));
+  }
   bones(i: number, f: () => void): this {
     const was = this.on;
     this.on = i;
@@ -90,8 +101,10 @@ export class Kit {
     const n = g.getAttribute('normal');
     const base = this.verts;
     _c.set(look.c);
+    const slot = look.pat === 'paintA' || look.pat === 'paintB' || look.pat === 'glow' ? look.pat : null;
+    if (this.coat && slot) _c.multiply(this.coat[slot]);
     const mr = look.rough ?? 0.5;
-    const mm = look.metal ?? 0;
+    const mm = this.coat && slot === 'paintA' ? Math.max(look.metal ?? 0, this.coat.metal) : look.metal ?? 0;
     const mg = look.glow ?? 0;
     const mp = PAT[look.pat ?? 'plain'];
     const own = g.getAttribute('color');
@@ -103,7 +116,7 @@ export class Kit {
       if (own) this.col.push(_c.r * own.getX(i), _c.g * own.getY(i), _c.b * own.getZ(i));
       else this.col.push(_c.r, _c.g, _c.b);
       this.mat.push(mr, mm, mg, mp);
-      this.bone.push(this.on);
+      this.bone.push(this.lock >= 0 ? this.lock : this.on);
     }
     const ix = g.index;
     const count = ix ? ix.count : p.count;
@@ -118,6 +131,14 @@ export class Kit {
   }
 
   private put(g: THREE.BufferGeometry, look: Look, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): this {
+    if (this.least > 0) {
+      g.computeBoundingBox();
+      const b = g.boundingBox!;
+      if (b.max.distanceTo(b.min) < this.least) {
+        g.dispose();
+        return this;
+      }
+    }
     _e.set(rx, ry, rz, 'YXZ');
     this.add(g, look, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(_e), ONE));
     g.dispose();
@@ -129,7 +150,7 @@ export class Kit {
     return this.put(bevelBox(w, h, d, o.b ?? Math.min(w, h, d) * 0.14, o.tx ?? 1, o.tz ?? 1, o.sz ?? 0), look, x, y, z, o.rx, o.ry, o.rz);
   }
   cyl(r0: number, r1: number, h: number, look: Look, x = 0, y = 0, z = 0, o: { seg?: number; rx?: number; ry?: number; rz?: number; open?: boolean } = {}): this {
-    const g = new THREE.CylinderGeometry(r1, r0, h, o.seg ?? 16, 1, o.open ?? false);
+    const g = new THREE.CylinderGeometry(r1, r0, h, (o.seg ?? 16) > 6 ? this.cut(o.seg ?? 16, 7) : o.seg, 1, o.open ?? false);
     if ((o.seg ?? 16) > 6) return this.put(g, look, x, y, z, o.rx, o.ry, o.rz);
     // Five or six sides is a crystal or a bolt: hard facets, not a smooth tube.
     const f = g.toNonIndexed();
@@ -138,18 +159,18 @@ export class Kit {
     return this.put(f, look, x, y, z, o.rx, o.ry, o.rz);
   }
   ball(r: number, look: Look, x = 0, y = 0, z = 0, o: { sx?: number; sy?: number; sz?: number; seg?: number; rx?: number; ry?: number; rz?: number } = {}): this {
-    const s = o.seg ?? 16;
-    const g = new THREE.SphereGeometry(r, s, Math.max(6, Math.round(s * 0.7)));
+    const s = this.cut(o.seg ?? 16);
+    const g = new THREE.SphereGeometry(r, s, Math.max(this.fine < 1 ? 4 : 6, Math.round(s * 0.7)));
     g.scale(o.sx ?? 1, o.sy ?? 1, o.sz ?? 1);
     g.computeVertexNormals();
     return this.put(g, look, x, y, z, o.rx, o.ry, o.rz);
   }
   ring(r: number, t: number, look: Look, x = 0, y = 0, z = 0, o: { seg?: number; side?: number; rx?: number; ry?: number; rz?: number; arc?: number } = {}): this {
-    return this.put(new THREE.TorusGeometry(r, t, o.side ?? 8, o.seg ?? 24, o.arc ?? Math.PI * 2), look, x, y, z, o.rx, o.ry, o.rz);
+    return this.put(new THREE.TorusGeometry(r, t, this.cut(o.side ?? 8, 3), this.cut(o.seg ?? 24, 8), o.arc ?? Math.PI * 2), look, x, y, z, o.rx, o.ry, o.rz);
   }
   /** Spun round Y from [radius, height] pairs. */
   lathe(pts: [number, number][], look: Look, x = 0, y = 0, z = 0, o: { seg?: number; rx?: number; ry?: number; rz?: number } = {}): this {
-    return this.put(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), o.seg ?? 20), look, x, y, z, o.rx, o.ry, o.rz);
+    return this.put(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), this.cut(o.seg ?? 20)), look, x, y, z, o.rx, o.ry, o.rz);
   }
   /** A flat outline given thickness, bevelled. Drawn in x,y and centred on z. */
   plate(pts: [number, number][], t: number, look: Look, x = 0, y = 0, z = 0, o: { b?: number; rx?: number; ry?: number; rz?: number } = {}): this {
@@ -161,8 +182,8 @@ export class Kit {
   }
   tube(pts: [number, number, number][], r: number | ((u: number) => number), look: Look, o: { seg?: number; side?: number } = {}): this {
     const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
-    const seg = o.seg ?? pts.length * 5;
-    const side = o.side ?? 8;
+    const seg = this.cut(o.seg ?? pts.length * 5);
+    const side = this.cut(o.side ?? 8, 3);
     const g = new THREE.TubeGeometry(curve, seg, 1, side, false);
     const p = g.getAttribute('position');
     const n = g.getAttribute('normal');
@@ -178,7 +199,7 @@ export class Kit {
   }
   /** A smooth hull through superellipse cross sections along z. */
   loft(secs: Section[], look: Look, o: { seg?: number; caps?: boolean; x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number } = {}): this {
-    return this.put(loftGeo(secs, o.seg ?? 20, o.caps ?? true), look, o.x ?? 0, o.y ?? 0, o.z ?? 0, o.rx, o.ry, o.rz);
+    return this.put(loftGeo(secs, this.cut(o.seg ?? 20, 8), o.caps ?? true), look, o.x ?? 0, o.y ?? 0, o.z ?? 0, o.rx, o.ry, o.rz);
   }
 
   build(skinned = false): THREE.BufferGeometry {

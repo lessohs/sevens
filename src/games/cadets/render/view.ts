@@ -130,7 +130,7 @@ export class View {
     this.rig.reset(run);
     this.craft?.resetTrail();
     this.post.cut();
-    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, dead: 0, white: 0 });
+    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, dead: 0, white: 0, dark: 0 });
   }
   setCraft(id: CraftId, paint: string) {
     if (this.craft) {
@@ -178,7 +178,7 @@ export class View {
     this.hangar.resize(this.w0, this.h0);
     this.post.setGrade(this.hangar.grade);
     this.post.cut();
-    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, dead: 0, white: 0 });
+    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, dead: 0, white: 0, dark: 0 });
   }
   closeHangar() {
     this.hangar?.dispose();
@@ -282,7 +282,7 @@ export class View {
     this.camV.copy(this.rig.cam.position).sub(this.lastCam).divideScalar(Math.max(dt, 0.004));
     if (this.camV.length() > 900) this.camV.set(0, 0, 0);
     this.lastCam.copy(this.rig.cam.position);
-    this.action?.sync(run, dt, time, TIERS[this.tier].view, this.m, c.glow, this.camV);
+    this.action?.sync(run, dt, time, TIERS[this.tier].view, this.m, c.glow, this.camV, this.rig.cam.position);
 
     if (this.ghost) {
       // Yourself, last time: see-through up close so it never hides the road.

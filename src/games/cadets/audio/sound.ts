@@ -503,6 +503,69 @@ export class Sound {
         this.hiss('bandpass', 200, 5000, 0.8, 2.4, 0.4, { attack: 1.2 });
         this.chord([50, 57, 64, 69, 76], 2.6, 0.08, 'sawtooth', 0.12);
         break;
+      case 'radio':
+        // Squelch: somebody has pressed the button.
+        this.hiss('bandpass', 2600, 2200, 3, 0.09, 0.09);
+        this.tone('square', 1180, 1180, 0.05, 0.035, { filter: 3200, at: 0.07 });
+        break;
+      case 'pass':
+        // Going by: their engine drops past your ear.
+        this.hiss('bandpass', 2600, 420, 1, 0.42, 0.36, { attack: 0.03, pan: e.b * 0.9 });
+        this.tone('sawtooth', 430, 150, 0.42, 0.1, { filter: 1700, attack: 0.05, pan: e.b * 0.9 });
+        if (e.a > 0) this.chord([74, 81], 0.24, 0.05, 'triangle', 0.05);
+        break;
+      case 'passed':
+        this.hiss('bandpass', 500, 2400, 1, 0.45, 0.3, { attack: 0.12, pan: e.b * 0.9 });
+        this.tone('sawtooth', 170, 420, 0.45, 0.1, { filter: 1500, attack: 0.1, pan: e.b * 0.9 });
+        break;
+      case 'draft':
+        this.hiss('bandpass', 900, 2100, 2.2, 0.7, 0.13, { attack: 0.35 });
+        break;
+      case 'sling':
+        this.hiss('bandpass', 700, 5200, 1, 0.45, 0.34 * e.b, { attack: 0.02 });
+        this.tone('sawtooth', 200, 980, 0.28, 0.1 * e.b, { filter: 3600 });
+        break;
+      case 'swipe':
+        this.tone('square', 210, 90, 0.14, 0.2, { filter: 1300, pan });
+        this.hiss('bandpass', 3400, 1500, 4, 0.24, 0.26, { pan });
+        this.tone('triangle', 1700, 1250, 0.18, 0.06, { pan, wet: true });
+        break;
+      case 'spin':
+        this.boom(e.b ? 0.6 : 0.3, pan);
+        this.tone('sawtooth', 700, 160, 0.6, 0.09, { filter: 2000, pan });
+        if (e.b) this.tone('square', 1200, 2400, 0.1, 0.08, { filter: 7000, at: 0.03 });
+        break;
+      case 'earn':
+        // Three steps up, each streak a rung higher: you've got something.
+        this.chord([[64, 71, 76], [66, 73, 78, 85], [62, 69, 74, 78, 86]][e.a] ?? [64], 0.7, 0.075, 'square', 0.07);
+        break;
+      case 'streak':
+        if (e.a === 0) {
+          // Two little engines arriving, one after the other.
+          for (const at of [0, 0.14]) this.tone('sawtooth', 380, 1250, 0.38, 0.08, { filter: 3600, at, pan: at ? 0.6 : -0.6 });
+          this.chord([76, 83, 88], 0.35, 0.05, 'triangle', 0.06);
+        } else if (e.a === 1) {
+          // The loudest silence there is: everything sucked out, then a long soft fall.
+          this.tone('sine', 1400, 40, 1.5, 0.32, { wet: true });
+          this.hiss('lowpass', 5200, 120, 0.8, 1.6, 0.4, { attack: 0.02, wet: true });
+          this.boom(0.9);
+        } else {
+          // A held breath...
+          this.tone('sawtooth', 60, 480, 1.15, 0.13, { filter: 1500, attack: 0.9 });
+          this.hiss('bandpass', 300, 6000, 1.4, 1.15, 0.24, { attack: 1.0 });
+          this.chord([50, 57, 62, 66], 1.2, 0.05, 'sawtooth', 0);
+          // ...and morning.
+          for (const n of [38, 50, 57, 62, 66, 69, 74]) this.tone('sawtooth', 440 * Math.pow(2, (n - 69) / 12), 440 * Math.pow(2, (n - 69) / 12), 3.6, 0.06, { at: 1.15, attack: 0.04, wet: true, filter: 2600 });
+          this.tone('sine', 72, 27, 4.4, 0.5, { at: 1.15 });
+          this.hiss('lowpass', 1500, 240, 0.8, 4.4, 0.34, { at: 1.15, attack: 0.05 });
+        }
+        break;
+      case 'streakend':
+        if (e.a === 0) this.tone('sawtooth', 1100, 420, 0.4, 0.05, { filter: 2600 });
+        break;
+      case 'dayhit':
+        if (this.once('day', 0.3)) this.boom(0.8, Math.random() - 0.5);
+        break;
       case 'escape':
         this.chord([57, 56, 52], 0.5, 0.08, 'sawtooth', 0.16);
         break;

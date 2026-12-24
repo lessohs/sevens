@@ -155,7 +155,7 @@ export class Particles {
   }
 }
 
-export const BEAM = { bolt: 0, zap: 1, orb: 2, ray: 3 } as const;
+export const BEAM = { bolt: 0, zap: 1, orb: 2, ray: 3, wake: 4, sun: 5 } as const;
 
 /** Ribbons from A to B that always face the camera: tracer, lightning, orbs, beams of light. */
 export class Beams {
@@ -167,7 +167,7 @@ export class Beams {
   private g = new THREE.InstancedBufferGeometry();
   private mat: THREE.ShaderMaterial;
 
-  constructor(shared: Shared, readonly cap = 260) {
+  constructor(shared: Shared, readonly cap = 360) {
     const g = this.g;
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -204,6 +204,13 @@ export class Beams {
           }
           else if (k < 2.5) { vec2 q = vec2(vQ.x, vQ.y * 2. - 1.); float r = length(q); float a = atan(q.y, q.x);
             c = vC.rgb * (pow(max(0., 1. - r), 2.) * 2.2 + smoothstep(.09, .0, abs(r - .42 - .03 * sin(a * 5. + uTime * 22. + seed))) * 2.6) + smoothstep(.30, .12, r) * vec3(3.5); }
+          else if (k > 4.5) { // Daybreak: a column of sunlight, ropes of fire winding down it.
+            float e = pow(max(0., 1. - x), 1.3); float rope = 0.;
+            for (int i = 0; i < 3; i++) { float f = float(i) * 2.1; float o = sin(v * vL * .9 + uTime * (13. + f * 3.) + f) * (.55 + .1 * f); rope += smoothstep(.13, .0, abs(vQ.x - o)); }
+            float n = vn2(vec2(vQ.x * 4., v * vL * .8 + uTime * 30.)); c = vC.rgb * (e * .55 + rope * e * 1.5) * (.6 + .8 * n) + mix(vC.rgb, vec3(1.), .5) * smoothstep(.3, .08, x) * 2.6 * (.8 + .4 * n); c *= smoothstep(1., .5, v); }
+          else if (k > 3.5) { // The hole a craft leaves in the air: thin lines streaming back through it.
+            float id = floor((vQ.x + 1.) * 7.), h = h11(id * 3.7 + seed); float line = smoothstep(.5, .0, abs(fract((vQ.x + 1.) * 7.) - .5));
+            float s = fract(v * 2.2 + uTime * (2.2 + h) + h); c = vC.rgb * line * pow(s, 3.) * smoothstep(0., .12, v) * smoothstep(1., .7, v) * (1. - x * x) * 1.5; }
           else { float n = .75 + .25 * vn2(vec2(vQ.x * 3., v * vL * .5 - uTime * 24.)); c = vC.rgb * pow(max(0., 1. - x), 1.6) * 2. * n + smoothstep(.5, .1, x) * 3.2 * n; }
           gl_FragColor = vec4(min(c, vec3(14.)), 1.);
         }`,

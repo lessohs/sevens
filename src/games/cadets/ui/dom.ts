@@ -45,6 +45,9 @@ export const ICON: Record<string, string> = {
   roll: 'M12 4a8 8 0 017.700 10.100l-2.900-.8A5 5 0 0012 7v3L6.500 5.500 12 1zm0 16a8 8 0 01-7.700-10.100l2.900.8A5 5 0 0012 17v-3l5.500 4.500L12 23z',
   boost: 'M3 5l7 7-7 7V5zm8 0l7 7-7 7v-4.500l2.500-2.500L11 9.500z',
   pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
+  sparrows: 'M12 3l2 7 9 3-9 1.500L12 21l-2-6.500L1 13l9-3z',
+  hush: 'M12 3a9 9 0 100 18 9 9 0 000-18zm0 3a6 6 0 110 12 6 6 0 010-12zm0 3.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5z',
+  daybreak: 'M10 0h4v11l5-5 2 2-5 5h7v3H1v-3h7L3 8l2-2 5 5zM4 19h16v3H4z',
   over: 'M12 1l3 7.500L23 12l-8 3.500L12 23l-3-7.500L1 12l8-3.500z',
 };
 export function icon(name: keyof typeof ICON | string, cls = 'cx-i'): SVGSVGElement {

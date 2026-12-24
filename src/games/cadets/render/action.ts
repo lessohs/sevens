@@ -12,6 +12,8 @@ import { BEAM, Beams, FX, Motes, Particles } from './fx.ts';
 import type { Shared } from './glsl.ts';
 import { heroModel, HeroView, type HeroModel } from './heroes.ts';
 import { Kit } from './kit.ts';
+import { RivalsView } from './rivals.ts';
+import { STREAK } from '../core/streak.ts';
 import type { Materials } from './materials.ts';
 import { TIERS, type Tier } from './post.ts';
 import { Props } from './props.ts';
@@ -54,13 +56,16 @@ export class Action {
   private dens: number;
   private lastS = 0;
   private aura = 0;
+  readonly rivals: RivalsView | null = null;
+  private wing = 0;
+  private k2 = new THREE.Matrix4();
   shock: (p: THREE.Vector3, k: number) => void = () => {};
   kick: (k: number) => void = () => {};
-  feel: { flash: number; impact: number; hurt: number };
+  feel: { flash: number; impact: number; hurt: number; dark: number };
 
   private mats: Materials;
 
-  constructor(all: Materials, private shared: Shared, def: TrackDef, tier: Tier, feel: { flash: number; impact: number; hurt: number }) {
+  constructor(all: Materials, private shared: Shared, def: TrackDef, tier: Tier, feel: { flash: number; impact: number; hurt: number; dark: number }) {
     this.feel = feel;
     const mats = (this.mats = all.fork());
     this.dens = TIERS[tier].parts;
@@ -68,6 +73,7 @@ export class Action {
     this.beams = new Beams(shared);
     this.motes = new Motes(shared, Math.round(520 * this.dens), AIR[def.world][def.mood]);
     this.props = new Props(mats, shared, def.world);
+    if (def.kind === 'sprint') this.group.add((this.rivals = new RivalsView(mats, tier)).mesh);
     this.group.add(this.props.group, this.parts.mesh, this.beams.mesh, this.motes.mesh, this.light);
     // Everyone this track needs, built and waiting before the start.
     const need = new Map<AnyFoe, number>();
@@ -379,6 +385,78 @@ export class Action {
         this.along(run, e.s, 0, v);
         P.add(FX.star, p.x, p.y, p.z, 0, 0, 0, 0.14, 3, 5, 1.6, 0.8, 1.4, 0);
         break;
+      case 'spin': {
+        // Somebody's race just got worse: their colour goes everywhere.
+        const id = e.id.split(':')[0];
+        const who = run.field?.rivals.find((q) => q.who.id === id);
+        this.spot(run, e.s, e.x, e.y, p);
+        this.along(run, e.s, run.v * 0.75, v);
+        P.burst(p, v, e.b ? 3.4 : 2.4, who?.who.tag ?? '#ffa060', this.dens * (e.b ? 1 : 0.6), true);
+        // One ripple each when it's you and them; a streak takes several at once and has its own.
+        if (e.b && !/day|wave/.test(e.id)) {
+          this.shock(p, 0.55);
+          this.kick(0.26);
+        }
+        break;
+      }
+      case 'swipe':
+        this.spot(run, e.s, e.x, e.y, p);
+        this.along(run, run.s, run.v * 0.8, v);
+        for (let i = 0; i < 16 * this.dens; i++) P.add(FX.spark, p.x, p.y + R(), p.z, v.x + R() * 30, v.y + 6 + Math.random() * 20, v.z + R() * 30, 0.3 + Math.random() * 0.3, 0.2, 0.05, 2, 1.3, 0.6, 1);
+        P.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.12, 3, 2, 2, 1.5, 1, 0);
+        this.kick(0.3);
+        break;
+      case 'pass':
+        // Air slapping off them as you go by.
+        this.along(run, run.s, run.v * 0.6, v);
+        for (let i = 0; i < 10 * this.dens; i++) {
+          this.spot(run, run.s + 4 + R() * 6, run.x + e.b * 3.4, 1.5 + R() * 1.6, p);
+          P.add(FX.spark, p.x, p.y, p.z, v.x, v.y, v.z, 0.3, 0.16, 0.05, 1, 1.3, 1.5, 0.4);
+        }
+        this.kick(0.12);
+        break;
+      case 'sling':
+        this.spot(run, run.s - 2, run.x, run.y, p);
+        this.along(run, run.s, run.v * 0.85, v);
+        for (let i = 0; i < 3; i++) P.add(FX.ring, p.x - v.x * 0.01 * i, p.y - v.y * 0.01 * i, p.z - v.z * 0.01 * i, v.x, v.y, v.z, 0.3 + i * 0.1, 1.5, 8 + i * 3, 0.8 * e.b, 1.3 * e.b, 1.5 * e.b, 0);
+        this.kick(0.25 * e.b);
+        break;
+      case 'streak':
+        this.spot(run, run.s + 3, run.x, run.y + 0.5, p);
+        this.along(run, run.s, run.v, v);
+        if (e.a === 1) {
+          this.shock(p, 0.7);
+          this.kick(0.8);
+          this.feel.flash = Math.max(this.feel.flash, 0.1);
+          for (let i = 0; i < 2; i++) P.add(FX.ring, p.x, p.y, p.z, v.x * (1.15 + i * 0.3), v.y * (1.15 + i * 0.3), v.z * (1.15 + i * 0.3), 0.5 + i * 0.12, 3, 34 + i * 16, 0.3, 0.7, 1.1, 0);
+          this.flash(p, '#6fd0ff', 160, 0.4);
+        } else if (e.a === 0) P.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.5, 3, 13, 0.6, 1.5, 0.9, 0);
+        break;
+      case 'dayhit': {
+        // The ground under it: thrown road, fire left behind, and a ring you feel. No flashes: the light is the flash.
+        this.along(run, e.s, run.v * 0.3, v);
+        const n = this.dens;
+        for (let i = 0; i < 9 * n; i++) {
+          const x = R() * 13;
+          this.spot(run, e.s + R() * 8, x, 0.6 + Math.random() * 2, p);
+          P.add(FX.fire, p.x, p.y, p.z, v.x + R() * 14, v.y + 8 + Math.random() * 26, v.z + R() * 14, 0.7 + Math.random() * 0.6, 1.6, 5 + Math.random() * 4, 1.35, 0.55, 0.14, 1.2);
+        }
+        for (let i = 0; i < 20 * n; i++) {
+          this.spot(run, e.s + R() * 10, R() * 14, 0.6, p);
+          P.add(i % 3 ? FX.spark : FX.chunk, p.x, p.y, p.z, v.x + R() * 46, v.y + 26 + Math.random() * 70, v.z + R() * 46, 0.7 + Math.random() * 0.7, i % 3 ? 0.26 : 1.1, i % 3 ? 0.06 : 0.5, i % 3 ? 2 : 0.3, i % 3 ? 1 : 0.2, i % 3 ? 0.3 : 0.16, 0.6);
+        }
+        for (let i = 0; i < 3 * n; i++) {
+          this.spot(run, e.s - 10 + R() * 8, R() * 12, 3, p);
+          P.add(FX.smoke, p.x, p.y, p.z, v.x * 0.5, 12, v.z * 0.5, 1.5, 4, 13, 0.3, 0.17, 0.12, 0.8);
+        }
+        if (run.day < STREAK.dayWait + 0.2) {
+          this.spot(run, e.s, 0, 1, p);
+          this.shock(p, 1);
+          P.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.9, 6, 90, 1.6, 0.9, 0.3, 0);
+          this.kick(0.9);
+        } else this.kick(0.12);
+        break;
+      }
       case 'flip':
         this.kick(0.6);
         this.feel.flash = Math.max(this.feel.flash, 0.25);
@@ -394,11 +472,13 @@ export class Action {
 
   // ------------------------------------------------------------------------------------------ every frame
 
-  sync(run: Run, dt: number, time: number, view: number, craftM: THREE.Matrix4, glow: THREE.Color, camV: THREE.Vector3) {
+  sync(run: Run, dt: number, time: number, view: number, craftM: THREE.Matrix4, glow: THREE.Color, camV: THREE.Vector3, eye: THREE.Vector3) {
     const P = this.parts;
     P.now = time;
     this.props.sync(run, time, view);
     this.beams.begin();
+    this.rivals?.sync(run, dt, time, this.beams, P, eye);
+    this.streaks(run, dt, time, craftM);
     this.bolts(run, dt, glow);
     this.villains(run, dt, time);
     this.clonesNow(run, dt, time);
@@ -449,6 +529,114 @@ export class Action {
     this.shared.uBolt.value = damp(this.shared.uBolt.value, 0, 7, dt);
   }
 
+  /** Drones on your wings, the wave going out, and the sun coming down. */
+  private streaks(run: Run, dt: number, time: number, craftM: THREE.Matrix4) {
+    const B = this.beams;
+    const P = this.parts;
+    // SPARROWS: they swoop in from behind, hold station, and peel off upward when their time's up.
+    this.wing = damp(this.wing, run.wingT > 0.5 ? 1 : 0, run.wingT > 0.5 ? 4 : 2.5, dt);
+    if (this.wing > 0.02) {
+      const out = 1 - this.wing;
+      const gone = run.wingT <= 0.5;
+      for (const side of [-1, 1]) {
+        this.k.makeRotationFromEuler(new THREE.Euler(gone ? out * 0.9 : 0, 0, side * (out * 1.6 + Math.sin(time * 2.2 + side) * 0.12)));
+        this.k2.makeTranslation(side * (6.5 + out * 16), 1.6 + Math.sin(time * 3 + side) * 0.3 + (gone ? out * 26 : out * 5), 1 + (gone ? -out * 60 : out * 34));
+        this.m.copy(craftM).multiply(this.k2).multiply(this.k);
+        this.props.more('sparrow', this.m, 1, 1, 1, 0);
+        for (const x of [-0.28, 0.28]) {
+          this.p.set(x, 0, 1.3).applyMatrix4(this.m);
+          this.q.set(x, 0, 4.4 + Math.sin(time * 60 + side) * 0.4).applyMatrix4(this.m);
+          B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, 0.34, 0.5, 1.5, 0.8);
+        }
+      }
+    }
+    // HUSH: a wall of quiet going up the road, and the dome behind it.
+    if (run.wave >= 0) {
+      const u = run.wave / STREAK.waveReach;
+      const a = 1 - u * u;
+      for (let j = 0; j < 3; j++) {
+        trackMatrix(run.track, run.s + run.wave - j * 5, 0, 7 - j * 1.5, this.m, this.f);
+        this.k.makeScale(64, 14 - j * 3, 1);
+        this.props.more('shock', this.m.multiply(this.k), 0.12, 0.42, 0.8, a * (0.8 - j * 0.24));
+      }
+      trackMatrix(run.track, run.s, run.x, 0, this.m, this.f);
+      this.k.makeScale(12 + run.wave, 8 + run.wave * 0.42, 12 + run.wave);
+      this.props.more('bubble', this.m.multiply(this.k), 0.16, 0.5, 1, a * 0.4);
+      for (let i = 0; i < 3; i++) {
+        const x = (Math.random() - 0.5) * 34;
+        this.spot(run, run.s + run.wave, x, 0.4, this.p);
+        this.spot(run, run.s + run.wave - 6, x + (Math.random() - 0.5) * 16, 9 * Math.random() + 2, this.q);
+        B.add(BEAM.zap, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, 2.2, 0.4 * a, 1.1 * a, 1.8 * a, Math.floor(time * 30) + i);
+      }
+    }
+    // DAYBREAK.
+    const T = run.day;
+    const over = STREAK.dayWait + STREAK.dayTime;
+    this.feel.dark = damp(this.feel.dark, T >= 0 && T < over - 0.7 ? 1 : 0, T >= 0 && T < over - 0.7 ? 3.4 : 2, dt);
+    if (T < 0) return;
+    const aim = clamp(T / STREAK.dayWait, 0, 1);
+    const live = T >= STREAK.dayWait;
+    const at = live ? run.dayAt : STREAK.dayNear;
+    const f = run.track.frame(run.s + at, this.f);
+    const px = f.px;
+    const py = f.py;
+    const pz = f.pz;
+    const ux = f.ux;
+    const uy = f.uy;
+    const uz = f.uz;
+    const rx = f.rx;
+    const ry = f.ry;
+    const rz = f.rz;
+    const tx = f.tx;
+    const ty = f.ty;
+    const tz = f.tz;
+    const up = (h: number, o: THREE.Vector3) => o.set(px + ux * h, py + uy * h, pz + uz * h);
+    if (!live) {
+      // Eight thin lines fall out of the sky and walk in to one point.
+      const wide = 95 * Math.pow(1 - aim, 1.6) + 1.5;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + aim * 2.6;
+        const cx = Math.cos(a) * wide;
+        const cz = Math.sin(a) * wide;
+        up(0.4, this.p);
+        this.p.x += rx * cx + tx * cz;
+        this.p.y += ry * cx + ty * cz;
+        this.p.z += rz * cx + tz * cz;
+        up(520, this.q);
+        this.q.x += (rx * cx + tx * cz) * 0.4;
+        this.q.y += (ry * cx + ty * cz) * 0.4;
+        this.q.z += (rz * cx + tz * cz) * 0.4;
+        B.add(BEAM.ray, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, 0.35 + aim * 0.9, 2 * aim, 1.3 * aim, 0.4 * aim);
+      }
+    } else {
+      const t = T - STREAK.dayWait;
+      const fat = Math.min(1, t * 7) * (1 - smooth((T - (over - 0.45)) / 0.45));
+      up(-14, this.p);
+      up(640, this.q);
+      const w = 15 * fat * (1 + 0.05 * Math.sin(time * 47));
+      B.add(BEAM.sun, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, w * 2.1, 0.42 * fat, 0.16 * fat, 0.03 * fat, 1);
+      B.add(BEAM.sun, this.p.x, this.p.y, this.p.z, this.q.x, this.q.y, this.q.z, w, 1.7 * fat, 0.82 * fat, 0.2 * fat, 2);
+      // Hoops of light dropping down it, and one lying on the ground.
+      for (let i = 0; i < 5; i++) {
+        const h = i ? 150 * (1 - ((time * 1.5 + i / 4) % 1)) : 1.2;
+        const r = (i ? 24 + h * 0.12 : 44) * fat;
+        trackMatrix(run.track, run.s + at, 0, h, this.m, this.f);
+        this.k.makeRotationX(-Math.PI / 2);
+        this.m.multiply(this.k);
+        this.k.makeScale(r, r, 1);
+        this.props.more('disc', this.m.multiply(this.k), 2.2, 0.95, 0.2, fat);
+      }
+      for (let i = 0; i < 5; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = w * (0.9 + Math.random() * 0.6);
+        up(Math.random() * 14, this.p);
+        P.add(FX.glow, this.p.x + (rx * Math.cos(a) + tx * Math.sin(a)) * r, this.p.y, this.p.z + (rz * Math.cos(a) + tz * Math.sin(a)) * r, tx * run.v * 0.4, 70 + Math.random() * 90, tz * run.v * 0.4, 0.8, 0.8, 0.1, 1.4, 0.7, 0.2, 0.4);
+      }
+      this.flash(up(20, this.v), '#ffb850', 420 * fat, 0.1);
+      this.kick(dt * 1.4);
+    }
+  }
+
   private bolts(run: Run, dt: number, glow: THREE.Color) {
     const B = this.beams;
     for (const b of run.bolts) {
@@ -479,6 +667,7 @@ export class Action {
       if (back <= 0.5) continue;
       this.spot(run, s - back, b.x - (b.vx * back) / b.vd, b.y - (b.vy * back) / b.vd, this.q);
       if (b.side === 2) this.c.set('#ffe9a0');
+      else if (b.color) this.c.set(b.color);
       else if (run.overT > 0) this.c.set('#d070ff');
       else this.c.copy(glow);
       B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, lance ? 0.75 : run.gun.id === 'scatter' ? 0.24 : 0.36, this.c.r * 1.3, this.c.g * 1.3, this.c.b * 1.3);
@@ -633,6 +822,7 @@ export class Action {
   prime(on: boolean) {
     for (const l of this.free.values()) for (const h of l) h.root.visible = on;
     for (const h of this.clones) h.root.visible = on;
+    if (this.rivals) this.rivals.mesh.visible = on;
     if (this.whale) this.whale.visible = on;
   }
 
@@ -647,6 +837,8 @@ export class Action {
     for (const h of this.clones) h.root.visible = false;
     if (this.whale) this.whale.visible = false;
     this.light.intensity = 0;
+    this.feel.dark = this.wing = 0;
+    this.rivals?.reset();
     this.whaleAt.on = 0;
     this.shared.uBolt.value = 0;
   }
@@ -661,6 +853,7 @@ export class Action {
     this.beams.dispose();
     this.motes.dispose();
     this.props.dispose();
+    this.rivals?.dispose();
     this.light.dispose();
     this.mats.dispose();
     this.group.removeFromParent();

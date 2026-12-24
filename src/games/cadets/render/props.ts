@@ -146,7 +146,7 @@ export class Props {
   private f = newFrame();
   private warn = new THREE.Color();
   private safe = new THREE.Color();
-  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'bubble', Pool>;
+  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'bubble' | 'sparrow', Pool>;
   readonly mat: THREE.MeshStandardMaterial;
 
   constructor(mats: Materials, shared: Shared, world: WorldId) {
@@ -295,7 +295,21 @@ export class Props {
       shock: E(plane(), 3, 8),
       blade: E(plane(), 4, 6),
       well: E(new THREE.SphereGeometry(1, 26, 18), 5, 6, THREE.NormalBlending),
-      disc: E(plane(2, 2), 6, 6),
+      disc: E(plane(2, 2), 6, 12),
+      // Your wingmen: a dart with a lamp for an eye and two little guns.
+      sparrow: P(mk((k) => {
+        const green = LIT('#7dffb0', 5);
+        const white: Look = { c: '#e8efe9', rough: 0.3, metal: 0.2 };
+        k.loft([{ z: -1.7, w: 0.05, h: 0.05 }, { z: -0.9, w: 0.3, h: 0.24 }, { z: 0.3, w: 0.42, h: 0.34 }, { z: 1.1, w: 0.26, h: 0.24 }], white, { seg: 12 });
+        k.ball(0.2, LIT('#7dffb0', 8), 0, 0.16, -0.72, { seg: 8, sz: 1.6 });
+        k.both(() => {
+          k.plate([[0.2, 0.7], [1.9, -0.5], [2.0, -0.9], [0.3, -0.7]], 0.09, S.dark, 0, 0, 0, { rx: -Math.PI / 2, rz: 0 });
+          k.box(0.06, 0.5, 0.7, white, 1.9, 0.12, 0.75, { b: 0.02, rz: -0.3, tz: 0.5 });
+          k.box(0.05, 0.05, 0.9, green, 1.1, 0.07, 0.1, { b: 0.01, ry: 0.6 });
+          k.cyl(0.06, 0.06, 1.0, S.trim, 0.55, -0.16, -0.8, { rx: Math.PI / 2, seg: 8 });
+          k.cyl(0.16, 0.12, 0.3, green, 0.28, 0, 1.2, { rx: Math.PI / 2, seg: 10 });
+        });
+      }), 2),
       bubble: E(new THREE.SphereGeometry(1, 28, 20), 7, 14),
     };
   }
@@ -413,8 +427,12 @@ export class Props {
 
   /** A shield bubble or aura, for this frame only (call between sync's begin and the draw). */
   bubble(m: THREE.Matrix4, c: THREE.Color, a: number) {
-    this.p.bubble.add(m, c.r, c.g, c.b, a);
-    this.p.bubble.end();
+    this.more('bubble', m, c.r, c.g, c.b, a);
+  }
+  /** One more of something, for this frame only. */
+  more(what: 'bubble' | 'disc' | 'shock' | 'sparrow', m: THREE.Matrix4, r = 1, g = 1, b = 1, a = 0) {
+    this.p[what].add(m, r, g, b, a);
+    this.p[what].end();
   }
 
   dispose() {
