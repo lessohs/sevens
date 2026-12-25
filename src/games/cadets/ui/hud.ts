@@ -6,8 +6,8 @@ import { TUTORIAL } from '../core/course.ts';
 import * as THREE from 'three';
 import { BOSSES, foeDef, type BossId } from '../core/foes.ts';
 import { fmtKm } from '../core/daily.ts';
-import { clamp, damp, fmtDelta, fmtInt, fmtTime } from '../core/math.ts';
-import { BOOST, BUBBLE, COMBO, OVER, type Ev, type Run } from '../core/run.ts';
+import { clamp, damp, fmtDelta, fmtTime } from '../core/math.ts';
+import { BOOST, BUBBLE, OVER, type Ev, type Run } from '../core/run.ts';
 import type { TrackDef } from '../core/tracks.ts';
 import { GLYPH, type Act, type Controls, type Device } from '../input.ts';
 import { RIVALS, rivalIndex, type RivalId, type Say } from '../core/roster.ts';
@@ -18,7 +18,6 @@ import { face } from './faces.ts';
 
 /** Sim metres a second to the number on the dial. */
 export const KPH = 8;
-const POPS = 16;
 /** Name tags over the nearest rivals. */
 const TAGS = 3;
 /** Which callout wins when two want the same half second. */
@@ -26,7 +25,7 @@ const RANK: Record<string, number> = { bad: 3, streak: 3, hot: 2, good: 1 };
 const ORD = ['', 'ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH', 'TH'];
 
 /** Pinned `d` metres ahead of you, so it keeps up with whatever was hit. */
-interface Pop { e: HTMLElement; t: number; life: number; d: number; x: number; y: number; vx: number; big: number }
+
 interface Lesson { at: number; until: number; act: Act; text: string; done: (r: Run) => boolean }
 
 /** The first run's lessons: shown when the road needs them, gone the moment you've done it. */
@@ -60,19 +59,12 @@ export class Hud {
   readonly root = el('div', 'cx-hud');
   private time = el('b', 'cx-clock', '0:00.000');
   private delta = el('i', 'cx-delta');
-  private secs = el('div', 'cx-secs');
-  private secEls: HTMLElement[] = [];
   private line = el('div', 'cx-line');
   private you = el('i', 'cx-you');
   /** Dots on the line for the ghosts. */
   private them = Array.from({ length: GHOSTS }, () => el('i', 'cx-them'));
   private bar = el('i', 'cx-linebar');
-  private score = el('b', 'cx-score', '0');
-  private mult = el('b', 'cx-mult', '×1');
-  private multBar: SVGElement;
-  private multBox: HTMLElement;
   private speed = el('b', 'cx-kph', '0');
-  private dial: SVGElement;
   private boost: SVGElement;
   private boostBox: HTMLElement;
   private shield = el('i', 'cx-fill');
@@ -90,9 +82,6 @@ export class Hud {
   private tag = el('div', 'cx-tag');
   private tagName = el('span');
   private tagBar = el('i');
-  private pops: Pop[] = [];
-  private popI = 0;
-  private feed = el('div', 'cx-feed');
   private call = el('div', 'cx-call');
   private callT = 0;
   private callRank = 0;
@@ -108,7 +97,6 @@ export class Hud {
   private bossFill = el('i', 'cx-fill');
   private bossLag = el('i', 'cx-lag');
   private bossName = el('b');
-  private bossTitle = el('span');
   private bossPips = el('div', 'cx-pips');
   private bossHp = 1;
   private bossId = '';
@@ -164,28 +152,15 @@ export class Hud {
   private fpsT = 0;
   private fpsN = 0;
   private fpsMax = 0;
-  private shownScore = 0;
   private shLag = 1;
   private bLag = 1;
   private hitT = 0;
-  private hitKill = false;
-  private dmg = 0;
-  private dmgT = 0;
-  private dmgD = 0;
-  private dmgX = 0;
-  private dmgY = 0;
-  private streak = 0;
-  private streakT = 0;
   private v = new THREE.Vector3();
   private rx = 0;
   private ry = 0;
   private best = 0;
   private splits: number[] = [];
-  private nearN = 0;
-  private passN = 0;
-  private sceneHurt = 0;
-  private passT = 0;
-  private nearT = 0;
+  private splitT = 0;
   private survival = false;
   private placed = new Float32Array(TAGS * 2);
   /** How far friends got on today's road, nearest first, and which is next. */
@@ -198,9 +173,9 @@ export class Hud {
 
   constructor(private controls: Controls, private onPause: () => void) {
     const r = this.root;
-    // Clock, split and sectors, top left.
+    // Clock and split, top left.
     this.place.append(el('span', '', 'P'), this.placeN, this.placeT);
-    const tl = el('div', 'cx-tl', '', this.place, this.time, el('div', 'cx-row', '', this.delta, this.secs), this.gapF, this.gapB);
+    const tl = el('div', 'cx-tl', '', this.place, this.time, this.delta, this.gapF, this.gapB);
     this.radio.append(this.radioFace, el('div', '', '', this.radioName, this.radioText));
     this.slot.append(this.slotIcon, el('div', '', '', this.slotName, this.slotSub, this.slotPips));
     // The road as a line, top middle.
@@ -212,15 +187,10 @@ export class Hud {
       this.line.append(d);
     }
     this.line.append(this.you);
-    // Score and chain, top right.
-    this.multBar = svg('0 0 44 44', 'cx-ring', [['circle', { cx: 22, cy: 22, r: 19 }], ['circle', { cx: 22, cy: 22, r: 19, class: 'k', pathLength: 1 }]]);
-    this.multBox = el('div', 'cx-mbox', '', this.multBar as unknown as Node, this.mult);
-    const tr = el('div', 'cx-tr', '', el('div', 'cx-sc', '', el('small', '', 'SCORE'), this.score), this.multBox);
     // Dial, bottom right.
     const arc = 'M 14 86 A 50 50 0 1 1 86 86';
-    const d = svg('0 0 100 100', 'cx-dial', [['path', { d: arc, class: 'b', pathLength: 1 }], ['path', { d: arc, class: 'k', pathLength: 1 }], ['path', { d: 'M 21 79 A 41 41 0 1 1 79 79', class: 'b2', pathLength: 1 }], ['path', { d: 'M 21 79 A 41 41 0 1 1 79 79', class: 'k2', pathLength: 1 }]]);
-    this.dial = d.children[1] as SVGElement;
-    this.boost = d.children[3] as SVGElement;
+    const d = svg('0 0 100 100', 'cx-dial', [['path', { d: arc, class: 'b', pathLength: 1 }], ['path', { d: arc, class: 'k', pathLength: 1 }]]);
+    this.boost = d.children[1] as SVGElement;
     this.boostBox = el('div', 'cx-br', '', d as unknown as Node, el('div', 'cx-sp', '', this.speed, el('small', '', 'KPH')), el('small', 'cx-bl2', 'BOOST'));
     // Shield, overdrive and missiles, bottom left.
     this.shieldBox = el('div', 'cx-bar cx-shield', '', this.shieldLag, this.shield, el('small', '', 'SHIELD'));
@@ -238,15 +208,10 @@ export class Hud {
       this.marks.append(e);
       this.names.push({ e, t, i: -1 });
     }
-    for (let i = 0; i < POPS; i++) {
-      const e = el('b', 'cx-pop');
-      this.marks.append(e);
-      this.pops.push({ e, t: 9, life: 0.7, d: 0, x: 0, y: 0, vx: 0, big: 1 });
-    }
-    this.bossBox.append(el('div', 'cx-bn', '', this.bossName, this.bossTitle), el('div', 'cx-bb', '', this.bossLag, this.bossFill, this.bossPips));
+    this.bossBox.append(el('div', 'cx-bn', '', this.bossName), el('div', 'cx-bb', '', this.bossLag, this.bossFill, this.bossPips));
     const pause = btn('cx-pause', '', () => this.onPause(), icon('pause') as unknown as Node);
     pause.setAttribute('aria-label', 'Pause');
-    r.append(this.marks, tl, this.line, tr, this.bossBox, this.feed, bl, this.boostBox, this.draftBar, this.radio, this.warn, this.call, this.banner, this.card, this.teach, this.touch, this.fps, pause);
+    r.append(this.marks, tl, this.line, this.bossBox, bl, this.boostBox, this.draftBar, this.radio, this.warn, this.call, this.banner, this.card, this.teach, this.touch, this.fps, pause);
     this.buildTouch();
     this.device(controls.device);
   }
@@ -311,21 +276,12 @@ export class Hud {
     this.root.classList.toggle('surv', this.survival);
     this.best = best;
     this.splits = splits;
-    this.secs.replaceChildren();
-    this.secEls = this.survival ? [] : [...def.sectors, 1].map((_, i) => el('span', '', `S${i + 1}`));
-    this.secs.append(...this.secEls);
     this.delta.textContent = '';
     this.delta.className = 'cx-delta';
-    for (const p of this.pops) {
-      p.t = 9;
-      p.e.style.opacity = '0';
-    }
-    this.feed.replaceChildren();
     for (const e of [this.call, this.banner, this.card, this.bossBox, this.warn, this.teach]) show(e, false);
     this.callT = this.bannerT = 0;
     this.cardT = -1;
     this.bossId = '';
-    this.shownScore = run.score;
     this.shLag = 1;
     this.lineW = 0;
     this.lesson = -1;
@@ -352,24 +308,12 @@ export class Hud {
 
   // ------------------------------------------------------------------------------------------ events
 
-  private pop(text: string, d: number, x: number, y: number, cls: string, life = 0.65, big = 1) {
-    const q = this.pops[this.popI++ % POPS];
-    q.e.className = `cx-pop ${cls}`;
-    q.e.textContent = text;
-    q.t = 0;
-    q.life = life;
-    q.d = Math.max(16, d);
-    q.x = x;
-    q.y = y;
-    q.vx = cls === 'pts' ? 0 : -(70 + Math.random() * 45);
-    q.big = big;
-  }
-  private say(text: string, pts: number, cls = '') {
+  private say(text: string, cls = '') {
     const rank = RANK[cls] ?? 0;
     if (this.callT > 0.4 && rank < this.callRank) return;
     this.callRank = rank;
     this.call.className = `cx-call ${cls}`;
-    this.call.replaceChildren(el('b', '', text), el('span', '', pts > 0 ? `+${fmtInt(pts)}` : ''));
+    this.call.replaceChildren(el('b', '', text));
     void this.call.offsetWidth;
     show(this.call, true);
     this.callT = 0.95;
@@ -381,15 +325,6 @@ export class Hud {
     show(this.banner, true);
     this.bannerT = t;
   }
-  private log(text: string, pts: number, color: string) {
-    const e = el('div', '', '', el('b', '', text), el('span', '', pts ? `+${fmtInt(pts)}` : ''));
-    e.style.setProperty('--c', color);
-    this.feed.prepend(e);
-    while (this.feed.children.length > 5) this.feed.lastElementChild!.remove();
-    setTimeout(() => e.classList.add('go'), 2600);
-    setTimeout(() => e.remove(), 3000);
-  }
-
   /** Somebody on the radio. */
   private hear(id: RivalId, what: Say, n: number) {
     // Never over a villain's card: that one matters more.
@@ -432,7 +367,6 @@ export class Hud {
   }
 
   event(run: Run, e: Ev) {
-    const ds = e.s - run.s;
     switch (e.kind) {
       case 'count':
         this.announce(String(e.a), '', 'count', 0.85);
@@ -441,53 +375,22 @@ export class Hud {
         this.announce('GO', '', 'go', 0.8);
         break;
       case 'launch':
-        if (e.b) this.say('PERFECT LAUNCH', 0, 'good');
+        if (e.b) this.say('PERFECT LAUNCH', 'good');
         else if (e.a) this.announce(`STAGE ${e.a + 1}`, run.def.boss ? 'SOMETHING BIG AHEAD' : 'FASTER NOW', '', 1.8);
         break;
       case 'hit':
         this.hitT = 0.14;
-        this.hitKill = false;
-        if (e.id === 'guard') {
-          if (this.dmgT <= 0) this.pop('IMMUNE', ds, e.x, e.y, 'dim', 0.5);
-          this.dmgT = 0.3;
-          break;
-        }
-        this.dmg += e.a;
-        this.dmgD = ds;
-        this.dmgX = e.x;
-        this.dmgY = e.y;
-        if (this.dmgT <= 0) this.dmgT = 0.32;
         break;
       case 'kill':
-      case 'bosskill': {
+      case 'bosskill':
         this.hitT = 0.3;
-        this.hitKill = true;
-        const d = foeDef(e.id as 'volta');
-        this.log(d.name, e.a, d.color);
-        this.streak = this.streakT > 0 ? this.streak + 1 : 1;
-        this.streakT = 2.6;
-        if (e.kind === 'bosskill') this.announce(`${d.name} DOWN`, 'OVERDRIVE FREE. BRING IT HOME', 'win', 3);
-        else if (e.id !== 'sidekick') this.announce(`${d.name} DOWN`, `+${fmtInt(e.a)}`, 'win', 1.7);
-        else if (this.streak > 1) this.say(['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE', 'UNSTOPPABLE'][Math.min(6, this.streak)], e.a, 'hot');
-        break;
-      }
-      case 'pop':
-        if (e.a > 0) this.pop(`+${e.a}`, ds, e.x, e.y, 'pts', 0.6);
-        break;
-      case 'near':
-        this.nearN = this.nearT > 0 ? this.nearN + 1 : 1;
-        this.nearT = 1.6;
-        this.say(this.nearN > 1 ? `NEAR MISS ×${this.nearN}` : 'NEAR MISS', e.a);
-        break;
-      case 'ring':
-        this.pop(`+${e.a}`, ds, e.x, e.y, 'pts', 0.5);
+        if (e.id !== 'sidekick') this.announce(`${foeDef(e.id as 'volta').name} DOWN`, '', 'win', e.kind === 'bosskill' ? 2.4 : 1.2);
         break;
       case 'scene':
         if (e.a === 1) {
           const d = SCENES[e.id as SceneId];
           this.announce(d.call, d.tell, 'scene', 2.6);
-        } else if (e.a === 3 && run.stats.crashes === this.sceneHurt) this.say('CLEAN THROUGH', 0, 'good');
-        this.sceneHurt = run.stats.crashes;
+        }
         break;
       case 'radio': {
         const [id, what] = e.id.split(':');
@@ -495,93 +398,55 @@ export class Hud {
         break;
       }
       case 'pass':
-        if (e.a > 0) {
-          this.passN = this.passT > 0 ? this.passN + 1 : 1;
-          this.passT = 3.2;
-          this.say(this.passN > 1 ? ['', '', 'DOUBLE OVERTAKE', 'TRIPLE OVERTAKE'][Math.min(3, this.passN)] : `PAST ${RIVALS[rivalIndex(e.id)].name}`, e.a, 'good');
-        }
+        if (e.a > 0) this.say(`PAST ${RIVALS[rivalIndex(e.id)].name}`, 'good');
         break;
-      case 'spin': {
-        const [id, how] = e.id.split(':');
-        const who = RIVALS[rivalIndex(id)];
-        if (e.b) {
-          this.hitT = 0.3;
-          this.hitKill = true;
-          this.log(`${who.name} ${{ ram: 'RAMMED', shot: 'SPUN OUT', wave: 'SWITCHED OFF', day: 'SUNBURNT' }[how] ?? 'SPUN OUT'}`, e.a, who.tag);
-          if (how === 'ram' || how === 'shot') this.say(how === 'ram' ? 'TAKEDOWN' : 'SPIN-OUT', e.a, 'hot');
-        } else if (Math.abs(ds) < 220) this.log(`${who.name} ${how === 'villain' ? 'GOT HIT' : 'CRASHED'}`, 0, who.tag);
-        break;
-      }
-      case 'swipe':
-        if (e.a > 0) this.pop(`+${e.a}`, 16, e.x, e.y, 'pts', 0.5);
-        break;
-      case 'sling':
-        if (e.b > 0.8 && this.callT <= 0) this.say('SLINGSHOT', e.a, 'good');
+      case 'spin':
+        if (e.b) this.hitT = 0.3;
         break;
       case 'earn': {
         const st = STREAKS[e.a];
         this.slot.classList.remove('pop');
         void this.slot.offsetWidth;
         this.slot.classList.add('pop');
-        if (this.told.includes(`streak${e.a}`)) this.say(`${st.name} READY`, 0, 'streak');
+        if (this.told.includes(`streak${e.a}`)) this.say(`${st.name} READY`, 'streak');
         else this.tip(`streak${e.a}`, 'streak', st.name, st.does, st.color, 7);
         break;
       }
       case 'streak': {
         const st = STREAKS[e.a];
         if (this.teach.classList.contains('tip')) this.tipT = 0;
-        this.announce(st.name, ['WINGMEN ON STATION', 'ROAD GOING DARK', 'LOOK UP'][e.a], `st${e.a}`, 0.85);
+        this.announce(st.name, '', `st${e.a}`, 0.85);
         break;
       }
       case 'parry':
-        this.say(e.b ? 'PERFECT PARRY' : 'PARRIED', e.a, e.b ? 'hot' : 'good');
-        break;
-      case 'deflect':
-        this.say('DEFLECTED', e.a, 'good');
-        break;
-      case 'corner':
-        this.say('PERFECT CORNER', e.a, 'good');
-        break;
-      case 'drift':
-        if (e.a > 0.7) this.say('SLINGSHOT', 0, 'good');
+        if (e.b) this.say('PERFECT PARRY', 'good');
         break;
       case 'crash': {
-        const what: Record<string, string> = { low: 'HOP THAT', beam: 'DIVE UNDER', sweep: 'DIVE UNDER', shock: 'HOP THE WAVE', hole: 'MIND THE GAP', lane: 'STAY OUT OF THE LIGHT', strike: 'WATCH THE RINGS', half: 'OTHER SIDE' };
-        this.say(what[e.id] ?? 'IMPACT', 0, 'bad');
+        const what: Record<string, string> = { low: 'HOP THAT', beam: 'DIVE UNDER', sweep: 'DIVE UNDER', shock: 'HOP THE WAVE', hole: 'MIND THE GAP', lane: 'OFF THE RED', strike: 'OFF THE RED', half: 'OTHER SIDE' };
+        if (what[e.id]) this.say(what[e.id], 'bad');
         break;
       }
       case 'wreck':
         this.announce('WRECKED', 'BACK IN A SECOND', 'bad', 1.6);
         break;
       case 'over':
-        this.announce('OVERDRIVE', 'NOTHING CAN TOUCH YOU', 'over', 1.5);
-        break;
-      case 'mult':
-        this.multBox.classList.remove('up');
-        void this.multBox.offsetWidth;
-        this.multBox.classList.add('up');
+        this.announce('OVERDRIVE', '', 'over', 0.9);
         break;
       case 'sector': {
-        const el2 = this.secEls[e.a];
+        // Against your best, beside the clock: nothing to read in the middle of the road.
         const was = this.splits[e.a];
-        if (!el2) break;
-        if (was) {
-          const d = e.b - was;
-          el2.className = d <= 0 ? 'good' : 'bad';
-          this.delta.textContent = fmtDelta(d);
-          this.delta.className = `cx-delta big ${d <= 0 ? 'good' : 'bad'}`;
-          this.announce(fmtDelta(d), `SECTOR ${e.a + 1}`, d <= 0 ? 'split good' : 'split bad', 1.5);
-        } else {
-          el2.className = 'done';
-          this.announce(fmtTime(e.b), `SECTOR ${e.a + 1}`, 'split', 1.4);
-        }
+        if (!was) break;
+        const d = e.b - was;
+        this.delta.textContent = fmtDelta(d);
+        this.delta.className = `cx-delta big ${d <= 0 ? 'good' : 'bad'}`;
+        this.splitT = 1.6;
         break;
       }
       case 'finish':
         this.announce('FINISH', fmtTime(e.a), 'win', 3);
         break;
       case 'escape':
-        this.log(`${foeDef(e.id as 'aureon').name} GOT AWAY  +${e.a}s`, 0, '#ff5a4d');
+        this.announce(`${foeDef(e.id as 'aureon').name} GOT AWAY`, `+${e.a}s`, 'bad', 1.6);
         break;
       case 'meet': {
         if (e.id === 'sidekick') break;
@@ -589,11 +454,11 @@ export class Hud {
         const boss = e.a === 1;
         this.card.className = `cx-card ${boss ? 'boss' : ''}`;
         this.card.style.setProperty('--c', d.color);
-        this.card.replaceChildren(el('small', '', boss ? 'THE EXALTED // PRIORITY TARGET' : 'THE EXALTED'), el('b', '', d.name), el('i', '', d.title), el('span', '', d.tip));
+        this.card.replaceChildren(el('b', '', d.name), el('span', '', d.tip));
         void this.card.offsetWidth;
         show(this.card, true);
         this.radioT = 0;
-        this.cardT = boss ? 3.4 : 2.6;
+        this.cardT = boss ? 3 : 2.4;
         if (boss) this.openBoss(e.id as BossId);
         break;
       }
@@ -624,7 +489,6 @@ export class Hud {
     this.bossHp = this.bLag = 1;
     this.bossBox.style.setProperty('--c', d.color);
     say(this.bossName, d.name);
-    say(this.bossTitle, d.title);
     this.bossPips.replaceChildren(...d.phases.slice(1).map((p) => {
       const i = el('i');
       i.style.left = `${p.from * 100}%`;
@@ -666,7 +530,7 @@ export class Hud {
       if (!Number.isNaN(gap) && run.state === 'go' && !this.delta.classList.contains('big')) {
         say(this.delta, against ? `${fmtDelta(gap)}  ${against}` : fmtDelta(gap));
         this.delta.className = `cx-delta ${gap <= 0 ? 'good' : 'bad'}`;
-      } else if (this.bannerT <= 0) this.delta.classList.remove('big');
+      } else if ((this.splitT -= dt) <= 0) this.delta.classList.remove('big');
     } else {
       const m = this.marksAt[this.markI];
       if (m && run.dist > m.v) {
@@ -691,15 +555,7 @@ export class Hud {
     if (run.field) for (const q of run.field.rivals) along(this.dots[q.i], q.s);
     this.race(run, dt, project, at);
     if (!run.field) this.company(run, chasers, project, at);
-    this.shownScore = Math.abs(run.score - this.shownScore) < 2 ? run.score : damp(this.shownScore, run.score, 12, dt);
-    say(this.score, fmtInt(this.shownScore));
-    say(this.mult, `×${run.mult}`);
-    const into = run.mult >= COMBO.max ? 1 : (run.combo % COMBO.step) / COMBO.step;
-    (this.multBar.children[1] as SVGElement).style.strokeDashoffset = String(1 - Math.max(into, 0.001));
-    this.multBox.style.setProperty('--fade', String(run.combo > 0 ? clamp(run.comboT / 1.4, 0.35, 1) : 0.35));
-    this.multBox.dataset.m = String(run.mult);
     say(this.speed, String(Math.round(run.v * KPH)));
-    this.dial.style.strokeDashoffset = String(1 - clamp(run.v / 256, 0.001, 1));
     this.boost.style.strokeDashoffset = String(1 - clamp(run.boost / BOOST.max, 0.001, 1));
     this.boostBox.classList.toggle('hot', run.boosting);
     this.boostBox.classList.toggle('odr', run.overT > 0);
@@ -717,6 +573,7 @@ export class Hud {
       this.overBtn?.classList.toggle('ready', ready);
     }
     this.overBox.classList.toggle('live', run.overT > 0);
+    this.overBox.classList.toggle('off', !ready && run.overT <= 0);
     this.rackEls.forEach((e, i) => e.classList.toggle('on', i < run.rack));
     // The bubble: full and named when it's there to be used.
     const full = BUBBLE.time + BUBBLE.cool;
@@ -767,36 +624,6 @@ export class Hud {
     }
     this.hitT = Math.max(0, this.hitT - dt);
     this.hitX.style.opacity = this.hitT > 0 ? '1' : '0';
-    this.hitX.classList.toggle('kill', this.hitKill);
-    // Damage adds up for a third of a second, so a stream of bolts is one readable number beside the target.
-    this.dmgT -= dt;
-    if (this.dmg > 0 && this.dmgT <= 0) {
-      const big = clamp(this.dmg / 80, 0, 1);
-      this.pop(String(Math.round(this.dmg)), this.dmgD, this.dmgX, this.dmgY, big > 0.8 ? 'crit' : '', 0.55 + big * 0.3, 0.85 + big * 0.5);
-      this.dmg = 0;
-      this.dmgT = 0;
-    }
-    // Numbers have the left of the target to themselves (the name and its bar are on the right). Two at most, one if
-    // there's something more important going on; the newest always wins.
-    let room = this.hush || w < h ? 1 : 2;
-    for (let i = 0; i < POPS; i++) {
-      const p = this.pops[(this.popI - 1 - i + POPS * 2) % POPS];
-      if (p.t > p.life) continue;
-      p.t += dt;
-      if (p.vx && room-- <= 0) p.t = Math.max(p.t, p.life * 0.86);
-      const k = p.t / p.life;
-      at(run.s + p.d, p.x, p.y, v);
-      if (!project(v) || k >= 1) {
-        p.e.style.opacity = '0';
-        if (k >= 1) p.t = 9;
-        continue;
-      }
-      v.y = Math.max(h * 0.12, Math.min(v.y, h * 0.62));
-      const out = p.vx ? -(Math.max(26, this.lock) + 46 + 14 * k) : 0;
-      this.put(p.e, clamp(v.x + out, 20, w - 60), v.y - (p.vx ? 12 + 34 * k : 26 + 46 * k), p.big * (1.35 - 0.35 * Math.min(1, k * 7)));
-      p.e.style.opacity = String(1 - k * k * k);
-    }
-
     // Boss.
     const b = run.boss;
     show(this.bossBox, !!b && b.id === this.bossId);
@@ -832,9 +659,6 @@ export class Hud {
     if (this.cardT <= 0) show(this.card, false);
     // The card slides across where the streak sits: that waits its turn.
     this.root.classList.toggle('carded', this.cardT > -0.35 && this.card.childElementCount > 0);
-    this.streakT -= dt;
-    this.nearT -= dt;
-    this.passT -= dt;
     this.radioT -= dt;
     if (this.radioT <= 0) show(this.radio, false);
     if (this.tipT > 0) {
@@ -957,7 +781,7 @@ export class Hud {
       const d = c.at[0] - run.s;
       if (c.ahead && d < -4) {
         c.ahead = false;
-        if (run.state === 'go' && run.clock > 2) this.say(c.mine ? 'PAST YOUR BEST' : `PAST ${c.name}`, 0, 'good');
+        if (run.state === 'go' && run.clock > 2) this.say(c.mine ? 'PAST YOUR BEST' : `PAST ${c.name}`, 'good');
       } else if (!c.ahead && d > 8) c.ahead = true;
       if (d < 14 || d > 420 || n >= TAGS || run.state === 'finish') continue;
       const v = at(c.at[0], c.at[1], c.at[2] + 2.6 + d * 0.012, this.v);

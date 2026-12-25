@@ -6,6 +6,8 @@ import { clamp } from './math.ts';
 import { FLY, OVER, type Input, type Run } from './run.ts';
 
 const LANES = 17;
+/** Metres a second it reckons on crossing the road at. */
+const ACROSS = 32;
 const cost = new Float32Array(LANES);
 
 export function bot(run: Run, o: Input, skill = 1): Input {
@@ -24,9 +26,11 @@ export function bot(run: Run, o: Input, skill = 1): Input {
   const avoid = (x: number, w: number, t: number, k = 1) => {
     if (t > horizon + 0.5 || t < -0.08) return;
     const near = 1.2 - Math.max(0, t) / (horizon + 0.7);
+    const late = t > 0 && (Math.abs(run.x - x) + w + 2.3) / ACROSS > t;
     for (let i = 0; i < LANES; i++) {
       const gap = Math.abs(lane(i) - x) - w - 2.3;
-      if (gap < 0) cost[i] += 60 * near * k * (1 + Math.min(1, -gap * 0.25));
+      // The far side is only open if there's time to get right across in front of it.
+      if (gap < 0 || (late && (lane(i) - x) * (run.x - x) < 0)) cost[i] += 60 * near * k * (1 + Math.min(1, Math.abs(gap) * 0.25));
       else if (gap < 1.5) cost[i] += (1.5 - gap) * 8 * near * k;
     }
   };
@@ -116,7 +120,8 @@ export function bot(run: Run, o: Input, skill = 1): Input {
   let bestC = Infinity;
   for (let i = 0; i < LANES; i++) {
     const x = lane(i);
-    const c = cost[i] + Math.abs(x - run.x) * 0.32 + Math.abs(x) * 0.05 + Math.abs(x - bait * 0.5) * 0.04;
+    // Measured from where it is already heading, so it never dithers between two ways round the same thing.
+    const c = cost[i] + Math.abs(x - run.x - run.vx * 0.14) * 0.32 + Math.abs(x) * 0.05 + Math.abs(x - bait * 0.5) * 0.04;
     if (c < bestC) {
       bestC = c;
       best = i;

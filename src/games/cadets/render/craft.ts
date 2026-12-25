@@ -467,7 +467,7 @@ export class CraftView {
       b[i].rotation.x = (i === 5 ? 1 : -1) * this.steer * 0.05;
     }
     this.plumeMat.uniforms.uLen.value = clamp(0.4 + this.power * 2.9, 0.4, 6.5);
-    this.plumeMat.uniforms.uPow.value = 0.5 + this.power * 0.75;
+    this.plumeMat.uniforms.uPow.value = 0.3 + this.power * 0.32;
     (this.mat.userData.u.uOver as { value: number }).value = over;
     this.trailMat.uniforms.uPow.value = trail;
     if (!eye) return;

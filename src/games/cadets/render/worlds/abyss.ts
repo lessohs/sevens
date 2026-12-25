@@ -16,7 +16,7 @@ export const ABYSS_MOODS: [Mood, Mood] = [
     fog: { density: 0.0016, fall: 0.006, base: 0, most: 0.97, tint: '#a8e8ea' },
     rim: '#4dffd8', fill: ['#3f86c0', '#2aa896', 1.7], env: 1.5,
     grade: { exposure: 1.3, lift: '#010a12', gain: '#f2fffb', sat: 1.22, contrast: 0.45, bloom: 1.1, rays: 0.45, raysCol: '#7fe8ff' },
-    deck: 'coral', strip: ['#35ffd0', '#ff4fd8'],
+    deck: 'coral', strip: ['#35f0c8', '#5fb4ff'],
   },
   {
     sun: [-0.3, 0.6, -0.7], sunCol: '#b0ccff', sunPower: 1.5,

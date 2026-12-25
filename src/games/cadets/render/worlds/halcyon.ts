@@ -16,7 +16,7 @@ export const HALCYON_MOODS: [Mood, Mood] = [
     fog: { density: 0.0011, fall: 0.0052, base: -40, most: 0.985, tint: '#d2bcec' },
     rim: '#ff9a70', fill: ['#6f9cf0', '#3a3a70', 1.15], env: 0.9,
     grade: { exposure: 1.02, lift: '#0b0616', gain: '#f8f6f4', sat: 1.12, contrast: 0.42, bloom: 0.85, rays: 0.9, raysCol: '#ff9a5a' },
-    deck: 'city', strip: ['#2fd8ff', '#ff4f9a'],
+    deck: 'city', strip: ['#3fc8ff', '#7f9bff'],
   },
   {
     sun: [-0.5, 0.55, -0.7], sunCol: '#8fa8ff', sunPower: 1.1,
@@ -24,7 +24,7 @@ export const HALCYON_MOODS: [Mood, Mood] = [
     fog: { density: 0.0021, fall: 0.0038, base: -30, most: 0.985, tint: '#c8d0ff' },
     rim: '#5ad0ff', fill: ['#4a62b0', '#5a2050', 0.85], env: 1.5,
     grade: { exposure: 1.3, lift: '#070318', gain: '#f0f4ff', sat: 1.22, contrast: 0.5, bloom: 1.15, rays: 0, raysCol: '#8fa8ff' },
-    deck: 'city', strip: ['#19f0ff', '#ff2f92'],
+    deck: 'city', strip: ['#2fd4ff', '#8f86ff'],
   },
 ];
 

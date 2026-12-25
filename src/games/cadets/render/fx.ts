@@ -83,12 +83,12 @@ export class Particles {
             f = mix(f, vec3(7., 6., 4.4), smoothstep(.75, 1., heat));
             // Lit from above like a cartoon cloud.
             f += vec3(.13, .11, .12) * smoothstep(.0, .7, vQ.y + n * .5) * (1. - heat);
-            a = body * (1. - smoothstep(.55, 1., u)); c = f * a; a *= mix(.25, .92, smoothstep(.15, .5, u));
+            a = body * (1. - smoothstep(.55, 1., u)); c = f * a; c *= .7; a *= .3;
           }
           else if (k < 2.5) { float e = max(0., 1. - r); c = vC.rgb * (e * e * 1.6 + pow(e, 6.) * 4.) * (1. - u) * (1. - u); }
           else if (k < 3.5) { vec2 q = abs(vQ); float s = step(max(q.x + q.y * .4, q.y), .5 + .3 * sin(vK.y * 50.)); c = vC.rgb * s * (.25 + .5 * step(0., vQ.x + vQ.y)) + vec3(4., 1.4, .3) * s * smoothstep(.45, .0, u); a = s * (1. - smoothstep(.8, 1., u)); c *= a; }
           else if (k < 4.5) { float w = .30 * (1. - u) + .02; float e = smoothstep(w, 0., abs(r - .84 + w)); c = vC.rgb * e * 3.2 * pow(1. - u, 1.6); }
-          else if (k < 5.5) { float n = fbm2(vQ * 1.4 + vK.y * 30.); a = (1. - smoothstep(.35, 1., r + (n - .5) * .8)) * .42 * smoothstep(0., .1, u) * pow(1. - u, 1.3); c = vC.rgb * a * (.7 + .5 * vQ.y); }
+          else if (k < 5.5) { float n = fbm2(vQ * 1.4 + vK.y * 30.); a = (1. - smoothstep(.35, 1., r + (n - .5) * .8)) * .2 * smoothstep(0., .1, u) * pow(1. - u, 1.3); c = vC.rgb * a * (.7 + .5 * vQ.y); }
           else { vec2 q = abs(vQ); float e = max(0., 1. - r); c = vC.rgb * (pow(e, 3.) * 2. + smoothstep(.05, .0, min(q.x, q.y)) * e * e * 4.) * (1. - u); }
           gl_FragColor = vec4(c, a);
         }`,
@@ -123,58 +123,32 @@ export class Particles {
     this.hi = Math.max(this.hi, i);
   }
 
-  /** A whole explosion: flash, fireball, shock ring, sparks, chunks and smoke. `v` is what it was moving at; a small `hang` keeps it up the road with you. */
+  /**
+   * An explosion you can fly at: a quick pop of light, one thin ring, a few sparks and pieces, and a puff of fire you can see
+   * through that's gone in a third of a second. Nothing hangs over the road. `v` is what it was moving at; a small `hang`
+   * keeps it up the road with you.
+   */
   burst(p: THREE.Vector3, v: THREE.Vector3, size: number, color: THREE.ColorRepresentation, density = 1, chunks = true, hang = 1) {
     const c = this.c.set(color);
     const R = () => Math.random() * 2 - 1;
-    this.add(FX.glow, p.x, p.y, p.z, v.x, v.y, v.z, 0.24, size * 2.4, size * 1.1, 1.5, 0.95, 0.5, 0.8 * hang);
-    this.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.17, size * 4.2, size * 1.8, c.r * 1.3 + 0.45, c.g * 1.3 + 0.45, c.b * 1.3 + 0.45, 0.8 * hang);
-    this.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.42, size * 0.5, size * 4.4, c.r + 0.35, c.g + 0.3, c.b + 0.25, 0.8 * hang);
-    const n = Math.round(7 * density);
-    for (let i = 0; i < n; i++) this.add(FX.fire, p.x + R() * size * 0.5, p.y + R() * size * 0.5, p.z + R() * size * 0.5, v.x * (1 - 0.2 * hang) + R() * size * 3.2, v.y * (1 - 0.2 * hang) + R() * size * 3.2, v.z * (1 - 0.2 * hang) + R() * size * 3.2, 0.5 + Math.random() * 0.55, size * 0.35, size * (0.9 + Math.random() * 0.8), 1.15 + c.r * 0.3, 0.42 + c.g * 0.22, 0.1 + c.b * 0.2, 1.6 * hang);
-    const s = Math.round(20 * density);
-    for (let i = 0; i < s; i++) this.add(FX.spark, p.x, p.y, p.z, v.x + R() * size * 17, v.y + R() * size * 15 + size * 5, v.z + R() * size * 17, 0.35 + Math.random() * 0.6, 0.16 + size * 0.03, 0.05, 0.6 + c.r, 0.4 + c.g * 0.9, 0.2 + c.b, 1.3 * hang);
-    if (!chunks) return;
+    this.add(FX.glow, p.x, p.y, p.z, v.x, v.y, v.z, 0.16, size * 1.5, size * 0.6, 0.5 + c.r * 0.5, 0.5 + c.g * 0.5, 0.5 + c.b * 0.5, 0.8 * hang);
+    this.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.32, size * 0.5, size * 2.5, c.r * 0.6 + 0.3, c.g * 0.6 + 0.3, c.b * 0.6 + 0.3, 0.8 * hang);
+    const n = Math.round(3 * density);
+    for (let i = 0; i < n; i++) this.add(FX.fire, p.x + R() * size * 0.35, p.y + R() * size * 0.35, p.z + R() * size * 0.35, v.x * (1 - 0.2 * hang) + R() * size * 2, v.y * (1 - 0.2 * hang) + R() * size * 2, v.z * (1 - 0.2 * hang) + R() * size * 2, 0.26 + Math.random() * 0.12, size * 0.25, size * 0.6, 1.0 + c.r * 0.3, 0.42 + c.g * 0.22, 0.12 + c.b * 0.2, 1.6 * hang);
     const k = Math.round(9 * density);
-    for (let i = 0; i < k; i++) this.add(FX.chunk, p.x, p.y, p.z, v.x + R() * size * 8, v.y + R() * size * 7 + size * 3.5, v.z + R() * size * 8, 0.8 + Math.random() * 0.7, size * (0.08 + Math.random() * 0.16), size * 0.07, 0.12 + c.r * 0.3, 0.11 + c.g * 0.3, 0.13 + c.b * 0.3, 0.5);
-    for (let i = 0; i < 4 * density; i++) this.add(FX.smoke, p.x + R() * size, p.y + R() * size, p.z + R() * size, v.x * (1 - 0.4 * hang) + R() * 5, v.y * (1 - 0.4 * hang) + 4, v.z * (1 - 0.4 * hang) + R() * 5, 1.1 + Math.random() * 0.7, size * 0.8, size * 2.2, 0.16, 0.13, 0.16, hang);
+    for (let i = 0; i < k; i++) this.add(FX.spark, p.x, p.y, p.z, v.x + R() * size * 14, v.y + R() * size * 12 + size * 4, v.z + R() * size * 14, 0.25 + Math.random() * 0.3, 0.12 + size * 0.02, 0.04, 0.5 + c.r * 0.7, 0.5 + c.g * 0.7, 0.5 + c.b * 0.7, 1.3 * hang);
+    if (!chunks) return;
+    const m = Math.round(5 * density);
+    for (let i = 0; i < m; i++) this.add(FX.chunk, p.x, p.y, p.z, v.x + R() * size * 7, v.y + R() * size * 5 + size * 3.5, v.z + R() * size * 7, 0.6 + Math.random() * 0.4, size * (0.07 + Math.random() * 0.1), size * 0.05, 0.12 + c.r * 0.3, 0.11 + c.g * 0.3, 0.13 + c.b * 0.3, 0.5);
   }
 
-  /**
-   * What a big kill leaves in the air after the first flash, set off in order: a hot core, two or three smaller blasts
-   * working through it, a second slower ring, and burning pieces that arc away trailing fire and smoke.
-   */
+  /** What a big kill adds: one wide slow ring, and a few pieces arcing away. */
   wreckage(p: THREE.Vector3, v: THREE.Vector3, size: number, color: THREE.ColorRepresentation, density = 1) {
     const c = this.c.set(color);
     const R = () => Math.random() * 2 - 1;
-    const P = Math.max(2, Math.round(3 * density));
-    for (let i = 0; i < P; i++) {
-      const w = 0.09 + i * 0.1 + Math.random() * 0.05;
-      const x = p.x + v.x * w + R() * size * 0.9;
-      const y = p.y + v.y * w + R() * size * 0.7;
-      const z = p.z + v.z * w + R() * size * 0.9;
-      this.add(FX.star, x, y, z, v.x, v.y, v.z, 0.12, size * 1.9, size, 2.4, 1.8, 1.1, 0.3, w);
-      for (let j = 0; j < 2; j++) this.add(FX.fire, x, y, z, v.x + R() * size * 2, v.y + R() * size * 2 + size, v.z + R() * size * 2, 0.55 + Math.random() * 0.3, size * 0.3, size * (0.8 + Math.random() * 0.5), 1.4, 0.55, 0.16, 0.5, w);
-      this.add(FX.ring, x, y, z, v.x, v.y, v.z, 0.3, size * 0.2, size * 2, c.r + 0.3, c.g + 0.25, c.b + 0.2, 0.3, w);
-    }
-    this.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.75, size * 0.4, size * 7.5, c.r * 0.7 + 0.1, c.g * 0.7 + 0.1, c.b * 0.7 + 0.1, 0.2, 0.07);
-    // Pieces: one lump each, and puffs laid along the arc it's going to take.
+    this.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.6, size * 0.4, size * 5, c.r * 0.6 + 0.15, c.g * 0.6 + 0.15, c.b * 0.6 + 0.15, 0.2, 0.06);
     const n = Math.round(6 * density);
-    for (let i = 0; i < n; i++) {
-      const vx = v.x + R() * size * 6;
-      const vy = v.y + (0.6 + Math.random()) * size * 3.4;
-      const vz = v.z + R() * size * 6;
-      this.add(FX.chunk, p.x, p.y, p.z, vx, vy, vz, 1.5, size * 0.2, size * 0.13, 0.14 + c.r * 0.2, 0.12 + c.g * 0.2, 0.13 + c.b * 0.2, 0.45);
-      const m = density > 0.6 ? 8 : 5;
-      for (let j = 1; j <= m; j++) {
-        const t = (j / m) * 1.15;
-        const go = (1 - Math.exp(-0.45 * t)) / 0.45;
-        const x = p.x + vx * go;
-        const y = p.y + vy * go - 14 * t * t;
-        const z = p.z + vz * go;
-        this.add(j < m * 0.6 ? FX.fire : FX.smoke, x, y, z, v.x * 0.8, v.y * 0.8 + 2, v.z * 0.8, 0.55, size * 0.13, size * 0.34, j < m * 0.6 ? 1.4 : 0.2, j < m * 0.6 ? 0.55 : 0.17, j < m * 0.6 ? 0.15 : 0.18, 0.45, t);
-      }
-    }
+    for (let i = 0; i < n; i++) this.add(FX.chunk, p.x, p.y, p.z, v.x + R() * size * 6, v.y + (0.6 + Math.random()) * size * 3.4, v.z + R() * size * 6, 1.1, size * 0.16, size * 0.1, 0.14 + c.r * 0.3, 0.12 + c.g * 0.3, 0.13 + c.b * 0.3, 0.45);
   }
 
   flush(now: number) {

@@ -7,12 +7,16 @@ import type { Run, Zone } from '../core/run.ts';
 import { LEAD_IN, STEP, newFrame, type Track } from '../core/track.ts';
 import { SCENE } from '../core/scenes.ts';
 import type { Materials } from './materials.ts';
+import { DANGER, DIVE, HOP } from './props.ts';
 import { SNAP_AT } from './sets/orbit.ts';
 import { clamp01 } from './sets/set.ts';
 
 export type DeckStyle = 'city' | 'halo' | 'coral' | 'glass';
 const STYLE: Record<DeckStyle, number> = { city: 0, halo: 1, coral: 2, glass: 3 };
 export const ZONES = 10;
+const red = new THREE.Color(DANGER);
+const hop = new THREE.Color(HOP);
+const duck = new THREE.Color(DIVE);
 const SLAB = 40; // samples per slab
 
 /** Cross section, right half: x as (multiple of half width, metres out), y, part (0 deck, 1 light strip, 2 hull). */
@@ -181,7 +185,8 @@ export class Deck {
         const deep = it.kind === 'pillar' ? 7 : 3.4;
         this.zones[n].set(it.s - deep, it.s + deep, Math.max(-18, it.x - it.w), Math.min(18, it.x + it.w));
         this.info[n].set(4, k, 0, 0);
-        this.tint[n].set(it.kind === 'beam' ? 0.3 : 1, it.kind === 'beam' ? 0.7 : 0.34, it.kind === 'beam' ? 1 : 0.1, 1);
+        const c = it.kind === 'beam' ? duck : it.kind === 'low' ? hop : red;
+        this.tint[n].set(c.r, c.g, c.b, 1);
         n++;
       }
     }
@@ -192,7 +197,8 @@ export class Deck {
     const kind = z.kind === 'ice' ? 1 : z.kind === 'hole' ? 2 : z.kind === 'strike' ? 3 : z.kind === 'lane' ? 4 : 5;
     this.zones[i].set(z.s0, z.s1, z.x0, z.x1);
     this.info[i].set(kind, Math.min(1, z.t / Math.max(0.01, z.warn)), z.t < z.warn ? 0 : Math.max(0, 1 - (z.t - z.warn) / z.live), z.dmg > 0 ? 1 : 0);
-    this.c.set(z.color);
+    // Ice only takes your grip, so it stays the colour of ice. Everything else is danger, whoever sent it.
+    this.c.set(z.kind === 'ice' ? z.color : DANGER);
     this.tint[i].set(this.c.r, this.c.g, this.c.b, 1);
   }
 
@@ -228,7 +234,7 @@ const DECK = /* glsl */ `
       float dash = step(.42, fract(s / 12.)) * (1. - smoothstep(.1, .16 + fx, abs(abs(x) - half_ * .36)));
       glow += uLight * dash * .9;
       float cv = fract((s - abs(x) * .9) / 9. - uTime * 2.2);
-      glow += uAccent * smoothstep(.62, .7, cv) * smoothstep(1., .92, cv) * edge * 1.1;
+      glow += uAccent * smoothstep(.62, .7, cv) * smoothstep(1., .92, cv) * edge * .25;
       diffuseColor.rgb += .10 * seam;
       // The strips mirrored in the wet: a long smear that sharpens where there's water.
       float gz = pow(1. - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.), 3.);
@@ -239,8 +245,8 @@ const DECK = /* glsl */ `
         float u = atan(rf.x, rf.z) + (vn2(vec2(x * .5, s * .9)) - .5) * .024, go = dot(cameraPosition.xz, vec2(.013, .009));
         float col = smoothstep(.52, .8, vn2(vec2(u * 26., go))) + .6 * smoothstep(.6, .85, vn2(vec2(u * 70., go * 2. + 9.)));
         vec3 ink = mix(vec3(1., .52, .22), mix(uLight, uAccent, smoothstep(.4, .6, vn2(vec2(u * 13., go + 5.)))), smoothstep(.35, .6, vn2(vec2(u * 19., go + 1.))));
-        glow += ink * col * (.03 + .55 * gz) * (.15 + .85 * wet) * near; }
-      glow += stripC * exp(-(half_ - abs(x)) * mix(.55, .3, wet)) * (.12 + 1.1 * gz) * (.45 + .75 * wet) * (.8 + .4 * vn2(vec2(x * 1.5, s * .25)));
+        glow += ink * col * (.01 + .2 * gz) * (.15 + .85 * wet) * near; }
+      glow += stripC * exp(-(half_ - abs(x)) * mix(.55, .3, wet)) * (.06 + .5 * gz) * (.45 + .75 * wet) * (.8 + .4 * vn2(vec2(x * 1.5, s * .25)));
     #elif STYLE == 1
       // Old hull plate, scorched and patched, hazard paint worn off by a century of landings.
       diffuseColor.rgb = mix(vec3(.30, .31, .33), vec3(.44, .43, .41), t.w) * (1. - .75 * t.z * near);
@@ -250,7 +256,7 @@ const DECK = /* glsl */ `
       roughnessFactor = mix(.46, .85, burn) + .1 * t.z;
       metalnessFactor = .55;
       float haz = step(.5, fract((s + x) / 3.4)) * smoothstep(half_ - 3.1, half_ - 3., abs(x)) * smoothstep(.35, .5, t.w + rk.w * .3);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.85, .33, .04), haz * .85);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .48, .44), haz * .5);
       glow += uLight * (1. - smoothstep(.06, .12 + fx, abs(abs(x) - half_ * .4))) * step(.7, fract(s / 16.)) * 1.6;
       glow += uAccent * seam * .5 * step(.5, fract(s / 96.));
     #elif STYLE == 2
@@ -264,10 +270,10 @@ const DECK = /* glsl */ `
       normal = cBump(normal, vec2(x, s) * .03, rk.xy * 2. - 1., .16);
       roughnessFactor = .22 + .3 * rk.w; metalnessFactor = .1;
       float run = pow(.5 + .5 * sin(s * .05 - uTime * 5. + vn2(q * .5) * 5.), 3.);
-      glow += mix(uLight, uAccent, vn2(q * .3)) * vein * (.16 + 1.7 * run);
+      glow += mix(uLight, uAccent, vn2(q * .3)) * vein * (.12 + .45 * run);
       glow += uLight * smoothstep(half_ - 2.4, half_ - .7, abs(x)) * .35 * (.6 + .4 * run);
       float step_ = exp(-abs(s - uHere - 1.) * .11) * exp(-x * x * .0) ;
-      glow += uLight * vein * step_ * .8;
+      glow += uLight * vein * step_ * .3;
     #else
       // Black volcanic glass, cracked, with the heat still in it and sand blowing over the top.
       float cr = smoothstep(.5, .95, rk.z);
@@ -275,7 +281,7 @@ const DECK = /* glsl */ `
       normal = cBump(normal, vec2(x, s) * .03, rk.xy * 2. - 1., .15);
       roughnessFactor = .2 + .35 * rk.w; metalnessFactor = .12;
       float hot = smoothstep(half_ * .45, half_, abs(x)) * .75 + .25 * vn2(vec2(x, s) * .02);
-      glow += vec3(2.2, .5, .06) * cr * hot * (.7 + .5 * sin(uTime * 1.7 + s * .03));
+      glow += vec3(1.1, .34, .08) * cr * hot * .22;
       float sand = smoothstep(.5, .72, fbm2(vec2(x * .06 + sin(s * .01) * 2., s * .022 + uTime * .0)) + .16 * smoothstep(half_ * .6, half_, abs(x)));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .36, .19) * (.75 + .4 * rk.w), sand * .85);
       roughnessFactor = mix(roughnessFactor, .95, sand); glow *= 1. - sand * .8;
@@ -307,31 +313,26 @@ const DECK = /* glsl */ `
         if (k.y < 1.) { // about to go: cracks spread and light comes up through them
           float cr = smoothstep(.4, .75, texture2D(tRock, vec2(x, s) * .045).z);
           float in_ = 1. - smoothstep(-3., 1., e);
-          glow += c * in_ * (cr * 3. * k.y + .35 * (.5 + .5 * sin(uTime * 22.)));
-        } else { if (e < 0.) discard; glow += vec3(3.4, 1.1, .2) * exp(-e * 1.4); diffuseColor.rgb *= smoothstep(0., 5., e); }
-      } else if (k.x < 3.5) {
-        // A strike: a closing ring on the deck.
-        vec2 q = (vec2(x, s) - mid); float r = length(q), R = hw.x;
-        float ring = smoothstep(.5 + fx, .1, abs(r - R)) + smoothstep(.45 + fx, .1, abs(r - R * (1. + 2.4 * (1. - k.y))));
-        float fill = step(r, R) * (.12 + .3 * k.y * step(.5, fract(r * .5 - uTime * 3.)));
-        glow += c * (ring * 2.4 + fill * 1.4) * (1. - k.z) + vec3(6., 6.5, 8.) * k.z * exp(-r * .22);
-        diffuseColor.rgb *= 1. - .8 * k.z * step(r, R * 1.3);
+          diffuseColor.rgb *= 1. - .8 * in_; glow *= 1. - in_;
+          glow += c * (in_ * (.22 + cr * 1.2 * k.y) + smoothstep(1., .3, abs(e)) * 1.6);
+        } else { if (e < 0.) discard; glow += c * 2.6 * exp(-e * 1.4); diffuseColor.rgb *= smoothstep(0., 5., e); }
       } else {
-        // A lane or half the road: hatching that sweeps toward you, then the real thing.
-        float in_ = 1. - smoothstep(-.4, 0., box);
-        float ha = step(.5, fract((s + x * 1.2) / 7. + uTime * 3.));
-        float line = smoothstep(.55, .1, abs(box));
-        float far = k.x < 4.5 ? smoothstep(420., 40., s - uHere) : 1.;
-        glow += c * (in_ * (.05 + ha * (.06 + .5 * k.y * k.y)) + line * (.6 + 1.2 * k.y)) * (1. - k.z) * far;
-        if (k.z > 0. && k.w > .5) glow += (c * 2. + 3.) * in_ * k.z;
+        // Anything about to land, whoever sent it: a patch with a clear edge that fills from the middle out. Full is now. The
+        // road goes dark under it, so it reads the same on black glass and on sand in the sun.
+        float in_ = 1. - smoothstep(-.3 - fx, 0., box), edge_ = 1. - smoothstep(.2, .32 + fx, abs(box + .3));
+        float far = k.x < 4.5 && k.x > 3.5 ? smoothstep(420., 60., s - uHere) : 1.;
+        float full = step(abs(x - mid.x) / max(hw.x, .1), k.y), on = 1. - k.z;
+        diffuseColor.rgb *= 1. - .85 * in_ * far; glow *= 1. - in_ * far; roughnessFactor = mix(roughnessFactor, .9, in_ * far);
+        glow += (c * in_ * (.2 + .8 * full) + mix(c, vec3(1.), .4) * edge_ * 1.5) * far * on;
+        if (k.z > 0. && k.w > .5) glow += (c * .9 + .03) * in_ * k.z;
       }
     }
-    totalEmissiveRadiance += glow * (.85 + .3 * uBeat);
+    totalEmissiveRadiance += glow;
     diffuseColor.a = 1.;
   } else if (part < 1.5) {
     float run = .55 + .45 * smoothstep(.0, 1., fract(s / 130. - uTime * 1.4));
     vec3 c = mix(uLight, uAccent, step(0., x) * .0 + smoothstep(.45, .55, fract(s / 520.)));
-    totalEmissiveRadiance += c * (1.7 + 2.2 * run + 1.6 * uBeat) ;
+    totalEmissiveRadiance += c * (.9 + .5 * run);
     diffuseColor.rgb = c * .1;
   } else {
     vec2 uv = vec2(abs(x) + vObj.y * 0., s) * .11;
