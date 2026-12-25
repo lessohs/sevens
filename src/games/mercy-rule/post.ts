@@ -13,6 +13,8 @@ export interface Lens {
   paint: number; paintAt: number;
   /** Where the paint bursts from, on the screen (0 to 1 each way). */
   burst: THREE.Vector2;
+  /** 0..1: fighters lifted out of the yard behind them: they're brighter and richer, it's darker. */
+  pop: number;
   /** Huge letters behind the fighters (`sign.ts`), and how big: 0 for none, 1 as tall as the picture. Only shown on paint. */
   sign: THREE.Texture | null; signSize: number;
   /** Where the middle of them is across the screen, 0 to 1. */
@@ -43,7 +45,7 @@ export interface Lens {
 }
 
 export class Post {
-  readonly lens: Lens = { paint: 0, paintAt: 3, burst: new THREE.Vector2(0.5, 0.5), sign: null, signSize: 0, signX: 0.5, ink: 0, lines: 0, ca: new THREE.Color(1, 0, 0), cb: new THREE.Color(1, 1, 0), cd: new THREE.Color(0, 0, 0), shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
+  readonly lens: Lens = { paint: 0, paintAt: 3, burst: new THREE.Vector2(0.5, 0.5), sign: null, signSize: 0, signX: 0.5, pop: 0, ink: 0, lines: 0, ca: new THREE.Color(1, 0, 0), cb: new THREE.Color(1, 1, 0), cd: new THREE.Color(0, 0, 0), shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
   private rt!: THREE.WebGLRenderTarget;
   private ao!: THREE.WebGLRenderTarget;
   private aoB!: THREE.WebGLRenderTarget;
@@ -71,7 +73,7 @@ export class Post {
       gl_FragColor = vec4( pow( clamp( 1. - o * .36, 0., 1. ), 1.35 ), -c.z / 30., 0., 1. ); }`);
   private aoS = pass({ t: { value: null }, dir: { value: new THREE.Vector2() } }, `varying vec2 vUv; uniform sampler2D t; uniform vec2 dir;
     void main() { vec4 c = texture2D( t, vUv ); float s = c.r, w = 1.; for ( int i = -3; i <= 3; i ++ ) if ( i != 0 ) { vec4 q = texture2D( t, vUv + dir * float( i ) ); float k = exp( - abs( q.g - c.g ) * 400. ); s += q.r * k; w += k; } gl_FragColor = vec4( s / w, c.g, 0., 1. ); }`);
-  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) }, iv: { value: new THREE.Matrix4() }, paint: { value: 0 }, paintAt: { value: 3 }, ink: { value: 0 }, lines: { value: 0 }, burst: { value: this.lens.burst }, pA: { value: this.lens.ca }, pB: { value: this.lens.cb }, pD: { value: this.lens.cd }, letters: { value: null }, signSize: { value: 0 }, signX: { value: 0.5 } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt; uniform mat4 iv; uniform float paint, paintAt, ink, lines; uniform vec3 pA, pB, pD; uniform vec2 burst; uniform sampler2D letters; uniform float signSize, signX; ${NOISE}
+  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) }, iv: { value: new THREE.Matrix4() }, paint: { value: 0 }, paintAt: { value: 3 }, ink: { value: 0 }, lines: { value: 0 }, burst: { value: this.lens.burst }, pA: { value: this.lens.ca }, pB: { value: this.lens.cb }, pD: { value: this.lens.cd }, letters: { value: null }, signSize: { value: 0 }, signX: { value: 0.5 }, pop: { value: 0 } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt; uniform mat4 iv; uniform float paint, paintAt, ink, lines; uniform vec3 pA, pB, pD; uniform vec2 burst; uniform sampler2D letters; uniform float signSize, signX, pop; ${NOISE}
     float ramp( float a, float x ) { float w = max( fwidth( x ), .004 ); return smoothstep( a - w, a + w, x ); }
     float n1( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * .1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
     vec3 agx( vec3 c ) { const mat3 A = mat3( .842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104 ); c = A * max( c, 0. ); c = clamp( ( log2( max( c, 1e-10 ) ) + 12.47393 ) / 16.5, 0., 1. );
@@ -95,8 +97,9 @@ export class Post {
       if ( useAo > .5 ) col *= mix( 1., texture2D( ao, vUv ).r, .85 );
       if ( useBloom > .5 ) { vec3 b = texture2D( bloom, vUv ).rgb; col += b * ( .085 + drama * .05 ); }
       col *= expo * mix( 1.06, .66, smoothstep( 4.6, 9., lin( vUv ) ) ); col = mix( col, tint * 1.6, flash * .85 );
+      col *= mix( 1., mix( .58, 1.16, hero ), pop );
       float l = dot( col, vec3( .2126, .7152, .0722 ) );
-      col = mix( vec3( l ), col, 1.08 - hurt * .45 - drama * .22 ); col *= mix( vec3( 1. ), vec3( .80, .95, 1.20 ), drama * .6 );
+      col = mix( vec3( l ), col, 1.08 + pop * ( hero * .08 - .06 ) - hurt * .45 - drama * .22 ); col *= mix( vec3( 1. ), vec3( .80, .95, 1.20 ), drama * .6 );
       float v = smoothstep( .95, .18, sqrt( r2 ) * ( 1. + drama * .35 ) ); col *= mix( .42, 1., v );
       float e = smoothstep( .10, .42, r2 + ( n1( floor( vUv * 6. ) ) - .5 ) * .01 ); col = mix( col, vec3( .16, .003, .002 ) * ( .5 + l ), e * hurt * ( .62 + .16 * sin( time * 5.2 ) ) );
       col = agx( col );
@@ -171,7 +174,7 @@ export class Post {
     f.blur.value = Math.min(1, 0.5 / 60 / Math.max(dt, 0.004)) * L.blur;
     f.shock.value = L.shock; f.hurt.value = L.hurt; f.drama.value = L.drama; f.flash.value = L.flash; f.black.value = L.black; f.focus.value = L.focus; f.focusAt.value = L.focusAt;
     f.nf.value.set(cam.near, cam.far);
-    f.iv.value.copy(M2); f.paint.value = L.paint; f.paintAt.value = L.paintAt; f.ink.value = L.ink; f.lines.value = L.lines; f.letters.value = L.sign; f.signSize.value = L.sign ? L.signSize : 0; f.signX.value = L.signX;
+    f.iv.value.copy(M2); f.paint.value = L.paint; f.paintAt.value = L.paintAt; f.ink.value = L.ink; f.lines.value = L.lines; f.letters.value = L.sign; f.signSize.value = L.sign ? L.signSize : 0; f.signX.value = L.signX; f.pop.value = L.pop;
     this.draw(this.final, null);
   }
 

@@ -79,7 +79,9 @@ const BOUNCE = /* glsl */ `#include <lights_fragment_maps>
 // `N` is the bumpy normal; the lights sit still relative to the eye, so the outline is always drawn.
 /** The light off the walls: cold, until a blow lights them up. One for everybody. */
 export const WALL = { value: new THREE.Vector3(0.42, 0.62, 1) };
-export const RIM_PARS = 'uniform vec3 uRim, uWall; uniform float uPower;\n';
+/** A plain white lamp over the watcher's left shoulder, for whoever they're fighting: they're never lost against the yard. None in films. */
+export const KEY = { value: new THREE.Vector3() };
+export const RIM_PARS = 'uniform vec3 uRim, uWall, uKey; uniform float uPower;\n';
 export const HERO = (shade: string) => /* glsl */ `
   float mrAO = ${shade}; reflectedLight.directDiffuse *= mix( .34, 1., smoothstep( .15, .95, mrAO ) ); reflectedLight.directSpecular *= mix( .25, 1., smoothstep( .2, .9, mrAO ) );
   { vec3 V = normalize( vViewPosition ); float nv = saturate( dot( normal, V ) ), edge = pow( 1. - nv, 2.2 ), away = smoothstep( .35, 1.1, length( vViewPosition ) );
@@ -87,7 +89,10 @@ export const HERO = (shade: string) => /* glsl */ `
     vec3 rim = uRim * smoothstep( .05, .75, a ) * ( .11 + edge * 1.6 ) * 1.5 + length( uRim ) * uWall * smoothstep( .1, .8, b ) * ( .06 + edge ) * .8;
     float boil = .7 + .5 * sin( vViewPosition.y * 26. + uTime * 17. + sin( vViewPosition.x * 31. - uTime * 9. ) * 1.6 );
     rim += uRim * uPower * edge * boil * 3.2;
-    reflectedLight.directSpecular += rim * mix( .3, 1., mrAO ) * ( .20 + diffuseColor.rgb * 1.3 ) * away; }`;
+    reflectedLight.directSpecular += rim * mix( .3, 1., mrAO ) * ( .20 + diffuseColor.rgb * 1.3 ) * away;
+    // (Less of it on pale skin, or its shapes wash out.)
+    float kd = dot( normal, vec3( -.62, .60, .505 ) );
+    reflectedLight.directDiffuse += uKey * diffuseColor.rgb * smoothstep( .08, .95, kd ) * mix( 1.15, .22, smoothstep( .06, .42, dot( diffuseColor.rgb, vec3( .3, .6, .1 ) ) ) ) * mix( .25, 1., smoothstep( .2, .95, mrAO ) ) * away; }`;
 
 /**
  * Marks whatever is drawn with this as part of a fighter, for the last pass (`post.ts`): 4 where a picture's see-through
@@ -115,7 +120,7 @@ export function skinMaterial(maps: Maps, state: SkinState, tile: number, damage?
   if (mat.aoMap) mat.aoMap.channel = 0;
   mat.defines = { ...mat.defines, MR_SKIN: '', ...(maps.e ? { MR_GLOW: '' } : {}), ...(damage ? { MR_DAMAGE: '' } : {}), ...(tile === 9 ? { MR_CLIP: '' } : {}) };
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, state, { uWall: WALL, uMicro: { value: microTexture() }, uTile: { value: tile }, uGlowMap: { value: maps.e ?? null }, uDamage: { value: damage ?? null } });
+    Object.assign(sh.uniforms, state, { uWall: WALL, uKey: KEY, uMicro: { value: microTexture() }, uTile: { value: tile }, uGlowMap: { value: maps.e ?? null }, uDamage: { value: damage ?? null } });
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', () =>
         `${RIM_PARS}uniform sampler2D uMicro; uniform float uSweat, uHurt, uGlow, uTime, uTile, uFlash, uNear;
@@ -173,7 +178,7 @@ export function gearMaterial(maps: Maps, state?: SkinState, opts: Partial<THREE.
   const mat = new THREE.MeshStandardMaterial({ map: maps.c, normalMap: maps.n, aoMap: maps.m, roughnessMap: maps.m, metalnessMap: maps.m, roughness: 1, metalness: 1, side: THREE.DoubleSide, ...opts });
   if (state) {
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uHead: state.uHead, uRim: state.uRim, uWall: WALL, uPower: state.uPower, uGlowMap: { value: maps.e ?? null } });
+      Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uHead: state.uHead, uRim: state.uRim, uWall: WALL, uKey: KEY, uPower: state.uPower, uGlowMap: { value: maps.e ?? null } });
       sh.fragmentShader = sh.fragmentShader
         .replace('void main() {', `${RIM_PARS}uniform float uGlow, uTime, uNear; uniform vec4 uHead;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( ! gl_FrontFacing && length( vViewPosition ) < .5 ) discard;\n if ( length( vViewPosition ) < uNear || distance( - vViewPosition, uHead.xyz ) < uHead.w || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
  if ( uNear > .35 && ( length( vViewPosition ) - uNear ) / .16 < fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ) ) discard;`);
@@ -270,7 +275,7 @@ export function hairMaterial(state: SkinState, color: THREE.ColorRepresentation,
   const m = new THREE.MeshStandardMaterial({ map: strandTexture(), color, roughness: rough, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.35, vertexColors: true, envMapIntensity: 0.25 });
   m.alphaToCoverage = true;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uRim: state.uRim, uWall: WALL, uPower: state.uPower, uTime: state.uTime });
+    Object.assign(sh.uniforms, { uRim: state.uRim, uWall: WALL, uKey: KEY, uPower: state.uPower, uTime: state.uTime });
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${RIM_PARS}uniform float uTime;\nvoid main() {`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${HERO('( .35 + .65 * vColor.r )')}`)

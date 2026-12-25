@@ -6,6 +6,7 @@ import { textureLimit } from './model.ts';
 import { Actor, damp } from './actor.ts';
 import { Fx } from './fx.ts';
 import { Ink, PAINT } from './ink.ts';
+import { KEY } from './looks.ts';
 import { Post } from './post.ts';
 import type { Quality } from './quality.ts';
 import { POWERS } from './powers.ts';
@@ -23,6 +24,7 @@ const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxis
 /** While these last, your eyes go back to your opponent. */
 /** The name of their super, broken into lines for the big letters. */
 const shout = (id: FighterId) => { const w = moveOf(id, 'sup').name.toUpperCase().split(' '); return w.length > 2 ? `${w.slice(0, -1).join(' ')}|${w[w.length - 1]}` : w.join('|'); };
+const REELING = new Set(['hit', 'stagger', 'crumple', 'air']);
 const DRAWN = new Set(['atk', 'cast', 'thr', 'thrown', 'hit', 'stagger', 'crumple', 'air', 'parry', 'ko', 'dizzy', 'win']);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0], dash: [0.4, 0], duck: [0.9, 0], blk: [0.45, 0], bstun: [0.55, 0.06], parry: [0.45, 0.04], atk: [0.42, 0.05], cast: [0.4, 0.03], thr: [0.6, 0.12], hit: [0.75, 0.2], stagger: [0.8, 0.24], crumple: [0.95, 0.3], air: [1, 0.55], down: [1, 0.6], getup: [1, 0.35], thrown: [1, 0.6], ko: [1, 0.8], tech: [0.6, 0.05], dizzy: [0.9, 0.35], win: [0.6, 0.1], intro: [0.5, 0] };
@@ -60,6 +62,8 @@ export class World {
   private painting = 0;
   private inking = 0;
   private painter = 0;
+  /** How much further the paint behind a combo jumps out, just after a hit. */
+  private swell = 0;
   private lines = 0;
   private punch = 0;
   private black = 1;
@@ -195,7 +199,7 @@ export class World {
           this.shock = Math.max(this.shock, heavy ? 1 : 0.6); this.hurt = Math.min(1, this.hurt + (e.d ?? 20) / 130);
           if (heavy) this.flash = 0.02;
         } else this.bump(heavy ? 1.2 : 0.4, 0, 0);
-        this.hype = Math.min(1, this.hype + (heavy ? 0.2 : 0.06));
+        this.hype = Math.min(1, this.hype + (heavy ? 0.2 : 0.06)); this.swell = heavy ? 0.2 : 0.1;
         // The last blow of a super: everything stops, and it's seen from the side, in front of its own name.
         if (e.mv === 'sup' && s.phase === 'fight' && s.stop > 20) { this.setShot('side', e.who); this.painter = e.who; this.painting = 0.7; this.inking = 0.1; this.flash = 0.3; this.hype = 1; this.wave(p, e.who, 1.3); }
         break;
@@ -374,7 +378,7 @@ export class World {
       eye.y += br;
       // Look at them: mostly the face and chest, following a body that goes down.
       const near = Math.max(0, Math.min(1, 1.9 - Math.hypot(op.chest.x - eye.x, op.chest.z - eye.z)));
-      const want = C.copy(op.headAt).lerp(op.chest, 0.5 - near * 0.34).lerp(D.set(at[1 - me].x, 1.25, at[1 - me].z), 0.35 - near * 0.2);
+      const want = C.copy(op.headAt).lerp(op.chest, 0.5 - near * 0.34).lerp(D.set(at[1 - me].x, 1.25 + at[1 - me].y * 0.8, at[1 - me].z), 0.35 - near * 0.2);
       if (this.lastSt === '') this.aim.copy(want);
       this.aim.lerp(want, 1 - Math.exp(-dt * 13));
       this.lastSt = p.st;
@@ -401,7 +405,7 @@ export class World {
       Q3.copy(Q1);
       Q1.slerp(Q2, rr);
       // Being thrown spins your head about, but whoever is doing it stays in sight.
-      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : p.st === 'down' || p.st === 'getup' ? 0.2 : 0.7, turned = Q1.angleTo(Q3);
+      const most2 = p.st === 'air' ? 0.1 : p.st === 'thrown' ? 0.24 : p.st === 'down' || p.st === 'getup' ? 0.2 : 0.7, turned = Q1.angleTo(Q3);
       if (turned > most2) Q1.rotateTowards(Q3, turned - most2);
       // Whatever happens to you, they stay in the clear part of the picture: not under the ability buttons, not off the side. Unless you look away.
       {
@@ -409,7 +413,7 @@ export class World {
         const low = Math.atan2(v.y, Math.hypot(v.x, v.z)), side = Math.atan2(v.x, -v.z), tilt = Math.asin(clamp(D.set(0, 0, -1).applyQuaternion(Q1).y, -1, 1));
         // (Rounded off, so it leans in rather than switching on.)
         const bend = (x: number) => 0.06 * Math.log1p(Math.exp(clamp(x / 0.06, -20, 20)));
-        const down = Math.max(-bend(-low - 0.24), Math.min(0, -0.98 - tilt)) * mind, over = Math.sign(side) * Math.min(0.6, bend(Math.abs(side) - 0.42)) * mind, k = cut ? 1 : 1 - Math.exp(-10 * dt);
+        const down = Math.max(-bend(-low - (p.st === 'air' ? 0.08 : 0.24)), Math.min(0, -0.98 - tilt)) * mind, over = Math.sign(side) * Math.min(0.6, bend(Math.abs(side) - 0.42)) * mind, k = cut ? 1 : 1 - Math.exp(-10 * dt);
         this.keep.x += (down - this.keep.x) * k; this.keep.y += (over - this.keep.y) * k;
         Q1.multiply(Q3.setFromAxisAngle(D.set(0, 1, 0), -this.keep.y)).multiply(Q3.setFromAxisAngle(D.set(1, 0, 0), this.keep.x));
       }
@@ -465,10 +469,15 @@ export class World {
     // Paint: close-ups, knockouts, the select screen and the winner stand in front of their own colours instead of the yard.
     const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || sk === 'win' || sk === 'fall' || sk === 'side';
     // A super that's landing keeps the paint up until its last blow.
-    P.forEach((p, i) => { const o = P[1 - i]; if (o && p.st === 'atk' && p.mv === 'sup' && s.phase === 'fight' && (o.st === 'hit' || o.st === 'stagger' || o.st === 'crumple' || o.st === 'air')) { this.painter = i; this.painting = Math.max(this.painting, 0.22); } });
+    P.forEach((p, i) => { const o = P[1 - i]; if (o && p.st === 'atk' && p.mv === 'sup' && s.phase === 'fight' && REELING.has(o.st)) { this.painter = i; this.painting = Math.max(this.painting, 0.22); } });
     if (posed && this.shot) this.painter = sk === 'fall' ? 1 - this.shot.who : this.shot.who;
     this.painting = Math.max(0, this.painting - dt); this.inking = Math.max(0, this.inking - dt);
-    L.paint = damp(L.paint, posed || this.painting > 0 ? 1 : 0, posed || this.painting > 0 ? 9 : 4.5, dt); if (L.paint < 0.03 && !posed && !this.painting) L.paint = 0;
+    // A long combo paints the cage by itself: a burst behind whoever's taking it, bigger with every hit.
+    const full = posed || this.painting > 0, prey = s.phase === 'fight' && !full && P.length > 1 ? P.findIndex((p) => p.combo > 2 && REELING.has(p.st)) : -1;
+    if (prey >= 0) this.painter = 1 - prey;
+    this.swell = damp(this.swell, 0, 7, dt);
+    const roused = prey < 0 ? 0 : Math.min(0.7, 0.3 + 0.06 * (P[prey].combo - 3)) + this.swell;
+    L.paint = damp(L.paint, full ? 1 : roused, full ? 9 : roused > L.paint ? 14 : 4.5, dt); if (L.paint < 0.03 && !full && !roused) L.paint = 0;
     L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
     L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
     // The letters come at you, land behind them, and creep closer.
@@ -486,10 +495,12 @@ export class World {
     // "Behind" starts just past whoever's furthest from the eye, if they're in the picture at all.
     let deep = 0; for (const [i, ac] of actors.entries()) if (sk === 'side' || sk === 'orbit' || sk === 'fall' || (sk ? i === this.shot!.who : i !== me)) deep = Math.max(deep, B.copy(ac.chest).sub(this.cam.position).dot(this.cam.getWorldDirection(C)) + (sk === 'face' ? 0.55 : 0.85));
     L.paintAt = deep || 3;
+    const lit = fp || sk === 'side' ? 1 : 0;
+    L.pop = lit; KEY.value.set(0.96, 0.97, 1).multiplyScalar(1.05 * lit * (0.25 + 0.75 * this.dark));
     const mid = actors[sk ? Math.min(this.shot!.who, actors.length - 1) : fp ? 1 - me : 0];
     if (mid) { B.copy(mid.chest).lerp(mid.headAt, sk === 'face' ? 1 : 0.35).project(this.cam); L.burst.set(clamp(B.x * 0.5 + 0.5, 0.05, 0.95), clamp(B.y * 0.5 + 0.5, 0.1, 0.95)); }
     const show = sk === 'pose' ? 1.15 : 1;
-    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); rm.multiplyScalar((fp && i === me ? 0.35 : 1) * show * (0.35 + 0.65 * this.dark)); });
+    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); rm.multiplyScalar((fp ? (i === me ? 0.35 : 1.2) : 1) * show * (0.35 + 0.65 * this.dark)); });
     L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
     this.draw(dt);
   }
