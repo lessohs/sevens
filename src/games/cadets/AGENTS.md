@@ -1,8 +1,9 @@
 # CADETS (agent instructions)
 
-A single-player arcade racer/shooter set in 2500. You're a cadet in a repulsor racer flying down a road through four
-worlds against the seven other cadets in your class, dodging (hop, dive, roll), shooting down "the Exalted" (fallen superheroes), and chasing track records.
-Stay in this folder (plus `tests/cadets*.test.ts`). Everything on screen and every sound is made by code: no image, model
+An arcade racer set in 2500. You're a cadet in a repulsor racer flying down a road through four worlds, dodging (hop, dive, roll, bubble)
+and firing missiles at "the Exalted" (fallen superheroes). Two ways to play, as the owner asked on 24 Dec 2026: **the Daily**, one endless road a
+day, the same for everyone, faster until you die; and **time trials** at normal pace against your friends' ghosts.
+Stay in this folder (plus `tests/cadets*.test.ts`), except for crews (below). Everything on screen and every sound is made by code: no image, model
 or audio files, and nothing borrowed from an existing franchise (names, characters, ships, logos, music). When you design a
 villain, check it can't be mistaken for somebody's: we changed three for that reason.
 
@@ -63,7 +64,27 @@ The owner played it and found obstacles too hard to dodge, so this matters: keep
   it back in anyone's list unless he asks.
 - `HIT.mercy` is how far into something you can be before it counts. A beam's only applies while diving, or you could fly under one level.
 
-## Racing the class
+## Weapons and the bubble
+
+- Space fires missiles and there are no guns ("for now", the owner). `GUNS` stays in `craft.ts` only so what people bought is kept. `MISSILE`, and
+  `rack`/`reload` in `loadout`, are balanced so the bot beats every boss about as fast as it used to with guns; re-fly it after changing them.
+- F is the bubble (`BUBBLE`): for a moment anything that would hit you breaks on it (`Run.parry`, called from `crash`), and shots go home. In the
+  last `perfect` seconds it's a perfect parry and is ready again almost at once. A new thing that can hurt you gets this free if it goes through `crash`.
+- Auto-fire (touch's default) only fires with a target, because missiles run out. With it off, touch gets a MISSILE button.
+
+## Friends
+
+- A **crew** is a five-letter code. `src/shared/crew.ts` (rules both sides need), `src/server/crewbook.ts` (the board, pure, tested in `tests/crew.test.ts`),
+  `src/server/crew.ts` (the Durable Object and `/api/crew`), `crew.ts` here (the browser's side), FRIENDS in `menus.ts`.
+- No accounts: a browser makes up an id and a secret key, and only that key can post as that id. Times aren't checked: it's for friends.
+- Boards are named after tracks (seconds, with a packed ghost) and `day-N` (metres, last seven days kept). `App.share` sends whatever is better than the
+  board has: after a run, on opening the game, and on joining. If it fails, it goes up next time. Nothing in the game ever waits on the server for long.
+- Up to three friends' ghosts fly in a time trial (`App.gather`): the ones just quicker than you first. `target` is who the gap is measured against.
+
+## Racing the class (resting)
+
+The owner wanted only time trials for now, so nothing in the menus starts a race against the seven computer cadets. It all still works and is tested:
+`App.fly(def, false)`, or `C.load('skyline')` in dev.
 
 - `new Run(def, kit, 'race', tutorial, level)`: a `level` (0 Cadet, 1 Ace, 2 Legend) makes `run.field`; `null` is time attack, a hunt
   or Survival, and must fly exactly as it did before there were rivals (the medals depend on it). FLY and RACE start races on
@@ -82,14 +103,15 @@ The owner played it and found obstacles too hard to dodge, so this matters: keep
 - After changing pacing, fly whole races headless at every level with good and bad pilots before trusting it: the bot at any
   skill flies far better than most people, so also try one that never boosts and one whose stick is wrong half the time.
 
-## The Daily Run
+## The Daily
 
-- Everything about a day comes from `dailyFor(n)`, and `n` from the date on the player's own calendar (`dayOf`). No server, no clock
-  inside. **Changing anything `dailyFor` reads (the order of `TRACKS`, `CRAFT`, `GUNS`, `PERKS`, `TWISTS`, the course builder) changes every
-  day's event**, today's included, so two friends on different versions fly different runs. Do it knowingly.
-- A run counts for the day it was started on. The streak is worked out from the log, not kept as a number, so a wrong clock can't spoil it.
-- Medals are the event's own gold times measured factors (`PAR`). After changing flight, craft or twists run the tests: they fly ninety days.
-- As many goes as you like (it's a time trial; the first go is remembered and goes in the text you copy). It has its own book in the save.
+- One endless road a day: `dailyFor(n)` for the day, `dailyStage(D, k)` for each ten-kilometre stretch, built by `survivalStage` plus the day's twists.
+  `n` comes from the player's own calendar (`dayOf`). **Changing anything these read changes every day's road**, so friends on different versions fly
+  different ones. Do it knowingly.
+- It ends when you do. `CLIMB` is the difficulty: faster with every kilometre, harder hits every stretch, a shield that mends slower and slower.
+  Measured with simulated players: about 2 minutes for a struggling one, 5 for a new one, 7 for a strong one. Real people do worse than bots.
+- Medals are distances (`REACH`), the same every day. It has its own book in the save (`DailyBook`, metres). `save.survival` is the furthest ever.
+- A go counts for the day it was started on. The row of days is worked out from the log, so a wrong clock can't spoil it.
 
 ## Replays
 
@@ -181,18 +203,18 @@ priority: a prompt beats an announcement, which beats a callout (`RANK`); when i
 ## Testing
 
 `npm test` runs `tests/cadets.test.ts` (sums), `tests/cadets-sim.test.ts` (flying) and `tests/cadets-race.test.ts` (the class, streaks), `tests/cadets-scenes.test.ts` (set pieces), `tests/cadets-daily.test.ts` (dates, medals, old saves),
-`tests/cadets-replay.test.ts` (replays, cameras, automatic quality), `tests/cadets-assist.test.ts` (dodge assist, lanes through walls), `tests/cadets-glide.test.ts` (even motion at any frame rate).
+`tests/cadets-replay.test.ts` (replays, cameras, automatic quality), `tests/cadets-assist.test.ts` (dodge assist, lanes through walls), `tests/cadets-glide.test.ts` (even motion at any frame rate), `tests/cadets-parry.test.ts` (missiles, the bubble).
 
 In `npm run dev`, `dev.ts` puts `window.__cadets` on `/play/cadets` (never in the built site). `?tier=low|medium|high|ultra` pins the
 graphics level, `?bot` turns the autopilot on. With no graphics card, hold the loop and draw single frames:
 
 ```js
 const C = __cadets; C.hold(); await C.load('skyline'); C.bot(true);
-await C.load('skyline', true);           // time attack: no class
+await C.load('skyline', true);           // the time trial (without `true`: against the computer cadets)
 C.jump(4200); C.go(3); C.draw();        // jump to 4200 m, fly 3 s without drawing, draw one frame (returns draw calls)
 C.foe('volta', 'strikes'); C.go(3); C.draw();
 C.scene(0, 1000);                       // wind the track's first set piece back and stand 1000 m short of it
-C.app.flyDaily(12);                     // day 12's Daily Run
+await C.daily(12);                      // day 12's endless road
 C.hangar(2);                            // the menus' background
 ```
 

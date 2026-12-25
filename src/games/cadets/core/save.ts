@@ -4,7 +4,7 @@
 
 import type { Assist } from './assist.ts';
 import { CRAFT, GUNS, NO_LEVELS, PAINTS, PERKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId, type GunId, type Levels, type PerkId, type UpgradeId } from './craft.ts';
-import { freshDaily, KEEP, logDay, type DailyBook } from './daily.ts';
+import { freshDaily, KEEP, logDay, reachMedal, type DailyBook } from './daily.ts';
 import type { Level } from './roster.ts';
 import { TRACKS, type TrackDef } from './tracks.ts';
 
@@ -36,6 +36,7 @@ export interface Save {
   levels: Levels;
   best: Record<string, Best>;
   race: Record<string, RaceBest>;
+  /** The furthest you've ever got on any Daily (it began as Survival, a mode of its own). */
   survival: { dist: number; score: number; stage: number };
   /** The Daily Run's own book. */
   daily: DailyBook;
@@ -128,9 +129,10 @@ export function parseSave(text: string | null): Save {
   const log = bag(dy.log);
   for (const k of Object.keys(log).filter((k) => /^-?\d{1,7}$/.test(k)).map(Number).sort((a, b) => b - a).slice(0, KEEP)) {
     const d = bag(log[k]);
-    const t = num(d.t, 0);
-    if (t <= 0) continue;
-    s.daily.log[k] = { t, m: Math.floor(num(d.m, 0, 3)) as Medal, first: num(d.first, 0) || t, goes: Math.max(1, Math.floor(num(d.goes, 1, 9999))) };
+    // On its very first day the Daily was a timed race: that day still counts toward the row, with no distance.
+    const far = num(d.d, 0);
+    if (far <= 0 && num(d.t, 0) <= 0) continue;
+    s.daily.log[k] = { d: far, m: Math.floor(num(d.m, 0, 3)) as Medal, first: far > 0 ? num(d.first, 0) || far : 0, goes: Math.max(1, Math.floor(num(d.goes, 1, 9999))) };
   }
   s.daily.best = Math.floor(num(dy.best, 0));
   s.daily.total = Math.max(Object.keys(s.daily.log).length, Math.floor(num(dy.total, 0)));
@@ -271,26 +273,19 @@ export function bankField(s: Save, t: TrackDef, r: { time: number; place: number
   return { ...pay(s, credits, xp, r.kills), medal: 0, newMedal: false, record, scoreRecord, prev: old?.time ?? 0, place: r.place, prevPlace: old?.place ?? 0, firstWin };
 }
 
-/** Banks a Daily Run for the day it was started on. It has its own book: a borrowed craft on an odd road isn't your record there. */
-export function bankDaily(s: Save, n: number, t: TrackDef, r: { time: number; score: number; kills: number }): Outcome {
-  const medal = medalFor(t, r.time);
-  const was = logDay(s.daily, n, r.time, medal);
+/** Banks a go at the Daily for the day it was started on, and the furthest you've ever been on any of them. */
+export function bankDaily(s: Save, n: number, r: { dist: number; stage: number; score: number; kills: number }): Outcome {
+  const medal = reachMedal(r.dist);
+  const was = logDay(s.daily, n, r.dist, medal);
   const newMedal = medal > was.prevMedal;
-  let credits = Math.round(r.score * PAY.perPoint) + PAY.finish;
+  const old = s.survival;
+  const scoreRecord = r.score > old.score;
+  s.survival = { dist: Math.max(old.dist, r.dist), score: Math.max(old.score, r.score), stage: Math.max(old.stage, r.stage) };
+  let credits = Math.round(r.score * PAY.perPoint);
   if (was.first) credits += PAY.daily;
   if (newMedal) credits += PAY.dailyMedal[medal] - PAY.dailyMedal[was.prevMedal];
-  const xp = Math.round(r.score * PAY.xpScore) + PAY.xpFinish + (was.first ? 100 : 0) + (newMedal ? medal * 40 : 0);
-  return { ...pay(s, credits, xp, r.kills), medal, newMedal, record: was.best, scoreRecord: false, prev: was.prev };
-}
-
-export function bankSurvival(s: Save, r: { dist: number; score: number; stage: number; kills: number }): Outcome {
-  const old = s.survival;
-  const record = r.dist > old.dist;
-  const scoreRecord = r.score > old.score;
-  const prev = old.dist;
-  s.survival = { dist: Math.max(old.dist, r.dist), score: Math.max(old.score, r.score), stage: Math.max(old.stage, r.stage) };
-  const credits = Math.round(r.score * PAY.perPoint) + (record && prev > 0 ? PAY.record : 0);
-  return { ...pay(s, credits, Math.round(r.score * PAY.xpScore + r.dist / 250), r.kills), medal: 0, newMedal: false, record, scoreRecord, prev };
+  const xp = Math.round(r.score * PAY.xpScore + r.dist / 250) + (was.first ? 100 : 0) + (newMedal ? medal * 40 : 0);
+  return { ...pay(s, credits, xp, r.kills), medal, newMedal, record: was.best, scoreRecord, prev: was.prev };
 }
 
 function pay(s: Save, credits: number, xp: number, kills: number) {

@@ -1,16 +1,19 @@
-// The site's only server code: online rooms for the games (src/games/<id> calling api.party). Everything else on the
-// site is static files that Cloudflare serves without running this (see run_worker_first in wrangler.jsonc).
+// The site's only server code: online rooms for the games (src/games/<id> calling api.party) and crews (friends sharing
+// best times, /api/crew, see crew.ts). Everything else on the site is static files that Cloudflare serves without running this (see run_worker_first in wrangler.jsonc).
 
+import { crewApi, type Crew } from './crew.ts';
 import type { Directory } from './directory.ts';
 import type { PartyRoom } from './partyroom.ts';
 import { isGameId } from '../shared/party.ts';
 
+export { Crew } from './crew.ts';
 export { Directory } from './directory.ts';
 export { PartyRoom } from './partyroom.ts';
 
 export interface Env {
   PARTY: DurableObjectNamespace<PartyRoom>;
   DIRECTORY: DurableObjectNamespace<Directory>;
+  CREW: DurableObjectNamespace<Crew>;
 }
 
 /** Sockets must come from this site's own pages (a browser always sends Origin on a WebSocket). */
@@ -84,6 +87,10 @@ export default {
     if (url.pathname === '/api/parties') {
       const game = url.searchParams.get('game');
       return isGameId(game) ? Response.json(await env.DIRECTORY.getByName(`party:${game}`).listParties()) : Response.json([]);
+    }
+    if (/^\/api\/crew(\/|$)/.test(url.pathname)) {
+      if (req.method !== 'GET' && !sameOrigin(req, url)) return new Response('Bad origin', { status: 403 });
+      return crewApi(req, url, env.CREW, clientIp(req));
     }
     if (url.pathname === '/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected websocket', { status: 426 });

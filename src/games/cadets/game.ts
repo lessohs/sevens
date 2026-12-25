@@ -1,10 +1,10 @@
 // CADETS, put together: the loop, the menus over the live hangar, loading, a run from countdown to results, pausing,
-// Survival's warps between worlds, and choosing a graphics level this machine can hold.
+// the Daily's warps between worlds, and choosing a graphics level this machine can hold.
 
 import type { GameApi } from '../types.ts';
 import { assist } from './core/assist.ts';
 import { loadout, type CraftId, type Loadout } from './core/craft.ts';
-import { dailyFor, dayOf, type Daily } from './core/daily.ts';
+import { dailyFor, dailyStage, dayOf, type Daily } from './core/daily.ts';
 import type { AnyFoe } from './core/foes.ts';
 import { Glide } from './core/glide.ts';
 import { clamp, damp, smooth } from './core/math.ts';
@@ -13,11 +13,12 @@ import { LEVELS } from './core/roster.ts';
 import { Tape, trim } from './core/replay.ts';
 import { DT, Run, TEMPO, type Ev } from './core/run.ts';
 import {
-  bankDaily, bankField, bankRace, bankSurvival, buy, buyLevel, ghostAt, ghostTime, loadGhost, loadSave, loadSettings, medalFor, storeGhost, storeSave, storeSettings,
+  bankDaily, bankField, bankRace, buy, buyLevel, ghostAt, ghostTime, loadGhost, loadSave, loadSettings, medalFor, storeGhost, storeSave, storeSettings,
   type Ghost, type Save, type Settings,
 } from './core/save.ts';
 import { Track } from './core/track.ts';
-import { survivalStage, type TrackDef } from './core/tracks.ts';
+import { TRACKS, type TrackDef } from './core/tracks.ts';
+import { Crew } from './crew.ts';
 import { Controls } from './input.ts';
 import type { Stage } from './render/stage.ts';
 import { View } from './render/view.ts';
@@ -25,7 +26,7 @@ import { Photo } from './photo.ts';
 import { faithful, Replayer } from './replayer.ts';
 import { Sound } from './audio/sound.ts';
 import { btn, el } from './ui/dom.ts';
-import { Hud } from './ui/hud.ts';
+import { GHOSTS, Hud, type Chaser } from './ui/hud.ts';
 import { Menus, type Host } from './ui/menus.ts';
 import { ReplayBar } from './ui/studio.ts';
 import './ui/cadets.css';
@@ -56,6 +57,9 @@ function sorry(title: string, text: string, ...acts: HTMLElement[]): HTMLElement
   return el('div', 'cx-lost', '', el('div', '', '', el('h2', '', title), el('p', '', text), ...acts));
 }
 
+type Chase = Chaser & { ghost: Ghost; v: number; pose: Float32Array; hint: { i: number } };
+const CHASE_COLOURS = ['#4fe0ff', '#ff8adf', '#c9f24b'];
+
 export class App implements Host {
   readonly box = el('div', 'cadets');
   readonly save: Save = loadSave();
@@ -77,17 +81,18 @@ export class App implements Host {
   private evAt = 0;
   private offs: (() => void)[] = [];
   private gone = false;
-  private ghost: Ghost | null = null;
-  private ghostHint = { i: 0 };
-  private ghostP = new Float32Array(4);
+  readonly crew: Crew;
+  /** Who's flying along: your own best, and friends'. */
+  private chasers: Chase[] = [];
+  /** The one you're measured against. */
+  private target: Chase | null = null;
+  private poses: (Float32Array | null)[] = [];
   private gap = NaN;
   private slow = 1;
   private slowT = 0;
-  private seed = 0;
-  /** The Daily Run being flown, and today's best go at it (its ghost and splits last as long as the page does). */
+  /** The Daily being flown. */
   private day: Daily | null = null;
-  private dayBest: { n: number; ghost: Ghost; time: number; splits: number[] } | null = null;
-  /** The next Survival stage, being built while you're in the warp. */
+  /** The next stretch of its road, being built while you're in the warp. */
   private nextStage: { gen: Generator<number, Stage, void>; def: TrackDef; track: Track; stage: Stage | null; ready: boolean; t: number } | null = null;
   private fade = el('div', 'cx-fade');
   /** What's known about this machine, and the one keeping it smooth. */
@@ -133,9 +138,12 @@ export class App implements Host {
     this.controls = new Controls(this.box, api, this.settings, this.touch);
     this.hud = new Hud(this.controls, () => this.pause());
     this.view.signs = this.hud.signs = this.settings.signs;
+    this.crew = new Crew(api.name);
+    this.crew.onChange = () => this.menus.crewChanged();
     this.menus = new Menus(this);
     this.box.append(this.hud.root, this.menus.root, this.fade);
     this.box.classList.toggle('touch', this.touch);
+    this.box.classList.toggle('nofire', !this.settings.autofire);
     this.hud.onTold = (k) => this.tell(k);
     this.controls.onPause = () => this.pause();
     this.controls.onRestart = () => this.mode === 'run' && this.restart();
@@ -186,7 +194,10 @@ export class App implements Host {
     on(window, 'pointerup', () => (dragX = NaN));
     this.size();
     this.view.openHangar(this.save.craft, this.save.paint);
-    this.menus.open('home');
+    const code = (q.get('crew') ?? '').toUpperCase();
+    if (code && code !== this.crew.code) this.menus.invited(code);
+    else this.menus.open('home');
+    void this.crew.refresh().then(() => this.share(), () => {});
     api.setMenuNav(true);
     if (import.meta.env.DEV) void import('./dev.ts').then((m) => !this.gone && m.install(this, q));
     this.last = performance.now();
@@ -292,6 +303,7 @@ export class App implements Host {
     this.view.hangar?.setCraft(this.save.craft, this.save.paint);
   }
   setsChanged() {
+    this.box.classList.toggle('nofire', !this.settings.autofire);
     this.view.signs = this.hud.signs = this.settings.signs;
     storeSettings(this.settings);
     this.sound.setVolumes(this.settings.music, this.settings.sfx);
@@ -330,30 +342,54 @@ export class App implements Host {
     const s = this.save;
     return loadout(s.craft, s.gun, s.perk, s.levels);
   }
-  /** Sprints are races against the class; a hunt is you and the boss (see AGENTS.md). `solo` is time attack. */
-  fly(def: TrackDef, solo = false) {
+  /**
+   * A time trial: the road, the clock, and the ghosts of you and your friends. `solo` false puts the seven computer cadets
+   * back on it (nothing in the menus asks for that now; see AGENTS.md).
+   */
+  fly(def: TrackDef, solo = true) {
     this.day = null;
     const level = solo || def.kind === 'hunt' ? null : this.settings.level;
     void this.begin(def, new Run(def, this.kit(), 'race', def.id === 'skyline' && !this.save.taught, level));
   }
-  /** Today's event, in the loaner. It belongs to the day it's started on, however late it finishes. */
+  /** Today's endless road, in the loaner. A go belongs to the day it's started on, however late it ends. */
   flyDaily(n = dayOf(new Date())) {
     const D = (this.day = dailyFor(n));
-    void this.begin(D.def, new Run(D.def, D.kit, 'race'));
+    void this.begin(D.def, new Run(D.def, D.kit, 'survival'));
   }
   /** What you're sitting in: yours, or the day's. */
   private ride(): { craft: CraftId; paint: string } {
     return this.day ?? this.save;
   }
-  private ghostFor(def: TrackDef): Ghost | null {
-    if (!this.day) return loadGhost(def.id);
-    return this.dayBest?.n === this.day.n ? this.dayBest.ghost : null;
+
+  /** Your best and up to three friends' on this track. Friends come off the server, but never hold the race up for long. */
+  private async gather(def: TrackDef): Promise<Chase[]> {
+    const chase = (name: string, color: string, mine: boolean, ghost: Ghost, v: number): Chase => ({ name, color, mine, ghost, v, at: null, ahead: false, pose: new Float32Array(4), hint: { i: 0 } });
+    const best = this.save.best[def.id]?.time ?? 0;
+    const own = loadGhost(def.id);
+    const out = own && best ? [chase('YOU', '#ffcf4d', true, own, best)] : [];
+    const mates = await Promise.race([this.crew.rivals(def.id, best || Infinity, GHOSTS - 1), rest(4500).then(() => [])]);
+    return [...out, ...mates.map((m, i) => chase(m.name, CHASE_COLOURS[i], false, m.ghost, m.v))];
   }
-  survive() {
-    this.day = null;
-    this.seed = (Math.random() * 0x7fffffff) | 0;
-    const def = survivalStage(this.seed, 0);
-    void this.begin(def, new Run(def, this.kit(), 'survival'));
+  private setChasers(list: Chase[]) {
+    this.chasers = list;
+    this.poses = list.map(() => null);
+    this.view.setGhosts(list.map((c) => c.ghost));
+    // Measured against whoever is next to beat: the slowest friend who's quicker than you, or your own best.
+    const best = list.find((c) => c.mine)?.v ?? Infinity;
+    const quicker = list.filter((c) => !c.mine && c.v < best).sort((a, b) => b.v - a.v);
+    this.target = quicker[0] ?? list[0] ?? null;
+  }
+  /** Sends the crew any best of yours they haven't got: a new one, or old ones when you've just joined. */
+  async share(): Promise<void> {
+    if (!this.crew.code) return;
+    const mine: Parameters<Crew['post']>[0] = [];
+    for (const t of TRACKS) {
+      const b = this.save.best[t.id];
+      if (b) mine.push({ board: t.id, v: b.time, ghost: loadGhost(t.id) });
+    }
+    const n = dayOf(new Date());
+    for (const k of [n - 1, n]) if (this.save.daily.log[k]?.d) mine.push({ board: `day-${k}`, v: this.save.daily.log[k].d, ghost: null });
+    await this.crew.post(mine.filter((m) => m.board !== 'day-0'));
   }
 
   /** Builds the world a slice at a time behind the loading card, warms its shaders, then rolls. */
@@ -363,7 +399,8 @@ export class App implements Host {
     this.mode = 'loading';
     this.def = def;
     this.controls.on = false;
-    this.menus.open('loading', { def, title: run.mode === 'survival' ? 'SURVIVAL' : this.day ? `DAILY RUN #${this.day.n}` : def.name, sub: this.day ? `${def.name}  //  ${this.day.twists.map((t) => t.name).join(' + ')}` : run.mode === 'survival' ? 'THE ROAD DOESN’T END' : run.field ? `${def.place}  //  ${LEVELS[run.field.level]} CLASS` : def.kind === 'sprint' ? `${def.place}  //  TIME ATTACK` : def.place });
+    this.menus.open('loading', { def, title: this.day ? `THE DAILY #${this.day.n}` : def.name, sub: this.day ? `THE ROAD DOESN’T END  //  ${this.day.twists.map((t) => t.name).join(' + ')}` : run.field ? `${def.place}  //  ${LEVELS[run.field.level]} CLASS` : `${def.place}  //  TIME TRIAL` });
+    const chasers = run.mode === 'race' && !run.field ? this.gather(def) : Promise.resolve([]);
     this.wake();
     this.sound.music?.mood(0, false, 1);
     const stale = () => this.gone || job !== this.job;
@@ -385,8 +422,9 @@ export class App implements Host {
     this.view.show(step.value);
     const ride = this.ride();
     this.view.setCraft(ride.craft, ride.paint);
-    this.ghost = run.mode === 'race' && !run.field ? this.ghostFor(def) : null;
-    this.view.setGhost(this.ghost);
+    const along = await chasers;
+    if (stale()) return;
+    this.setChasers(along);
     await rest(0);
     if (stale()) return;
     this.menus.progress(0.8);
@@ -406,8 +444,8 @@ export class App implements Host {
     const def = run.def;
     this.dropShow();
     this.run = run;
-    const seed = this.seed;
-    this.tape = new Tape({ def, kit: run.kit, mode: run.mode, tutorial: run.tutorial, level: run.field?.level ?? null, introLen: intro, next: (s) => survivalStage(seed, s) });
+    const day = this.day;
+    this.tape = new Tape({ def, kit: run.kit, mode: run.mode, tutorial: run.tutorial, level: run.field?.level ?? null, introLen: intro, next: day ? (k) => dailyStage(day, k) : undefined });
     run.introLen = intro;
     this.evAt = 0;
     this.acc = 0;
@@ -415,12 +453,17 @@ export class App implements Host {
     this.slow = 1;
     this.slowmo = 0;
     this.nextStage = null;
-    this.ghostHint.i = 0;
+    for (const c of this.chasers) {
+      c.hint.i = 0;
+      c.ahead = false;
+      c.at = null;
+    }
     this.gap = NaN;
     this.view.post.feel.white = 0;
     this.view.reset(run);
-    const best = run.field ? undefined : this.day ? (this.dayBest?.n === this.day.n ? this.dayBest : undefined) : this.save.best[def.id];
-    this.hud.start(run, def, run.mode === 'survival' ? this.save.survival.dist : best?.time ?? 0, run.mode === 'survival' ? [] : best?.splits ?? [], this.save.told);
+    const best = run.field ? undefined : this.save.best[def.id];
+    const marks = day ? this.crew.board(`day-${day.n}`).filter((m) => !m.you).reverse() : [];
+    this.hud.start(run, def, day ? this.save.daily.log[day.n]?.d ?? 0 : best?.time ?? 0, day ? [] : best?.splits ?? [], this.save.told, marks);
     this.controls.release();
     this.mode = 'run';
     this.menus.open('');
@@ -440,34 +483,25 @@ export class App implements Host {
     if (!r) return;
     // Over the line already: that result counts, so show it rather than throw it away.
     if (this.mode === 'run' && (r.state === 'finish' || r.state === 'dead')) return this.finish(r);
-    if (r.mode === 'survival') {
-      if (r.stage > 0 || this.nextStage) {
+    if (this.day) {
+      // Gone midnight? Yesterday's is over once you've had a go at it; if you hadn't, you still can.
+      const now = dayOf(new Date());
+      const n = now !== this.day.n && this.save.daily.log[this.day.n] ? now : this.day.n;
+      if (r.stage > 0 || this.nextStage || n !== this.day.n) {
         this.sound.engine(false);
         this.box.classList.remove('flying');
         this.dropNext();
         this.mode = 'menu';
-        return this.survive();
+        return this.flyDaily(n);
       }
-      const next = new Run(r.def, this.kit(), 'survival');
-      return this.start(next, 1.5);
-    }
-    if (this.day) {
-      // Gone midnight? Yesterday's is over once you've finished it; if you hadn't, you still can.
-      const now = dayOf(new Date());
-      if (now !== this.day.n && this.save.daily.log[this.day.n]) {
-        this.sound.engine(false);
-        this.box.classList.remove('flying');
-        this.mode = 'menu';
-        return this.flyDaily(now);
-      }
-      this.ghost = this.ghostFor(r.def);
-      this.view.setGhost(this.ghost);
-      return this.start(new Run(r.def, this.day.kit, 'race'), 1.5);
+      return this.start(new Run(this.day.def, this.day.kit, 'survival'), 1.5);
     }
     const next = new Run(r.def, this.kit(), 'race', r.def.id === 'skyline' && !this.save.taught, r.field ? this.settings.level : null);
-    if (!r.field && this.save.best[r.def.id]) {
-      this.ghost = loadGhost(r.def.id);
-      this.view.setGhost(this.ghost);
+    // Just beaten your best? That's the one to race now.
+    const own = r.field ? null : loadGhost(r.def.id);
+    const best = this.save.best[r.def.id]?.time ?? 0;
+    if (own && best && best !== this.chasers.find((c) => c.mine)?.v) {
+      this.setChasers([{ name: 'YOU', color: '#ffcf4d', mine: true, ghost: own, v: best, at: null, ahead: false, pose: new Float32Array(4), hint: { i: 0 } }, ...this.chasers.filter((c) => !c.mine)]);
     }
     this.start(next, 1.5);
   }
@@ -480,7 +514,7 @@ export class App implements Host {
     this.controls.release();
     this.api.setMenuNav(true);
     this.sound.duck(true);
-    this.menus.open('pause', { title: 'PAUSED', sub: this.run.mode === 'survival' ? `SURVIVAL  //  STAGE ${this.run.stage + 1}` : this.day ? `DAILY RUN #${this.day.n}` : this.run.def.name });
+    this.menus.open('pause', { title: 'PAUSED', sub: this.day ? `THE DAILY #${this.day.n}` : this.run.def.name });
   }
   resume() {
     if (this.mode !== 'paused') return;
@@ -612,6 +646,12 @@ export class App implements Host {
       case 'hurt':
         buzz(0.5, 0.5, 120);
         break;
+      case 'parry':
+        buzz(e.b ? 0.9 : 0.5, 0.9, e.b ? 220 : 140);
+        navigator.vibrate?.(this.touch ? 30 : 0);
+        // Time to see it.
+        if (e.b) this.dip(0.3, 0.13);
+        break;
       case 'near':
         buzz(0, 0.35, 60);
         break;
@@ -700,21 +740,22 @@ export class App implements Host {
     this.view.render(dt);
   }
   private paint(run: Run, dt: number) {
-    let gs = -1;
-    if (this.ghost && run.mode === 'race' && run.state !== 'intro') {
-      if (ghostAt(this.ghost, run.clock, this.ghostP)) gs = this.ghostP[0];
-      if (run.state === 'go') this.gap = run.clock - ghostTime(this.ghost, run.s, this.ghostHint);
-    }
-    this.view.sync(run, dt * this.slow * TEMPO, gs >= 0 ? this.ghostP : null);
+    const go = run.mode === 'race' && run.state !== 'intro';
+    this.chasers.forEach((c, i) => {
+      c.at = this.poses[i] = go && ghostAt(c.ghost, run.clock, c.pose) ? c.pose : null;
+    });
+    const t = this.target;
+    if (t && run.state === 'go') this.gap = run.clock - ghostTime(t.ghost, run.s, t.hint);
+    this.view.sync(run, dt * this.slow * TEMPO, this.poses);
     const v = this.view;
-    this.hud.frame(run, dt, v.rig.cam, (s, x, y, o) => v.spot(s, x, y, o), this.gap, gs, run.tutorial);
+    this.hud.frame(run, dt, v.rig.cam, (s, x, y, o) => v.spot(s, x, y, o), this.gap, t && !t.mine ? t.name : '', this.chasers, run.tutorial);
   }
 
-  // ---------------------------------------------------------------------------------------------- Survival's warp
+  // ---------------------------------------------------------------------------------------------- the Daily's warp
 
   private warp(run: Run, dt: number) {
     if (!this.nextStage) {
-      const def = survivalStage(this.seed, run.stage + 1);
+      const def = dailyStage(this.day!, run.stage + 1);
       const track = new Track(def.segs);
       this.nextStage = { gen: this.view.build(def, track), def, track, stage: null, ready: false, t: 0 };
       this.view.setWarp(true);
@@ -775,25 +816,23 @@ export class App implements Host {
     const field = run.field;
     const order = field?.standings() ?? null;
     const place = order ? order.findIndex((o) => o.i < 0) + 1 : 0;
-    const prev = this.day ? (this.dayBest?.n === this.day.n ? this.dayBest.splits : []) : def && !field ? this.save.best[def.id]?.splits.slice() ?? [] : [];
+    const prev = def && !field ? this.save.best[def.id]?.splits.slice() ?? [] : [];
     const day = this.day;
     const out = day
-      ? bankDaily(this.save, day.n, day.def, { time: run.finalTime, score: Math.round(run.score), kills: run.stats.kills })
+      ? bankDaily(this.save, day.n, { dist: run.dist, score: Math.round(run.score), stage: run.stage, kills: run.stats.kills })
       : field
       ? bankField(this.save, run.def, { time: run.finalTime, place, level: field.level, score: Math.round(run.score), kills: run.stats.kills })
-      : race
-      ? bankRace(this.save, run.def, { time: run.finalTime, score: Math.round(run.score), splits: run.splits, kills: run.stats.kills })
-      : bankSurvival(this.save, { dist: run.dist, score: Math.round(run.score), stage: run.stage, kills: run.stats.kills });
+      : bankRace(this.save, run.def, { time: run.finalTime, score: Math.round(run.score), splits: run.splits, kills: run.stats.kills });
     if (race && !day) this.save.taught = true;
     storeSave(this.save);
-    if (day && (this.dayBest?.n !== day.n || run.finalTime < this.dayBest.time)) this.dayBest = { n: day.n, time: run.finalTime, splits: run.splits.slice(), ghost: { craft: day.craft, paint: day.paint, n: run.trailN, data: run.trail } };
-    if (def && !day && !field && out.record) storeGhost(def.id, { craft: this.save.craft, paint: this.save.paint, n: run.trailN, data: run.trail });
+    if (def && !field && out.record) storeGhost(def.id, { craft: this.save.craft, paint: this.save.paint, n: run.trailN, data: run.trail });
     this.menus.open('results', {
-      def, day, title: race ? run.def.place.toUpperCase() : `REACHED STAGE ${run.stage + 1}`, time: run.finalTime, penalty: run.penalty, splits: run.splits.slice(), prevSplits: prev,
+      def, day, title: run.def.place.toUpperCase(), time: run.finalTime, penalty: run.penalty, splits: run.splits.slice(), prevSplits: prev,
       order, level: field?.level ?? 0, score: Math.round(run.score), dist: run.dist, stage: run.stage, stats: run.stats, out,
     });
     void this.offer();
-    const m = field ? Math.max(0, 4 - place) : def ? medalFor(def, run.finalTime) : 0;
+    if (!field) void this.share();
+    const m = field ? Math.max(0, 4 - place) : def ? medalFor(def, run.finalTime) : out.newMedal ? out.medal : 0;
     setTimeout(() => {
       if (this.gone || this.mode !== 'results') return;
       if (out.record && out.prev) this.sound.record();

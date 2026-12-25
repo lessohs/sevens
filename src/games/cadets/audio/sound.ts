@@ -339,23 +339,24 @@ export class Sound {
         this.boom(0.8);
         this.hiss('bandpass', 400, 4200, 1, 0.9, 0.25, { attack: 0.05 });
         break;
-      case 'shot':
-        if (run.gun.id === 'lance') {
-          this.tone('sawtooth', 1900, 140, 0.28, 0.2, { filter: 6000, wet: true });
-          this.hiss('highpass', 7000, 2500, 0.8, 0.16, 0.16);
-          this.tone('sine', 220, 50, 0.2, 0.32);
-        } else if (run.gun.id === 'scatter') {
-          this.hiss('bandpass', 2600, 500, 0.9, 0.16, 0.34);
-          this.tone('square', 520, 120, 0.12, 0.14, { filter: 3000 });
-        } else {
-          const p = 1 + (Math.random() - 0.5) * 0.08;
-          this.tone('sawtooth', 1350 * p, 260, 0.085, 0.085, { filter: 5200, pan: e.b ? 0.18 : -0.18 });
-          this.hiss('highpass', 6000, 3000, 0.7, 0.035, 0.07);
-        }
+      case 'missile': {
+        // The sound you'll hear most: a soft thump and a short rush, never quite the same twice.
+        const p = 1 + (Math.random() - 0.5) * 0.14;
+        this.hiss('bandpass', 700 * p, 2300 * p, 1.2, 0.3, 0.13, { attack: 0.012 });
+        this.tone('sine', 190 * p, 70, 0.12, 0.17);
+        this.tone('sawtooth', 150 * p, 380 * p, 0.22, 0.035, { filter: 1600 });
         break;
-      case 'missile':
-        this.hiss('bandpass', 500, 2600, 1.4, 0.55, 0.26, { attack: 0.02 });
-        this.tone('sawtooth', 140, 420, 0.4, 0.07, { filter: 1800 });
+      }
+      case 'bubble':
+        this.tone('sine', 240, 720, 0.16, 0.16, { attack: 0.01, wet: true });
+        this.hiss('bandpass', 900, 3400, 2, 0.22, 0.1, { attack: 0.02 });
+        break;
+      case 'parry':
+        // Glass that held. A perfect one rings.
+        this.tone('triangle', 1300, 2100, 0.18, 0.18, { wet: true });
+        this.hiss('highpass', 5200, 2600, 0.8, 0.12, 0.16);
+        this.tone('sine', 150, 55, 0.2, 0.26);
+        if (e.b) this.chord([84, 91, 96], 0.5, 0.055, 'triangle', 0.03);
         break;
       case 'empty':
         this.tone('square', 260, 220, 0.05, 0.07, { filter: 2000 });

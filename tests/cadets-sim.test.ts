@@ -68,7 +68,7 @@ test('whatever you press, it stays on the road and in the numbers', () => {
         i.aimX = q() < 0.5 ? 0 : q() * 60 - 30;
       }
       i.hop = q() < 0.02;
-      i.missile = q() < 0.01;
+      i.parry = q() < 0.01;
       i.over = q() < 0.05;
       i.roll = q() < 0.01 ? (q() < 0.5 ? -1 : 1) : 0;
       r.step(DT, i);
@@ -187,7 +187,7 @@ test('every attack can be dodged', () => {
       for (let t = 0; t < 7; t += DT) {
         f.next = 99;
         bot(r, i, 1);
-        i.fire = i.missile = i.over = false;
+        i.fire = i.parry = i.over = false;
         i.boost = false;
         r.step(DT, i);
       }

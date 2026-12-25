@@ -1,15 +1,13 @@
-// CADETS, the Daily Run: the same event for everyone from nothing but the date, medals that can be had every single day,
+// CADETS, the Daily: the same endless road for everyone from nothing but the date, which always ends you sooner or later,
 // and a book that copes with midnight, new years, clocks changing and clocks that are plain wrong.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bot } from '../src/games/cadets/core/bot.ts';
-import { dailyFor, dateOf, dayOf, fmtDay, fmtLeft, freshDaily, KEEP, logDay, shareText, streakOf, TWISTS, untilNext, weekOf } from '../src/games/cadets/core/daily.ts';
+import { dailyFor, dailyStage, dateOf, dayOf, fmtDay, fmtLeft, freshDaily, KEEP, logDay, REACH, reachMedal, shareText, streakOf, TWISTS, untilNext, weekOf } from '../src/games/cadets/core/daily.ts';
 import { DT, newInput, Run } from '../src/games/cadets/core/run.ts';
 import { bankDaily, freshSave, parseSave } from '../src/games/cadets/core/save.ts';
-import { roomFor } from '../src/games/cadets/core/scenes.ts';
 import { Track } from '../src/games/cadets/core/track.ts';
-import { TRACKS } from '../src/games/cadets/core/tracks.ts';
 
 test('day numbers follow the calendar on the wall', () => {
   assert.equal(dayOf(new Date(2026, 11, 24, 0, 0, 0)), 1);
@@ -50,51 +48,57 @@ test('a day is the same for everyone, and no two are the same', () => {
   for (let n = -40; n < 800; n++) {
     const a = dailyFor(n);
     assert.deepEqual(a, dailyFor(n));
-    assert.notEqual(a.base.id, dailyFor(n + 1).base.id, `day ${n}: the same road two days running`);
+    assert.notEqual(a.def.world, dailyFor(n + 1).def.world, `day ${n}: opens in the same world two days running`);
     assert.ok(a.twists.length >= 1 && a.twists.length <= 2 && new Set(a.twists).size === a.twists.length);
-    seen.add([a.base.id, a.craft, a.kit.gun, a.kit.perk, ...a.twists.map((t) => t.id)].join());
-    assert.ok(a.def.seed > 0 && Number.isInteger(a.def.seed));
-    // Set pieces still stand where there's room for them, whichever way the road bends.
-    if (n < 40) for (const q of a.def.scenes ?? []) assert.ok(roomFor({ ...a.def, fights: a.base.fights }, new Track(a.def.segs), q.s));
+    assert.ok(a.seed > 0 && Number.isInteger(a.seed));
+    seen.add(JSON.stringify([a.def.segs, a.craft, a.kit.perk]));
   }
-  assert.ok(seen.size > 780, `${seen.size} different days in 840`);
-  // Eight roads in eight days, near enough, and every twist and craft turns up.
+  assert.equal(seen.size, 840);
   const month = Array.from({ length: 60 }, (_, i) => dailyFor(i + 1));
-  assert.equal(new Set(month.map((d) => d.base.id)).size, TRACKS.length);
   assert.equal(new Set(month.flatMap((d) => d.twists.map((t) => t.id))).size, Object.keys(TWISTS).length);
   assert.equal(new Set(month.map((d) => d.craft)).size, 5);
+  // Further down the road is just as fixed, and every world comes round.
+  const D = dailyFor(5);
+  assert.deepEqual(dailyStage(D, 7), dailyStage(dailyFor(5), 7));
+  assert.deepEqual(dailyStage(D, 0), D.def);
+  assert.equal(new Set([0, 1, 2, 3].map((k) => dailyStage(D, k).world)).size, 4);
 });
 
-test('gold can be had on every one of the first ninety days, and turning up and cruising gets bronze', () => {
-  const fly = (n: number, skill: number, boost: boolean) => {
-    const D = dailyFor(n);
-    const r = new Run(D.def, D.kit, 'race');
-    const i = newInput();
-    for (let t = 0; t < 300 && r.state !== 'finish'; t += DT) {
-      bot(r, i, skill);
-      if (!boost) i.boost = i.over = false;
-      r.step(DT, i);
-    }
-    assert.equal(r.state, 'finish', `day ${n} never finished`);
-    return r.finalTime;
-  };
-  for (let n = 1; n <= 90; n++) {
-    const { gold, silver, bronze } = dailyFor(n).def.medals;
-    assert.ok(gold < silver && silver < bronze);
-    let best = Infinity;
-    for (const k of [0.7, 0.5, 1]) if (best > gold) best = Math.min(best, fly(n, k, true));
-    assert.ok(best <= gold, `day ${n} (${dailyFor(n).base.id}): best ${best.toFixed(2)}, gold ${gold}`);
-    if (n % 3 === 0) assert.ok(fly(n, 0.3, false) <= bronze, `day ${n}: cruising misses bronze`);
+/** Flies a day until it's over. `hands` false never touches the stick. */
+function last(n: number, skill: number, hands = true): Run {
+  const D = dailyFor(n);
+  const r = new Run(D.def, D.kit, 'survival');
+  const i = newInput();
+  let warp = 0;
+  for (let t = 0; t < 2400 && r.state !== 'dead'; t += DT) {
+    if (hands) bot(r, i, skill);
+    r.step(DT, i);
+    if (r.state !== 'warp' || (warp += DT) < 2.6) continue;
+    warp = 0;
+    const d = dailyStage(D, r.stage + 1);
+    r.enterStage(d, new Track(d.segs));
   }
+  return r;
+}
+test('nobody lasts for ever, it only gets faster, and gold can be had every day', () => {
+  for (let n = 1; n <= 12; n++) {
+    const r = last(n, 1);
+    assert.equal(r.state, 'dead', `day ${n}: even a machine is caught in the end (${(r.dist / 1000).toFixed(0)} km)`);
+    assert.ok(r.pace > 1.3);
+    assert.ok(Math.max(r.dist, last(n, 0.6).dist) > REACH[2] * 1000, `day ${n}: gold is out of reach`);
+  }
+  const idle = last(3, 0, false);
+  assert.ok(idle.state === 'dead' && idle.dist < REACH[1] * 1000, 'doing nothing gets nowhere');
+  assert.deepEqual([4999, 5000, 20000, 50000].map(reachMedal), [0, 1, 2, 3]);
 });
 
 test('streaks: every day adds one, a missed day ends it, and a clock that jumps about takes nothing away', () => {
   const b = freshDaily();
   assert.equal(streakOf(b, 5), 0);
   assert.deepEqual(logDay(b, 5, 70, 2), { first: true, best: true, prev: 0, prevMedal: 0 });
-  assert.deepEqual(logDay(b, 5, 66, 3), { first: false, best: true, prev: 70, prevMedal: 2 });
-  assert.deepEqual(logDay(b, 5, 69, 2), { first: false, best: false, prev: 66, prevMedal: 3 });
-  assert.deepEqual(b.log[5], { t: 66, m: 3, first: 70, goes: 3 });
+  assert.deepEqual(logDay(b, 5, 76, 3), { first: false, best: true, prev: 70, prevMedal: 2 });
+  assert.deepEqual(logDay(b, 5, 69, 2), { first: false, best: false, prev: 76, prevMedal: 3 });
+  assert.deepEqual(b.log[5], { d: 76, m: 3, first: 70, goes: 3 });
   logDay(b, 6, 80, 0);
   logDay(b, 7, 80, 1);
   assert.equal(streakOf(b, 7), 3);
@@ -118,33 +122,34 @@ test('streaks: every day adds one, a missed day ends it, and a clock that jumps 
 
 test('the text to share says how you did and nothing about the road', () => {
   const b = freshDaily();
-  logDay(b, 12, 71.234, 2);
-  assert.equal(shareText(b, 12, 12), 'CADETS Daily Run #12\n1:11.234, silver\nFirst go');
-  logDay(b, 12, 65.5, 3);
-  logDay(b, 13, 65.5, 0);
-  assert.equal(shareText(b, 12, 13, 'https://x.y/z'), 'CADETS Daily Run #12\n1:05.500, gold\n2 goes (first go 1:11.234)\n2 days in a row\nhttps://x.y/z');
+  logDay(b, 12, 21234, 2);
+  assert.equal(shareText(b, 12, 12), 'CADETS Daily #12\n21.23 km, silver\nFirst go');
+  logDay(b, 12, 50009, 3);
+  logDay(b, 13, 900, 0);
+  assert.equal(shareText(b, 12, 13, 'https://x.y/z'), 'CADETS Daily #12\n50.00 km, gold\n2 goes (first go 21.23 km)\n2 days in a row\nhttps://x.y/z');
   assert.equal(shareText(b, 99, 99), '');
   const D = dailyFor(12);
-  for (const secret of [D.base.name, D.base.place, D.craft, ...D.twists.map((t) => t.name)]) assert.ok(!shareText(b, 12, 13).toUpperCase().includes(secret.toUpperCase()));
+  for (const secret of [D.def.world, D.craft, ...D.twists.map((t) => t.name)]) assert.ok(!shareText(b, 12, 13).toUpperCase().includes(secret.toUpperCase()));
 });
 
 test('the daily pays once for turning up, once for each medal, and keeps out of every other book', () => {
   const s = freshSave();
-  const D = dailyFor(3);
-  const a = bankDaily(s, 3, D.def, { time: D.def.medals.silver, score: 9000, kills: 4 });
+  const a = bankDaily(s, 3, { dist: 20000, stage: 2, score: 9000, kills: 4 });
   assert.equal(a.medal, 2);
   assert.ok(a.record && a.newMedal);
-  const again = bankDaily(s, 3, D.def, { time: D.def.medals.silver, score: 9000, kills: 4 });
+  const again = bankDaily(s, 3, { dist: 20000, stage: 2, score: 9000, kills: 4 });
   assert.equal(a.credits - again.credits, 1000);
   assert.ok(!again.record && !again.newMedal);
-  assert.equal(bankDaily(s, 3, D.def, { time: D.def.medals.gold, score: 9000, kills: 4 }).credits - again.credits, 500);
+  assert.equal(bankDaily(s, 3, { dist: 50000, stage: 5, score: 9000, kills: 4 }).credits - again.credits, 500);
   assert.deepEqual([s.best, s.race], [{}, {}]);
   const back = parseSave(JSON.stringify(s));
   assert.deepEqual(back, s);
   // Rubbish in the book costs only the rubbish.
-  const bent = parseSave(JSON.stringify({ ...s, daily: { log: { 3: s.daily.log[3], 4: { t: -1 }, x: { t: 9 }, 5: 'no', 6: { t: 60, m: 99, goes: 0 } }, best: 'lots' } }));
-  assert.deepEqual(Object.keys(bent.daily.log), ['3', '6']);
-  assert.deepEqual(bent.daily.log[6], { t: 60, m: 3, first: 60, goes: 1 });
+  const bent = parseSave(JSON.stringify({ ...s, daily: { log: { 3: s.daily.log[3], 4: { d: -1 }, x: { d: 9 }, 5: 'no', 6: { d: 60, m: 99, goes: 0 }, 7: { t: 71.2, m: 2, first: 80, goes: 3 } }, best: 'lots' } }));
+  assert.deepEqual(Object.keys(bent.daily.log), ['3', '6', '7']);
+  assert.deepEqual(bent.daily.log[6], { d: 60, m: 3, first: 60, goes: 1 });
+  assert.deepEqual(bent.daily.log[7], { d: 0, m: 2, first: 0, goes: 3 }, 'a day from when it was a timed race still counts as flown');
+  assert.equal(s.survival.dist, 50000, 'the furthest ever is kept too');
 });
 
 test('saves from every earlier version load whole, and gain an empty daily book', () => {

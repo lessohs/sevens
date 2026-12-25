@@ -4,7 +4,7 @@
 
 import { onIce, stepAttacks, stepFoe } from './attacks.ts';
 import { BEAM_Y, buildCourse, layScenes, LOW_H, type Item } from './course.ts';
-import { GUNS, type GunDef, type Loadout } from './craft.ts';
+import type { Loadout } from './craft.ts';
 import { BOSSES, foeDef, isBoss, type AnyFoe, type FoeDef } from './foes.ts';
 import { approach, clamp, damp, lerp, rng, type Rng } from './math.ts';
 import { Field, RACE } from './rivals.ts';
@@ -72,16 +72,26 @@ export const HIT = {
   mercy: { side: 0.55, low: 0.75, beam: 0.5 },
 } as const;
 
+/** The guns, for now: missiles and nothing else. Hold to keep them coming while the rack lasts. */
+export const MISSILE = { every: 0.24, dmg: 96 } as const;
+/**
+ * The bubble: up for a moment, and whatever would have hit you breaks on it instead (their shots go home). Raise it at the
+ * last instant and it's a perfect parry, ready again almost at once; miss with it and you wait.
+ */
+export const BUBBLE = { time: 0.6, perfect: 0.26, cool: 4, quick: 0.9, grace: 0.3 } as const;
+
 export const BOOST = { max: 100, burn: 27, cell: 1.5, near: 5, kill: 9, drift: 17, ring: 6, pad: 5, start: 35 } as const;
 export const OVER = { max: 100, near: 3.2, kill: 9, villain: 34, ring: 1.6, hit: 0.018 } as const;
 /** Survival: every stage is quicker and hits harder than the last, and nothing caps it. */
-export const CLIMB = { pace: 0.022, hurt: 0.1 } as const;
+/** The endless road: how much faster it runs with every kilometre (up to `most`), and how much harder things hit with every
+ * stretch. The shield mends half as fast after `tired` kilometres, a third after twice that, and gets this share back between worlds. */
+export const CLIMB = { pace: 0.014, most: 2.4, hurt: 0.4, tired: 0.8, between: 0.12 } as const;
 export const COMBO = { hold: 4.2, step: 5, max: 10 } as const;
-export const SCORE = { cell: 10, near: 100, ring: 150, corner: 400, deflect: 250, mine: 60, slab: 200, slam: 150, metre: 0.4, clean: 5000, second: 250 } as const;
+export const SCORE = { cell: 10, near: 100, ring: 150, corner: 400, deflect: 250, mine: 60, slab: 200, slam: 150, parry: 150, perfect: 400, metre: 0.4, clean: 5000, second: 250 } as const;
 
 export type EventKind =
-  | 'go' | 'count' | 'shot' | 'missile' | 'hit' | 'hurt' | 'crash' | 'kill' | 'bosskill' | 'near' | 'cell' | 'ring' | 'pad' | 'repair' | 'ammo'
-  | 'hop' | 'land' | 'slam' | 'roll' | 'deflect' | 'boost' | 'over' | 'overend' | 'drift' | 'corner' | 'sector' | 'finish' | 'wreck' | 'dead'
+  | 'go' | 'count' | 'missile' | 'hit' | 'hurt' | 'crash' | 'kill' | 'bosskill' | 'near' | 'cell' | 'ring' | 'pad' | 'repair' | 'ammo'
+  | 'hop' | 'land' | 'slam' | 'roll' | 'bubble' | 'parry' | 'deflect' | 'boost' | 'over' | 'overend' | 'drift' | 'corner' | 'sector' | 'finish' | 'wreck' | 'dead'
   | 'respawn' | 'meet' | 'attack' | 'phase' | 'foebolt' | 'boom' | 'reflect' | 'warp' | 'flip' | 'flipend' | 'scrape' | 'empty' | 'escape' | 'mult'
   | 'strike' | 'rip' | 'spike' | 'blink' | 'pop' | 'record' | 'launch' | 'quake'
   // The field and the streaks.
@@ -204,7 +214,8 @@ export interface Input {
   up: boolean;
   dive: boolean;
   fire: boolean;
-  missile: boolean;
+  /** Raise the bubble (pressed). */
+  parry: boolean;
   boost: boolean;
   brake: boolean;
   roll: number;
@@ -215,7 +226,7 @@ export interface Input {
   aimX: number;
   aimY: number;
 }
-export const newInput = (): Input => ({ steer: 0, hop: false, up: false, dive: false, fire: false, missile: false, boost: false, brake: false, roll: 0, over: false, streak: false, aimX: 0, aimY: 0 });
+export const newInput = (): Input => ({ steer: 0, hop: false, up: false, dive: false, fire: false, parry: false, boost: false, brake: false, roll: 0, over: false, streak: false, aimX: 0, aimY: 0 });
 
 export interface Stats {
   kills: number;
@@ -229,6 +240,7 @@ export interface Stats {
   wrecks: number;
   corners: number;
   deflects: number;
+  parries: number;
   topSpeed: number;
   bestMult: number;
   damage: number;
@@ -238,7 +250,7 @@ export interface Stats {
   spins: number;
   chain: number;
 }
-const newStats = (): Stats => ({ kills: 0, villains: 0, near: 0, cells: 0, rings: 0, shots: 0, hits: 0, crashes: 0, wrecks: 0, corners: 0, deflects: 0, topSpeed: 0, bestMult: 1, damage: 0, air: 0, passes: 0, spins: 0, chain: 0 });
+const newStats = (): Stats => ({ kills: 0, villains: 0, near: 0, cells: 0, rings: 0, shots: 0, hits: 0, crashes: 0, wrecks: 0, corners: 0, deflects: 0, parries: 0, topSpeed: 0, bestMult: 1, damage: 0, air: 0, passes: 0, spins: 0, chain: 0 });
 
 const EVENTS = 128;
 /** Target ids from here up are rivals (foes and bodies sit below, items from 1000). */
@@ -279,6 +291,9 @@ export class Run {
   rollT = 0;
   rollDir = 0;
   rollCool = 0;
+  /** The bubble: seconds it's still up, and until it can be raised again. */
+  bubT = 0;
+  bubCool = 0;
   air = false;
   airT = 0;
   floatT = 0;
@@ -300,6 +315,8 @@ export class Run {
   overT = 0;
   overMissile = 0;
   fireT = 0;
+  /** Fire was already held last step. */
+  private wasFire = false;
   onIce = false;
   scraping = false;
   /** Gravity turned over by Plumbline: seconds left, and how far round we are (0..1). */
@@ -344,6 +361,8 @@ export class Run {
   /** Drones: seconds left. The wave: metres out (-1 none). The strike: seconds in (-1 none). */
   wingT = 0;
   private wingFire = 0;
+  /** Which wing the next missile leaves from. */
+  private side = 1;
   wave = -1;
   day = -1;
   private dayTick = 0;
@@ -363,7 +382,6 @@ export class Run {
 
   readonly ev: Ev[] = [];
   evHead = 0;
-  readonly gun: GunDef;
 
   constructor(
     def: TrackDef,
@@ -373,7 +391,6 @@ export class Run {
     /** Race the class at this level; null flies the road alone against the clock. */
     level: Level | null = null,
   ) {
-    this.gun = GUNS.find((g) => g.id === kit.gun) ?? GUNS[0];
     for (let i = 0; i < 12; i++) this.foes.push(newFoe());
     for (let i = 0; i < 48; i++) this.bodies.push(newBody());
     for (let i = 0; i < 16; i++) this.zones.push(newZone());
@@ -436,9 +453,13 @@ export class Run {
   get mult(): number {
     return Math.min(COMBO.max, 1 + Math.floor(this.combo / COMBO.step));
   }
-  /** How much faster than normal this Survival stage runs. */
+  /** How much faster than normal the endless road is by now. A race is always 1. */
   get pace(): number {
-    return 1 + this.stage * CLIMB.pace;
+    return this.mode === 'survival' ? Math.min(CLIMB.most, 1 + (this.dist / 1000) * CLIMB.pace) : 1;
+  }
+  /** How worn your shield is by the endless road: 1 is new. */
+  private get wear(): number {
+    return this.mode === 'survival' ? 1 + this.dist / 1000 / CLIMB.tired : 1;
   }
   get dist(): number {
     return this.base + Math.max(0, this.s);
@@ -575,7 +596,7 @@ export class Run {
   private finish() {
     if (this.mode === 'survival') {
       this.state = 'warp';
-      this.shield = Math.min(this.kit.shield, this.shield + this.kit.shield * 0.35);
+      this.shield = Math.min(this.kit.shield, this.shield + this.kit.shield * CLIMB.between);
       this.points(2000);
       this.clearTrouble();
       this.emit('warp', this.stage + 1);
@@ -784,8 +805,10 @@ export class Run {
 
   private timers(dt: number) {
     this.grace = Math.max(0, this.grace - dt);
+    this.bubT = Math.max(0, this.bubT - dt);
+    this.bubCool = Math.max(0, this.bubCool - dt);
     this.hurtT += dt;
-    if (this.hurtT > HIT.regenAfter && this.shield < this.kit.shield) this.shield = Math.min(this.kit.shield, this.shield + this.kit.regen * dt);
+    if (this.hurtT > HIT.regenAfter && this.shield < this.kit.shield) this.shield = Math.min(this.kit.shield, this.shield + (this.kit.regen * dt) / this.wear);
     if (this.rack < this.kit.rack) {
       this.reloadT += dt;
       if (this.reloadT >= this.kit.reload) {
@@ -919,7 +942,7 @@ export class Run {
         case 'ammo':
           if (Math.abs(ds) < 5 && dx < 4.4 && dy < 3.4) {
             gone[i] = 1;
-            if (it.kind === 'repair') this.shield = Math.min(this.kit.shield, this.shield + this.kit.shield * 0.35);
+            if (it.kind === 'repair') this.shield = Math.min(this.kit.shield, this.shield + (this.kit.shield * 0.35) / Math.sqrt(this.wear));
             else this.rack = this.kit.rack;
             this.emit(it.kind, 0, 0, it.s, x, it.y);
           }
@@ -947,7 +970,7 @@ export class Run {
       const kind = it.kind === 'low' ? HIT.mercy.low : it.kind === 'beam' && this.diving ? HIT.mercy.beam : 0;
       if (gapX < -HIT.mercy.side && gapY < -kind) {
         if (this.grace > 0 && this.overT <= 0) continue;
-        if (this.overT > 0 || it.kind === 'mine') this.popItem(i);
+        if (this.overT > 0 || this.bubT > 0 || it.kind === 'mine') this.popItem(i);
         if (this.overT <= 0) this.crash(HIT[it.kind as 'low'], it.kind, it.s, x);
         gone[i] = 1;
       } else if (ds <= 0 && ds > -step - 0.01 && this.state === 'go') {
@@ -975,8 +998,20 @@ export class Run {
 
   // ------------------------------------------------------------------------------------------- damage
 
+  /** Something just broke on the bubble. */
+  private parry(s: number, x: number, y = this.y) {
+    const perfect = BUBBLE.time - this.bubT <= BUBBLE.perfect;
+    if (perfect) this.bubCool = Math.min(this.bubCool, BUBBLE.quick);
+    this.grace = Math.max(this.grace, BUBBLE.grace);
+    this.stats.parries++;
+    this.addBoost(BOOST.near);
+    this.addOver(OVER.near * (perfect ? 2 : 1));
+    this.emit('parry', this.points(perfect ? SCORE.perfect : SCORE.parry), perfect ? 1 : 0, s, x, y);
+  }
+
   crash(dmg: number, id: string, s = this.s, x = this.x) {
     if (this.grace > 0 || this.overT > 0 || this.state !== 'go') return;
+    if (this.bubT > 0) return this.parry(s, x);
     this.v *= HIT.keep;
     this.stats.crashes++;
     this.combo = Math.floor(this.combo / 2);
@@ -1101,6 +1136,11 @@ export class Run {
   }
 
   private guns(dt: number, input: Input) {
+    if (input.parry && this.bubCool <= 0) {
+      this.bubT = BUBBLE.time;
+      this.bubCool = BUBBLE.time + BUBBLE.cool;
+      this.emit('bubble');
+    }
     this.pickTarget(input);
     if (!this.locate(this.target)) {
       this.target = 0;
@@ -1112,32 +1152,14 @@ export class Run {
     this.fireT -= dt;
     const hot = this.overT > 0;
     if (input.fire && this.fireT <= 0) {
-      const g = this.gun;
-      this.fireT = 1 / (g.rate * (hot ? 1.8 : 1));
-      for (let i = 0; i < g.bolts; i++) {
-        const side = g.bolts > 1 ? (i / (g.bolts - 1) - 0.5) * 2 : this.stats.shots % 2 ? 1 : -1;
-        const b = this.spawnBolt(0);
-        if (!b) break;
-        const tof = this.aimD / g.speed;
-        b.d = 5;
-        b.x = this.x + (g.bolts > 1 ? side * 0.9 : side * 1.3);
-        b.y = this.y + 0.1;
-        b.vd = g.speed;
-        b.vx = (this.aimX - b.x) / tof + (g.bolts > 1 ? side * 17 : 0);
-        b.vy = (this.aimY - b.y) / tof + (g.bolts > 1 ? (i % 3) * 6 - 6 : 0);
-        b.dmg = g.dmg * this.kit.power * (hot ? 1.5 : 1);
-        b.target = this.target;
-        b.pierce = g.pierce;
-      }
-      this.stats.shots++;
-      this.emit('shot', g.bolts, this.stats.shots % 2);
-    }
-    if (input.missile) {
+      this.fireT = MISSILE.every / (hot ? 1.8 : 1);
       if (this.rack > 0) {
         this.rack--;
-        this.launch(2);
-      } else this.emit('empty');
+        this.stats.shots++;
+        this.launch(1);
+      } else if (!this.wasFire) this.emit('empty');
     }
+    this.wasFire = input.fire;
     if (input.over && this.over >= OVER.max && this.overT <= 0) this.overdrive();
     if (hot) {
       this.overMissile -= dt;
@@ -1159,15 +1181,16 @@ export class Run {
     for (let i = 0; i < n; i++) {
       const b = this.spawnBolt(0);
       if (!b) return;
+      const side = (this.side = -this.side);
       b.missile = true;
       b.d = 3;
-      b.x = this.x + (i % 2 ? 1.6 : -1.6);
+      b.x = this.x + side * 1.6;
       b.y = this.y;
-      b.vd = 110;
-      b.vx = (i % 2 ? 1 : -1) * (22 + this.rand() * 12);
-      b.vy = 16 + this.rand() * 14;
-      b.dmg = 85 * this.kit.power;
-      b.target = this.target >= 1000 ? 0 : this.target;
+      b.vd = 130;
+      b.vx = side * (14 + this.rand() * 10);
+      b.vy = 9 + this.rand() * 10;
+      b.dmg = MISSILE.dmg * this.kit.power;
+      b.target = this.target;
     }
     this.emit('missile', n);
   }
@@ -1203,8 +1226,8 @@ export class Run {
         if (Math.abs(b.d) < 3.4) {
           const dx = Math.abs(b.x - this.x);
           const dy = Math.abs(b.y - this.y);
-          if (this.rollT > 0 && dx < 5.5 && dy < 5) {
-            // Rolled through it: it's yours now, and it knows where it came from.
+          if ((this.rollT > 0 || this.bubT > 0) && dx < 5.5 && dy < 5) {
+            // Rolled through it, or it met the bubble: it's yours now, and it knows where it came from.
             b.side = 2;
             b.vd = 420;
             b.t = 0;
@@ -1212,7 +1235,8 @@ export class Run {
             b.dmg = 60 * (this.kit.perk === 'deflector' ? 3 : 1);
             this.stats.deflects++;
             this.addOver(OVER.near);
-            this.emit('deflect', this.points(SCORE.deflect), 0, this.s, b.x, b.y);
+            if (this.bubT > 0) this.parry(this.s, b.x, b.y);
+            else this.emit('deflect', this.points(SCORE.deflect), 0, this.s, b.x, b.y);
           } else if (dx < 2.2 && dy < 1.5 && this.grace <= 0) {
             b.alive = false;
             this.damage(b.dmg, true);
@@ -1262,7 +1286,7 @@ export class Run {
       }
       if (td > b.d) {
         const tof = Math.max(0.03, (td - b.d) / Math.max(60, b.vd));
-        const k = b.missile ? clamp(b.t * 9, 0, 10) : b.side === 2 ? 14 : this.gun.homing;
+        const k = b.missile ? clamp(b.t * 9, 0, 10) : b.side === 2 ? 14 : 8;
         b.vx = damp(b.vx, (tx - b.x) / tof, k, dt);
         b.vy = damp(b.vy, (ty - b.y) / tof, k, dt);
       } else if (b.missile) {

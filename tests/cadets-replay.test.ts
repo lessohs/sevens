@@ -35,7 +35,7 @@ function record(def: TrackDef, o: { level?: 0 | 1 | 2 | null; mode?: 'race' | 's
     for (let i = 0; i < steps; i++) {
       tape.push(run, input);
       run.step(DT, input);
-      input.hop = input.missile = input.over = input.streak = false;
+      input.hop = input.parry = input.over = input.streak = false;
       input.roll = 0;
     }
     for (ev = Math.max(ev, run.evHead - run.ev.length); ev < run.evHead; ev++) tape.note(run.ev[ev % run.ev.length]);

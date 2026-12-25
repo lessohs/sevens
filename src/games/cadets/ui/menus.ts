@@ -2,8 +2,8 @@
 // and the loading card. They're all real buttons over the live hangar, so a controller can walk them.
 
 import type { Assist } from '../core/assist.ts';
-import { CRAFT, GUNS, loadout, NO_LEVELS, PAINTS, PERKS, RANKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId } from '../core/craft.ts';
-import { dailyFor, dateOf, dayOf, fmtDay, fmtLeft, shareText, streakOf, untilNext, WEEKDAYS, weekOf, type Daily } from '../core/daily.ts';
+import { CRAFT, loadout, NO_LEVELS, PAINTS, PERKS, RANKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId } from '../core/craft.ts';
+import { dailyFor, dateOf, dayOf, fmtDay, fmtKm, fmtLeft, REACH, reachMedal, shareText, streakOf, untilNext, WEEKDAYS, weekOf, type Daily } from '../core/daily.ts';
 import { BOSSES, FOES, foeDef, type AnyFoe } from '../core/foes.ts';
 import { clamp01, fmtDelta, fmtInt, fmtTime } from '../core/math.ts';
 import type { Stats } from '../core/run.ts';
@@ -13,20 +13,23 @@ import { Track } from '../core/track.ts';
 import { TRACKS, trackById, type TrackDef } from '../core/tracks.ts';
 import { accentOf, paintWorld } from './art.ts';
 import { pickNext, type Dir } from '../../../client/pad.ts';
+import type { Crew, Mate } from '../crew.ts';
 import { btn, el, icon, svg } from './dom.ts';
 import { face } from './faces.ts';
 import { KPH } from './hud.ts';
 
-export type Screen = 'home' | 'daily' | 'events' | 'hangar' | 'wanted' | 'settings' | 'pause' | 'results' | 'loading' | '';
-type Tab = 'craft' | 'paint' | 'guns' | 'perks' | 'upgrades';
+export type Screen = 'home' | 'daily' | 'events' | 'friends' | 'hangar' | 'wanted' | 'settings' | 'pause' | 'results' | 'loading' | '';
+type Tab = 'craft' | 'paint' | 'perks' | 'upgrades';
 
 export interface Host {
   save: Save;
   settings: Settings;
   touch: boolean;
-  /** `solo` is time attack: no class, just you and your ghost. */
-  fly(t: TrackDef, solo?: boolean): void;
-  survive(): void;
+  crew: Crew;
+  /** Sends the crew any best of yours they haven't got. */
+  share(): Promise<void>;
+  /** A time trial. */
+  fly(t: TrackDef): void;
   flyDaily(): void;
   photo(): void;
   /** Watch the run just flown. */
@@ -141,6 +144,7 @@ export class Menus {
     if (s === 'home') this.home(b);
     else if (s === 'daily') this.daily(b);
     else if (s === 'events') this.events(b);
+    else if (s === 'friends') this.friends(b, arg as string | undefined);
     else if (s === 'hangar') this.hangar(b);
     else if (s === 'wanted') this.wanted(b);
     else if (s === 'settings') this.settings(b);
@@ -164,11 +168,11 @@ export class Menus {
 
   // -------------------------------------------------------------------------------------------------- home
 
-  /** What the big button does: the first event you haven't finished, then the first you haven't won or taken gold on. */
+  /** What the big button does: the first track you haven't finished, then the first you haven't taken gold on. */
   next(): TrackDef {
     const s = this.host.save;
     const open = TRACKS.filter((t) => unlocked(s, t));
-    const done = (t: TrackDef) => (t.kind === 'hunt' ? s.best[t.id]?.medal === 3 : (s.race[t.id]?.won ?? 0) > this.host.settings.level);
+    const done = (t: TrackDef) => s.best[t.id]?.medal === 3;
     return open.find((t) => !flown(s, t.id)) ?? open.find((t) => !done(t)) ?? open[open.length - 1];
   }
 
@@ -183,13 +187,13 @@ export class Menus {
     const xp = el('div', 'cx-xp', '', el('i'));
     (xp.firstChild as HTMLElement).style.width = `${r.into * 100}%`;
     const logo = el('div', 'cx-logo', '', el('h1', '', 'CADETS'), el('p', '', 'FLIGHT ACADEMY  //  2500'));
-    const fly = btn('cx-go', '', () => h.fly(next), el('b', '', 'FLY'), el('span', '', `${next.kind === 'hunt' ? 'HUNT' : fresh ? 'FIRST RACE' : `RACE, ${LEVELS[h.settings.level]} CLASS`}: ${next.name}`));
+    const fly = btn('cx-go', '', () => h.fly(next), el('b', '', 'FLY'), el('span', '', `${fresh ? 'FIRST FLIGHT' : 'TIME TRIAL'}: ${next.name}`));
     fly.dataset.autofocus = '';
     const nav = el('nav', 'cx-nav', '',
       fly,
       this.dayCard(),
-      btn('cx-nb', 'EVENTS', () => this.open('events'), el('small', '', `${Object.values(s.race).filter((r) => r.won).length} WON  //  ${golds} GOLD`)),
-      btn('cx-nb', 'SURVIVAL', () => h.survive(), el('small', '', s.survival.dist ? `BEST ${(s.survival.dist / 1000).toFixed(1)} KM` : 'NO FINISH LINE')),
+      btn('cx-nb', 'TIME TRIALS', () => this.open('events'), el('small', '', `${golds} OF ${TRACKS.length} GOLD`)),
+      btn('cx-nb', 'FRIENDS', () => this.open('friends'), el('small', '', h.crew.code ? `CREW ${h.crew.code}` : 'RACE THEIR GHOSTS')),
       btn('cx-nb', 'HANGAR', () => this.open('hangar'), el('small', '', `${fmtInt(s.credits)} CR`)),
       btn('cx-nb', 'MOST WANTED', () => this.open('wanted'), el('small', '', `${fmtInt(s.kills)} DOWNED`)),
       el('div', 'cx-nl', '', btn('cx-text', 'SETTINGS', () => this.open('settings')), btn('cx-text', 'LEAVE', () => h.exit())),
@@ -198,7 +202,7 @@ export class Menus {
     b.append(logo, nav, id);
   }
 
-  // -------------------------------------------------------------------------------------------------- the Daily Run
+  // -------------------------------------------------------------------------------------------------- the Daily
 
   /** Runs `f` every second with the time left; if the day turns over while you're looking, the screen is drawn afresh. */
   private countdown(f: (left: string) => void, fresh = true) {
@@ -217,7 +221,7 @@ export class Menus {
     weekOf(today).forEach((n, i) => {
       const d = this.host.save.daily.log[n];
       const c = el('div', `${n === today ? 'now' : ''} ${n > today ? 'later' : ''} ${d ? 'did' : ''}`, '', el('small', '', WEEKDAYS[i]), d?.m ? (icon('gold', `cx-i m${d.m}`) as unknown as Node) : el('i', '', d ? '–' : ''));
-      c.title = `${fmtDay(n)}: ${d ? `${fmtTime(d.t)}, ${MEDALS[d.m] === 'none' ? 'no medal' : MEDALS[d.m]}` : n > today ? 'to come' : 'not flown'}`;
+      c.title = `${fmtDay(n)}: ${d ? `${fmtKm(d.d)}, ${MEDALS[d.m] === 'none' ? 'no medal' : MEDALS[d.m]}` : n > today ? 'to come' : 'not flown'}`;
       box.append(c);
     });
     return box;
@@ -231,10 +235,10 @@ export class Menus {
     const run = streakOf(s.daily, n);
     const left = el('span', 'cx-dl');
     const card = btn(`cx-day ${did ? 'did' : ''}`, '', () => this.open('daily'),
-      el('div', 'cx-dh', '', el('small', '', `DAILY RUN #${n}`), left),
-      el('b', '', D.def.name),
+      el('div', 'cx-dh', '', el('small', '', `THE DAILY #${n}`), left),
+      el('b', '', 'HOW FAR CAN YOU GET?'),
       el('i', '', D.twists.map((t) => t.name).join(' + ')),
-      el('div', 'cx-df', '', el('span', '', did ? `${fmtTime(did.t)}${did.m ? `, ${MEDALS[did.m].toUpperCase()}` : ''}` : 'SAME RUN FOR EVERYONE. NOT FLOWN YET'), run > 1 || (run && !did) ? el('em', '', `${run} DAY${run > 1 ? 'S' : ''} IN A ROW`) : el('em')));
+      el('div', 'cx-df', '', el('span', '', did?.d ? `${fmtKm(did.d)}${did.m ? `, ${MEDALS[did.m].toUpperCase()}` : ''}` : 'ONE ENDLESS ROAD, THE SAME FOR EVERYONE'), run > 1 || (run && !did) ? el('em', '', `${run} DAY${run > 1 ? 'S' : ''} IN A ROW`) : el('em')));
     card.style.setProperty('--c', accentOf(D.def.world, D.def.mood));
     this.countdown((t) => (left.textContent = `NEXT IN ${t}`));
     return card;
@@ -246,6 +250,7 @@ export class Menus {
     const n = dayOf(new Date());
     const D = dailyFor(n);
     const { def, kit } = D;
+    const board = `day-${n}`;
     h.viewAt('wide', 0, 0);
     b.style.setProperty('--c', accentOf(def.world, def.mood));
     const did = s.daily.log[n];
@@ -256,28 +261,27 @@ export class Menus {
     paintWorld(art, def.world, def.mood, def.seed);
     const twists = el('div', 'cx-tw');
     for (const t of D.twists) twists.append(el('div', '', '', el('b', '', t.name), el('span', '', t.does)));
-    const med = (m: Medal, time: number) => el('div', `cx-mt m${m} ${did && did.m >= m ? 'got' : ''}`, '', icon('gold') as unknown as Node, el('span', '', MEDALS[m].toUpperCase()), el('b', '', fmtTime(time)));
+    const med = (m: 1 | 2 | 3) => el('div', `cx-mt m${m} ${did && did.m >= m ? 'got' : ''}`, '', icon('gold') as unknown as Node, el('span', '', MEDALS[m].toUpperCase()), el('b', '', `${REACH[m - 1]} km`));
     const craft = CRAFT.find((c) => c.id === D.craft)!;
-    const gun = GUNS.find((g) => g.id === kit.gun)!;
     const perk = PERKS.find((p) => p.id === kit.perk)!;
-    const fly = btn('cx-go small', '', () => h.flyDaily(), el('b', '', did ? 'AGAIN' : 'FLY IT'), el('span', '', did ? 'GO AS OFTEN AS YOU LIKE. YOUR BEST COUNTS' : 'AS MANY GOES AS YOU LIKE'));
+    const fly = btn('cx-go small', '', () => h.flyDaily(), el('b', '', did ? 'AGAIN' : 'FLY IT'), el('span', '', did ? 'GO AS OFTEN AS YOU LIKE. YOUR BEST COUNTS' : 'IT ENDS WHEN YOU DO'));
     fly.dataset.autofocus = '';
     const left = el('b');
     const stat = (name: string, v: string | HTMLElement) => el('div', '', '', el('small', '', name), typeof v === 'string' ? el('b', '', v) : v);
-    b.append(this.head(`DAILY RUN #${n}`, `${fmtDay(n)} ${dateOf(n).y}. The same run for everyone, and everyone flies the same craft.`),
+    b.append(this.head(`THE DAILY #${n}`, `${fmtDay(n)} ${dateOf(n).y}. One endless road, the same for everyone. It speeds up until it gets you.`),
       el('div', 'cx-two', '',
-        el('div', 'cx-dmain', '', el('div', 'cx-dtop', '', art, el('span', 'cx-kind', def.kind === 'hunt' ? 'HUNT' : 'SPRINT'), el('h3', '', def.name), el('i', '', def.place)), twists,
-          el('p', 'cx-loan', '', el('small', '', 'TODAY’S LOANER'), el('b', '', craft.name), el('span', '', `${gun.name}, ${perk.name}. ${perk.about}`))),
-        el('aside', 'cx-brief', '', el('div', 'cx-mts', '', med(3, def.medals.gold), med(2, def.medals.silver), med(1, def.medals.bronze)),
-          did ? el('div', 'cx-dyou', '', stat('YOUR BEST', fmtTime(did.t)), stat('FIRST GO', fmtTime(did.first)), stat('GOES', String(did.goes))) : null,
-          fly, did ? this.copyBtn(n) : null,
+        el('div', 'cx-dmain', '', el('div', 'cx-dtop', '', art, el('span', 'cx-kind', 'NO FINISH LINE'), el('h3', '', 'HOW FAR CAN YOU GET?'), el('i', '', 'A new world every ten kilometres')), twists,
+          el('p', 'cx-loan', '', el('small', '', 'TODAY’S LOANER'), el('b', '', craft.name), el('span', '', `${kit.rack} missiles, ${perk.name}. ${perk.about}`))),
+        el('aside', 'cx-brief', '', el('div', 'cx-mts', '', med(3), med(2), med(1)),
+          did?.d ? el('div', 'cx-dyou', '', stat('YOUR BEST', fmtKm(did.d)), stat('FIRST GO', fmtKm(did.first)), stat('GOES', String(did.goes))) : null,
+          fly, this.mates(board), did?.d ? this.copyBtn(n) : null,
           this.week(n), el('div', 'cx-dyou', '', stat('IN A ROW', String(run)), stat('LONGEST', String(s.daily.best)), stat('NEXT ONE IN', left)))));
     this.countdown((t) => (left.textContent = t));
   }
 
   /** Puts the day's result on the clipboard; if the browser won't have it, shows the text ready to copy by hand. */
   private copyBtn(n: number): HTMLElement {
-    const text = shareText(this.host.save.daily, n, dayOf(new Date()), `${location.origin}/play/cadets`);
+    const text = shareText(this.host.save.daily, n, dayOf(new Date()), this.link());
     const box = el('div', 'cx-copy');
     const done = (ok: boolean) => {
       if (ok) {
@@ -337,22 +341,23 @@ export class Menus {
     for (const t of TRACKS) {
       const best = s.best[t.id];
       const open = unlocked(s, t);
+      const top = h.crew.board(t.id)[0];
       const c = el('canvas');
       c.width = 420;
       c.height = 236;
       paintWorld(c, t.world, t.mood, t.seed);
-      const card = btn(`cx-card2 ${open ? '' : 'locked'}`, '', () => (open && this.pick === t && matchMedia('(min-width:900px)').matches && card.dataset.twice ? h.fly(t) : (choose(t), (card.dataset.twice = '1'))), c, el('span', 'cx-kind', t.kind === 'hunt' ? 'HUNT' : 'SPRINT'), el('b', '', t.name), el('i', '', t.place));
+      const card = btn(`cx-card2 ${open ? '' : 'locked'}`, '', () => (open && this.pick === t && matchMedia('(min-width:900px)').matches && card.dataset.twice ? h.fly(t) : (choose(t), (card.dataset.twice = '1'))), c, el('span', 'cx-kind', t.kind === 'hunt' ? 'BOSS' : 'SPRINT'), el('b', '', t.name), el('i', '', t.place));
       card.style.setProperty('--c', accentOf(t.world, t.mood));
       if (!open) card.append(el('span', 'cx-lock', '', icon('lock') as unknown as Node));
       else {
-        const race = s.race[t.id];
         if (best) card.append(el('span', `cx-med m${best.medal}`, '', icon('gold') as unknown as Node), el('span', 'cx-pb', fmtTime(best.time)));
-        if (race) card.append(el('span', `cx-pl ${race.won ? 'won' : ''}`, race.won ? `WON ${LEVELS[race.won - 1]}` : `BEST P${race.place}`));
+        // Whose track it is: only worth saying once there's somebody to take it from.
+        if (top && h.crew.board(t.id).length > 1) card.append(el('span', `cx-pl ${top.you ? 'won' : ''}`, top.you ? 'YOURS' : `${top.name} LEADS`));
       }
       cards.set(t.id, card);
       grid.append(card);
     }
-    b.append(this.head('EVENTS', 'Race the class, or fly alone against the clock for the medals.'), el('div', 'cx-two', '', grid, side));
+    b.append(this.head('TIME TRIALS', 'You, the clock, and your friends’ ghosts.'), el('div', 'cx-two', '', grid, side));
     choose(this.pick);
     cards.get(this.pick.id)!.dataset.autofocus = '';
   }
@@ -374,40 +379,156 @@ export class Menus {
       chips.append(c);
     }
     const needs = unlockNeeds(t);
+    const others = h.crew.board(t.id).filter((m) => !m.you).length;
     const go = open
-      ? t.kind === 'sprint'
-        ? this.entry(t)
-        : btn('cx-go small', '', () => h.fly(t), el('b', '', 'HUNT'), el('span', '', best ? `BEST ${fmtTime(best.time)}` : 'JUST YOU AND THEM'))
+      ? btn('cx-go small', '', () => h.fly(t), el('b', '', 'RACE'), el('span', '', others ? `AGAINST ${others} FRIEND${others > 1 ? 'S' : ''}` : best ? `BEAT YOUR ${fmtTime(best.time)}` : 'SET THE FIRST TIME'))
       : el('p', 'cx-need', `Finish ${needs?.name ?? ''} to open this one.`);
-    side.replaceChildren(el('small', 'cx-kind', t.kind === 'hunt' ? 'HUNT  //  BOSS AT THE END' : 'SPRINT'), el('h3', '', t.name), el('p', 'cx-blurb', t.blurb), map(t), el('div', 'cx-mts', '', med(3, t.medals.gold), med(2, t.medals.silver), med(1, t.medals.bronze)), chips, go);
+    side.replaceChildren(el('small', 'cx-kind', t.kind === 'hunt' ? 'BOSS AT THE END' : 'SPRINT'), el('h3', '', t.name), el('p', 'cx-blurb', t.blurb), map(t), el('div', 'cx-mts', '', med(3, t.medals.gold), med(2, t.medals.silver), med(1, t.medals.bronze)), go, ...(open ? [this.mates(t.id)] : []), chips);
   }
 
-  /** A sprint's way in: race the class at a level, or time attack. */
-  private entry(t: TrackDef): HTMLElement {
-    const h = this.host;
-    const s = h.save;
-    const race = s.race[t.id];
-    const seg = el('div', 'cx-seg lv');
-    LEVELS.forEach((name, i) => {
-      const o = btn(h.settings.level === i ? 'on' : '', name, () => {
-        h.settings.level = i as Level;
-        h.setsChanged();
-        for (const c of [...seg.children]) c.classList.toggle('on', c === o);
-      });
-      if ((race?.won ?? 0) > i) o.append(el('em', '', '✓'));
-      seg.append(o);
-    });
-    const line = el('div', 'cx-class');
-    for (const r of RIVALS) {
-      const f = face(r.id, 64);
-      f.title = `${r.full}: ${r.about}`;
-      f.style.borderColor = r.tag;
-      line.append(f);
-    }
-    return el('div', 'cx-entry', '', line, seg,
-      btn('cx-go small', '', () => h.fly(t), el('b', '', 'RACE'), el('span', '', race ? `BEST P${race.place}  //  ${fmtTime(race.time)}` : 'SEVEN RIVALS. YOU START LAST')),
-      btn('cx-nb', 'TIME ATTACK', () => h.fly(t, true), el('small', '', s.best[t.id] ? `BEST ${fmtTime(s.best[t.id].time)}` : 'FOR THE MEDALS')));
+  // -------------------------------------------------------------------------------------------------- friends
+
+  private link(): string {
+    return `${location.origin}/play/cadets${this.host.crew.code ? `?crew=${this.host.crew.code}` : ''}`;
   }
+  /** Boards on screen now, so they can be filled in again when news arrives. */
+  private live: { box: HTMLElement; board: string }[] = [];
+  /** The crew's best on one board. */
+  private mates(board: string): HTMLElement {
+    const box = el('div', 'cx-mates');
+    this.live.push({ box, board });
+    this.fill(box, board);
+    return box;
+  }
+  private fill(box: HTMLElement, board: string) {
+    const c = this.host.crew;
+    const far = board.startsWith('day-');
+    const all = c.board(board);
+    const row = (m: Mate, i: number) => el('div', m.you ? 'you' : '', '', el('i', '', String(i + 1)), el('b', '', m.you ? 'YOU' : m.name), el('span', '', far ? fmtKm(m.v) : fmtTime(m.v)));
+    // Five is plenty; if you're further down, the last line is yours.
+    const me = all.findIndex((m) => m.you);
+    const rows = all.slice(0, 5).map(row);
+    if (me >= 5) rows[4] = row(all[me], me);
+    if (!rows.length) rows.push(el('p', '', c.code ? 'Nobody’s set one yet. Go first.' : 'Start a crew under FRIENDS to race their ghosts here.'));
+    box.replaceChildren(el('small', '', c.code ? `CREW ${c.code}` : 'FRIENDS'), ...rows);
+  }
+  crewChanged() {
+    this.live = this.live.filter((q) => q.box.isConnected);
+    for (const q of this.live) this.fill(q.box, q.board);
+    if (this.screen === 'friends' && !this.body.contains(document.activeElement instanceof HTMLInputElement ? document.activeElement : null)) this.open('friends');
+  }
+  /** Opened from somebody's invitation. */
+  invited(code: string) {
+    this.open('friends', code);
+  }
+
+  private friends(b: HTMLElement, invite?: string) {
+    const h = this.host;
+    const c = h.crew;
+    h.viewAt('wide', 0, 0);
+    const box = el('div', 'cx-crew');
+    const msg = el('p', 'cx-cmsg');
+    msg.setAttribute('role', 'status');
+    let busy = false;
+    /** Does something that needs the server, and says how it went. */
+    const go = (f: () => Promise<void>, doing: string) => {
+      if (busy) return;
+      busy = true;
+      msg.className = 'cx-cmsg';
+      msg.textContent = doing;
+      f().then(() => {
+        busy = false;
+        if (this.screen === 'friends') this.open('friends');
+      }, (e: Error) => {
+        busy = false;
+        msg.className = 'cx-cmsg bad';
+        msg.textContent = e.message;
+        h.soundOf('deny');
+      });
+    };
+    const field = (label: string, value: string, max: number, hint: string) => {
+      const i = el('input', 'cx-in');
+      i.maxLength = max;
+      i.value = value;
+      i.placeholder = hint;
+      i.autocomplete = 'off';
+      i.spellcheck = false;
+      i.setAttribute('aria-label', label);
+      return i;
+    };
+    const name = field('Your name', c.name, 16, 'YOUR NAME');
+    name.addEventListener('change', () => {
+      c.name = name.value.trim();
+      if (c.code) go(() => c.rename(name.value), 'Saving your name…');
+    });
+    const who = el('label', 'cx-cf', '', el('small', '', 'YOUR NAME, AS FRIENDS SEE IT'), name);
+    const named = () => {
+      if (name.value.trim()) return true;
+      msg.className = 'cx-cmsg bad';
+      msg.textContent = 'Put your name in first, so they know who beat them.';
+      name.focus();
+      return false;
+    };
+    const joined = async () => {
+      await c.rename(name.value);
+      await h.share();
+    };
+    if (!c.code || (invite && invite !== c.code)) {
+      const code = field('Crew code', invite ?? '', 5, 'ABCDE');
+      code.classList.add('code');
+      code.addEventListener('input', () => (code.value = code.value.toUpperCase().replace(/[^A-Z]/g, '')));
+      const join = btn('cx-go small', '', () => named() && go(() => c.join(code.value).then(joined), 'Joining…'), el('b', '', 'JOIN'), el('span', '', c.code ? `LEAVES YOUR PLACE IN ${c.code} AS IT IS` : 'THEIR TIMES, THEIR GHOSTS'));
+      const start = btn('cx-nb', 'START A CREW', () => named() && go(() => c.start().then(joined), 'Starting a crew…'), el('small', '', 'GET A CODE TO SHARE'));
+      for (const i of [name, code]) i.addEventListener('keydown', (e) => e.key === 'Enter' && join.click());
+      if (invite) join.dataset.autofocus = '';
+      else start.dataset.autofocus = '';
+      box.append(who, el('label', 'cx-cf', '', el('small', '', invite ? 'YOU’VE BEEN INVITED TO CREW' : 'GOT A CODE FROM A FRIEND?'), code), join, msg);
+      if (!c.code) box.append(el('div', 'cx-or', 'OR'), start);
+      else box.append(btn('cx-nb', `STAY IN ${c.code}`, () => this.open('friends')));
+      b.append(this.head('FRIENDS', 'Join a crew and race each other’s ghosts on every track, whenever you like.'), box);
+      return;
+    }
+    const copy = btn('cx-go small', '', () => {
+      const text = `Race me in CADETS: ${this.link()}`;
+      const said = copy.lastElementChild!;
+      const ok = () => (said.textContent = 'COPIED. PASTE IT IN THE GROUP CHAT');
+      if (h.touch && navigator.share) navigator.share({ text }).catch(() => {});
+      else if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => (said.textContent = this.link()));
+      else said.textContent = this.link();
+    }, el('b', '', 'INVITE'), el('span', '', 'SEND THEM THIS LINK'));
+    copy.dataset.autofocus = '';
+    const people = el('div', 'cx-ppl');
+    for (const m of c.info?.members ?? []) people.append(el('span', c.isYou(m.id) ? 'you' : '', c.isYou(m.id) ? `${m.name} (YOU)` : m.name));
+    let sure = false;
+    const leave = btn('cx-text', 'LEAVE THIS CREW', () => {
+      if (!sure) {
+        sure = true;
+        leave.firstElementChild!.textContent = 'SURE? YOUR TIMES COME OFF THEIR BOARD';
+        return;
+      }
+      go(() => c.leave(), 'Leaving…');
+    });
+    box.append(el('small', '', 'YOUR CREW’S CODE'), el('b', 'cx-code', c.code), copy, people, who, msg, leave);
+    const boards = el('div', 'cx-cb');
+    const n = dayOf(new Date());
+    const add = (title: string, board: string, color: string) => {
+      const q = el('section', '', '', el('h3', '', title), this.mates(board));
+      q.style.setProperty('--c', color);
+      boards.append(q);
+    };
+    add(`THE DAILY #${n}`, `day-${n}`, 'var(--hot)');
+    for (const t of TRACKS) if (c.board(t.id).length) add(t.name, t.id, accentOf(t.world, t.mood));
+    b.append(this.head('FRIENDS', 'Everybody’s best. Pick a track under TIME TRIALS and their ghosts fly with you.'), el('div', 'cx-two', '', boards, box));
+    // The latest, once: it draws the page again only if something's new.
+    if (Date.now() - this.asked > 5000) {
+      this.asked = Date.now();
+      c.refresh().catch((e: Error) => {
+        msg.className = 'cx-cmsg bad';
+        msg.textContent = e.message;
+      });
+    }
+  }
+  private asked = 0;
 
   // -------------------------------------------------------------------------------------------------- hangar
 
@@ -423,7 +544,7 @@ export class Menus {
       this.open('hangar');
       this.body.scrollTop = keep;
     };
-    for (const [t, name] of [['craft', 'CRAFT'], ['paint', 'PAINT'], ['guns', 'GUNS'], ['perks', 'PERKS'], ['upgrades', 'UPGRADES']] as const) {
+    for (const [t, name] of [['craft', 'CRAFT'], ['paint', 'PAINT'], ['perks', 'PERKS'], ['upgrades', 'UPGRADES']] as const) {
       const q = btn(t === this.tab ? 'on' : '', name, () => {
         this.tab = t;
         draw();
@@ -473,7 +594,7 @@ export class Menus {
           i.style.width = `${clamp01(v) * 100}%`;
           return el('div', '', '', el('span', '', n), el('u', '', '', i));
         };
-        card.replaceChildren(el('small', '', c.maker), bar('SPEED', (l.speed - 0.94) / 0.13), bar('PICK-UP', (l.accel - 0.7) / 0.5), bar('GRIP', (l.grip - 0.7) / 0.55), bar('SHIELD', l.shield / 150), bar('GUNS', (l.power - 0.7) / 0.6));
+        card.replaceChildren(el('small', '', c.maker), bar('SPEED', (l.speed - 0.94) / 0.13), bar('PICK-UP', (l.accel - 0.7) / 0.5), bar('GRIP', (l.grip - 0.7) / 0.55), bar('SHIELD', l.shield / 150), bar('MISSILES', (l.power - 0.7) / 0.6));
       };
       for (const c of CRAFT)
         row({ id: c.id, name: c.name, about: c.about, cost: c.cost, rank: c.rank, on: s.craft === c.id, use: () => (s.craft = c.id), look: () => {
@@ -483,7 +604,6 @@ export class Menus {
       stats(s.craft);
       list.append(card);
     } else if (this.tab === 'paint') for (const p of PAINTS) row({ id: p.id, name: p.name, about: p.metal > 0.6 ? 'Metallic' : 'Gloss', cost: p.cost, on: s.paint === p.id, use: () => (s.paint = p.id), swatch: [p.a, p.b, p.glow], look: () => h.preview(s.craft, p.id) });
-    else if (this.tab === 'guns') for (const g of GUNS) row({ id: g.id, name: g.name, about: g.about, cost: g.cost, on: s.gun === g.id, use: () => (s.gun = g.id) });
     else if (this.tab === 'perks') for (const p of PERKS) row({ id: p.id, name: p.name, about: p.about, cost: p.cost, on: s.perk === p.id, use: () => (s.perk = p.id) });
     else
       for (const u of UPGRADES) {
@@ -615,11 +735,11 @@ export class Menus {
     box.append(el('h3', '', 'SETTINGS'));
     this.controls(box);
     const keys = el('div', 'cx-help');
-    const rows: [string, string, string][] = [['STEER', 'A D or arrows', 'Left stick'], ['HOP', 'W or up', 'A'], ['DIVE / SLAM', 'S or down', 'B'], ['FIRE', 'Space', 'RT'], ['BOOST', 'Shift', 'RB'], ['AIR BRAKE (DRIFT)', 'C', 'LT'], ['BARREL ROLL', 'Q E, or double-tap steer', 'LB'], ['MISSILES', 'F', 'X'], ['OVERDRIVE', 'X', 'Y'], ['SPEND A STREAK', 'Z or V', 'Right stick click'], ['RESTART', 'R', 'View'], ['PAUSE', 'Esc or P', 'Menu']];
+    const rows: [string, string, string][] = [['STEER', 'A D or arrows', 'Left stick'], ['HOP', 'W or up', 'A'], ['DIVE / SLAM', 'S or down', 'B'], ['FIRE MISSILES', 'Space (hold)', 'RT'], ['BOOST', 'Shift', 'RB'], ['AIR BRAKE (DRIFT)', 'C', 'LT'], ['BARREL ROLL', 'Q E, or double-tap steer', 'LB'], ['BUBBLE (PARRY)', 'F', 'X'], ['OVERDRIVE', 'X', 'Y'], ['SPEND A STREAK', 'Z or V', 'Right stick click'], ['RESTART', 'R', 'View'], ['PAUSE', 'Esc or P', 'Menu']];
     for (const r of rows) keys.append(el('div', '', '', el('span', '', r[0]), el('b', '', r[1]), el('i', '', r[2])));
     const done = btn('cx-nb wide', 'DONE', () => this.goBack());
     done.dataset.autofocus = '';
-    box.append(this.host.touch ? el('p', 'cx-note', 'Drag to steer. Swipe up to hop, down to dive. Your guns fire themselves.') : keys, done);
+    box.append(this.host.touch ? el('p', 'cx-note', 'Drag to steer. Swipe up to hop, down to dive. Missiles fire themselves. BUBBLE breaks whatever is about to hit you.') : keys, done);
     b.append(box);
   }
 
@@ -642,7 +762,7 @@ export class Menus {
     paintWorld(c, o.def.world, o.def.mood, o.def.seed);
     b.style.setProperty('--c', accentOf(o.def.world, o.def.mood));
     this.loadBar = el('i');
-    const tips = ['Let go of the air brake after a corner for a free kick of speed.', 'Roll through incoming fire and it goes back where it came from.', 'Dive in mid-air to slam: it clears the mines around you.', 'Scraping past things fills your boost.', 'Hold the hop to float a little further.', 'Overdrive flies straight through walls. Save it for the ugly bit.', 'Hold boost as the count hits GO.', 'Sit in a rival’s slipstream until it’s full, then pull out.', 'Five takedowns without wrecking and the Sparrows are yours.', 'Rivals can be shot. They get up again, and they remember.'];
+    const tips = ['Let go of the air brake after a corner for a free kick of speed.', 'Put the bubble up just before you’re hit: a perfect parry is ready again almost at once.', 'Dive in mid-air to slam: it clears the mines around you.', 'Scraping past things fills your boost.', 'Hold the hop to float a little further.', 'Overdrive flies straight through walls. Save it for the ugly bit.', 'Hold boost as the count hits GO.', 'Anything breaks on the bubble: walls, barriers, whatever they throw.', 'Five takedowns without wrecking and the Sparrows are yours.', 'Hold fire to empty the rack. It loads itself again in seconds.'];
     b.append(c, el('div', 'cx-lt', '', el('small', '', o.sub), el('h2', '', o.title), el('p', '', o.def.kind === 'hunt' || !o.def.blurb ? o.def.blurb || tips[Math.floor(Math.random() * tips.length)] : tips[Math.floor(Math.random() * tips.length)]), el('div', 'cx-lb', '', this.loadBar)));
   }
   progress(v: number) {
@@ -676,7 +796,7 @@ export class Menus {
     const race = !!def;
     b.classList.toggle('field', !!order);
     if (def) b.style.setProperty('--c', accentOf(def.world, def.mood));
-    const big = el('b', 'cx-rt', race ? fmtTime(0) : '0.00 km');
+    const big = el('b', 'cx-rt', race ? fmtTime(0) : fmtKm(0));
     const flags = el('div', 'cx-flags');
     if (out.firstWin) flags.append(el('span', 'rec', `FIRST ${LEVELS[r.level]} WIN HERE`));
     else if (order && out.prevPlace && r.order!.findIndex((o) => o.i < 0) + 1 < out.prevPlace) flags.append(el('span', 'rec', 'BEST FINISH YET'));
@@ -688,7 +808,7 @@ export class Menus {
     if (stats.crashes === 0 && race) flags.append(el('span', '', 'CLEAN RUN'));
     if (r.penalty) flags.append(el('span', 'bad', `TARGET ESCAPED +${r.penalty}.000`));
     const place = order ? order.findIndex((o) => o.i < 0) + 1 : 0;
-    const left = el('div', 'cx-rl', '', el('small', 'cx-kind', order ? `${def?.name ?? ''}  //  ${LEVELS[r.level]} CLASS` : day ? `DAILY RUN #${day.n}  //  ${fmtDay(day.n)}` : r.title), order ? null : el('h2', '', race ? def.name : 'SURVIVAL'));
+    const left = el('div', 'cx-rl', '', el('small', 'cx-kind', order ? `${def?.name ?? ''}  //  ${LEVELS[r.level]} CLASS` : day ? `THE DAILY #${day.n}  //  ${fmtDay(day.n)}` : r.title), order ? null : el('h2', '', race ? def.name : 'HOW FAR YOU GOT'));
     if (order) {
       const verdict = place === 1 ? 'YOU WON' : place <= 3 ? 'ON THE PODIUM' : place <= 5 ? 'IN THE PACK' : 'LONG WAY BACK';
       left.append(el('div', `cx-vd p${place}`, '', el('b', '', `P${place}`), el('div', '', '', el('h2', '', verdict), big)), flags, this.podium(order));
@@ -710,18 +830,22 @@ export class Menus {
         last = t;
       });
       left.append(sp);
-    } else left.append(el('p', 'cx-blurb', out.prev ? (out.record ? `${((r.dist - out.prev) / 1000).toFixed(2)} km further than anyone in this browser.` : `Your best is ${(out.prev / 1000).toFixed(2)} km.`) : 'That’s the mark to beat.'));
+    } else if (day) {
+      const m = reachMedal(r.dist);
+      left.append(el('div', `cx-rm m${m}`, '', icon('gold') as unknown as Node, el('div', '', '', el('b', '', m ? MEDALS[m].toUpperCase() : 'NO MEDAL'), el('span', '', m === 3 ? 'Now see how far it really goes.' : `${fmtKm(REACH[m] * 1000 - r.dist)} short of ${MEDALS[m + 1]}`))),
+        el('p', 'cx-blurb', out.prev ? (out.record ? `${fmtKm(r.dist - out.prev)} further than your best today.` : `Your best today is ${fmtKm(out.prev)}.`) : 'That’s the mark to beat.'), this.mates(`day-${day.n}`));
+    }
     const st = (n: string, v: string) => el('div', '', '', el('span', '', n), el('b', '', v));
     const acc = stats.shots ? Math.min(100, Math.round((stats.hits / stats.shots) * 100)) : 0;
     const grid = el('div', 'cx-rg', '',
       st('SCORE', fmtInt(r.score)), st('BEST CHAIN', `×${stats.bestMult}`), st('KILLS', String(stats.kills)), st('NEAR MISSES', String(stats.near)),
-      st('TOP SPEED', `${Math.round(stats.topSpeed * KPH)}`), st('HIT RATE', `${acc}%`), st('RINGS', String(stats.rings)), st('CRASHES', String(stats.crashes)));
+      st('TOP SPEED', `${Math.round(stats.topSpeed * KPH)}`), st('HIT RATE', `${acc}%`), st('PARRIES', String(stats.parries)), st('CRASHES', String(stats.crashes)));
     const rk = rankOf(s.xp);
     const xp = el('div', 'cx-xp', '', el('i'));
     const fill = xp.firstChild as HTMLElement;
     fill.style.width = `${rankOf(Math.max(0, s.xp - out.xp)).i === rk.i ? rankOf(Math.max(0, s.xp - out.xp)).into * 100 : 0}%`;
     const pay = el('div', 'cx-pay', '', el('div', '', '', el('b', '', `+${fmtInt(out.credits)}`), el('small', '', 'CREDITS')), el('div', '', '', el('b', '', `+${fmtInt(out.xp)}`), el('small', '', 'XP')), el('div', 'cx-prk', '', el('b', '', rk.name), xp));
-    const right = el('div', 'cx-rr', '', order ? this.board(order, r.time) : grid, pay);
+    const right = el('div', 'cx-rr', '', order ? this.board(order, r.time) : grid, order || day ? null : this.mates(def!.id), pay);
     if (day) {
       const now = dayOf(new Date());
       const n = streakOf(s.daily, now);
@@ -731,7 +855,7 @@ export class Menus {
     }
     if (out.rankUp) right.append(el('div', 'cx-up', '', el('small', '', 'PROMOTED'), el('b', '', out.rankUp)));
     const nx = def && !day ? TRACKS[TRACKS.indexOf(trackById(def.id)!) + 1] : null;
-    const again = btn('cx-go small', '', () => h.restart(), el('b', '', race ? 'AGAIN' : 'ONE MORE'), el('span', '', day ? 'AS MANY GOES AS YOU LIKE' : order ? (place === 1 ? 'DEFEND IT' : 'YOU KNOW THEIR TRICKS NOW') : race ? 'YOUR GHOST IS WAITING' : 'NEW ROADS EVERY TIME'));
+    const again = btn('cx-go small', '', () => h.restart(), el('b', '', race ? 'AGAIN' : 'ONE MORE GO'), el('span', '', day ? 'SAME ROAD. YOU KNOW IT NOW' : order ? (place === 1 ? 'DEFEND IT' : 'YOU KNOW THEIR TRICKS NOW') : 'THE GHOSTS ARE WAITING'));
     again.dataset.autofocus = '';
     const foot = el('div', 'cx-rf', '', again);
     // Won it? The next class up is one press away.

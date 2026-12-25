@@ -14,9 +14,13 @@
   "durable_objects": {
     "bindings": [
       { "name": "PARTY", "class_name": "PartyRoom" },
-      { "name": "DIRECTORY", "class_name": "Directory" }
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "CREW", "class_name": "Crew" }
     ]
   },
   // SQLite-backed classes are the ones available on the free plan.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PartyRoom", "Directory"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PartyRoom", "Directory"] },
+    { "tag": "v2", "new_sqlite_classes": ["Crew"] }
+  ]
 }

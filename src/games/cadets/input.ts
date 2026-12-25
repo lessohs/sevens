@@ -8,19 +8,19 @@ import { type Input, newInput, type Run, TEMPO } from './core/run.ts';
 import type { Settings } from './core/save.ts';
 
 export type Device = 'keys' | 'pad' | 'touch';
-export type Act = 'steer' | 'hop' | 'dive' | 'fire' | 'missile' | 'boost' | 'brake' | 'roll' | 'over' | 'streak';
+export type Act = 'steer' | 'hop' | 'dive' | 'fire' | 'parry' | 'boost' | 'brake' | 'roll' | 'over' | 'streak';
 
 /** What to print on a prompt for each device. */
 export const GLYPH: Record<Device, Record<Act, string>> = {
-  keys: { steer: 'A  D', hop: 'W', dive: 'S', fire: 'SPACE', missile: 'F', boost: 'SHIFT', brake: 'C', roll: 'Q  E', over: 'X', streak: 'Z' },
-  pad: { steer: 'L STICK', hop: 'A', dive: 'B', fire: 'RT', missile: 'X', boost: 'RB', brake: 'LT', roll: 'LB', over: 'Y', streak: 'R STICK' },
-  touch: { steer: 'DRAG', hop: 'SWIPE UP', dive: 'SWIPE DOWN', fire: 'AUTO', missile: 'MISSILE', boost: 'BOOST', brake: 'BRAKE', roll: 'ROLL', over: 'OVERDRIVE', streak: 'TAP IT' },
+  keys: { steer: 'A  D', hop: 'W', dive: 'S', fire: 'SPACE', parry: 'F', boost: 'SHIFT', brake: 'C', roll: 'Q  E', over: 'X', streak: 'Z' },
+  pad: { steer: 'L STICK', hop: 'A', dive: 'B', fire: 'RT', parry: 'X', boost: 'RB', brake: 'LT', roll: 'LB', over: 'Y', streak: 'R STICK' },
+  touch: { steer: 'DRAG', hop: 'SWIPE UP', dive: 'SWIPE DOWN', fire: 'AUTO', parry: 'BUBBLE', boost: 'BOOST', brake: 'BRAKE', roll: 'ROLL', over: 'OVERDRIVE', streak: 'TAP IT' },
 };
 
 // Never Ctrl: held with W it closes the tab, and no page can stop that.
 const KEYS: Record<string, Act | 'left' | 'right'> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'hop', ArrowUp: 'hop', KeyS: 'dive', ArrowDown: 'dive',
-  Space: 'fire', KeyF: 'missile', KeyG: 'missile', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'brake', KeyX: 'over', Enter: 'over', KeyZ: 'streak', KeyV: 'streak',
+  Space: 'fire', KeyF: 'parry', KeyG: 'parry', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'brake', KeyX: 'over', Enter: 'over', KeyZ: 'streak', KeyV: 'streak',
 };
 
 /** Touch: how far a finger moves the craft, and how far counts as a swipe. */
@@ -30,8 +30,8 @@ export class Controls {
   readonly out = newInput();
   device: Device;
   private held = new Set<string>();
-  private edge = { hop: false, missile: false, over: false, streak: false, roll: 0 };
-  private btn = { boost: false, brake: false };
+  private edge = { hop: false, parry: false, over: false, streak: false, roll: 0 };
+  private btn = { boost: false, brake: false, fire: false };
   private finger = -1;
   private fx = 0;
   private fy = 0;
@@ -70,7 +70,7 @@ export class Controls {
       if (e.code === 'KeyQ') this.edge.roll = -1;
       if (e.code === 'KeyE') this.edge.roll = 1;
       if (a === 'hop') this.edge.hop = true;
-      if (a === 'missile') this.edge.missile = true;
+      if (a === 'parry') this.edge.parry = true;
       if (a === 'over') this.edge.over = true;
       if (a === 'streak') this.edge.streak = true;
       if (a === 'left' || a === 'right') {
@@ -91,7 +91,7 @@ export class Controls {
     on('mousedown', (e) => {
       if (!this.on || !this.settings.mouse || (e.target as Element).closest?.('button')) return;
       if (e.button === 0) this.mdown = true;
-      if (e.button === 2) this.edge.missile = true;
+      if (e.button === 2) this.edge.parry = true;
     });
     on('mouseup', () => (this.mdown = false));
     on('contextmenu', (e) => {
@@ -151,8 +151,9 @@ export class Controls {
     this.use('touch');
     if (a === 'boost') this.btn.boost = down;
     else if (a === 'brake') this.btn.brake = down;
+    else if (a === 'fire') this.btn.fire = down;
     else if (!down) return;
-    else if (a === 'missile') this.edge.missile = true;
+    else if (a === 'parry') this.edge.parry = true;
     else if (a === 'over') this.edge.over = true;
     else if (a === 'streak') this.edge.streak = true;
     else if (a === 'roll') this.edge.roll = this.out.steer < -0.1 ? -1 : 1;
@@ -160,11 +161,11 @@ export class Controls {
   }
   release() {
     this.held.clear();
-    this.btn.boost = this.btn.brake = false;
+    this.btn.boost = this.btn.brake = this.btn.fire = false;
     this.mdown = false;
     this.finger = -1;
     this.steering = this.diveHeld = false;
-    this.edge = { hop: false, missile: false, over: false, streak: false, roll: 0 };
+    this.edge = { hop: false, parry: false, over: false, streak: false, roll: 0 };
   }
   private any(a: string): boolean {
     for (const k of this.held) if (KEYS[k] === a) return true;
@@ -184,7 +185,8 @@ export class Controls {
     let aimY = 0;
     o.up = this.any('hop');
     o.dive = this.any('dive');
-    o.fire = this.any('fire') || this.mdown || this.settings.autofire;
+    // Left to itself it only fires at something: missiles run out.
+    o.fire = this.any('fire') || this.mdown || this.btn.fire || (this.settings.autofire && run.target !== 0);
     o.boost = this.any('boost') || this.btn.boost;
     o.brake = this.any('brake') || this.btn.brake;
     if (this.settings.mouse && this.device === 'keys') {
@@ -202,7 +204,7 @@ export class Controls {
       o.fire ||= pad.rt > 0.2;
       o.brake ||= pad.lt > 0.25;
       o.boost ||= pad.down[BTN.RB];
-      if (pad.pressed[BTN.X]) e.missile = true;
+      if (pad.pressed[BTN.X]) e.parry = true;
       if (pad.pressed[BTN.Y]) e.over = true;
       if (pad.pressed[BTN.RS]) e.streak = true;
       if (pad.pressed[BTN.LB]) e.roll = steer < -0.1 ? -1 : 1;
@@ -226,7 +228,7 @@ export class Controls {
     o.aimX = aimX;
     o.aimY = aimY;
     o.hop = e.hop;
-    o.missile = e.missile;
+    o.parry = e.parry;
     o.over = e.over;
     o.streak = e.streak;
     o.roll = e.roll;
@@ -235,10 +237,10 @@ export class Controls {
   /** The simulation has taken a step: presses are spent. */
   spent() {
     const o = this.out;
-    o.hop = o.missile = o.over = o.streak = false;
+    o.hop = o.parry = o.over = o.streak = false;
     o.roll = 0;
     const e = this.edge;
-    e.hop = e.missile = e.over = e.streak = false;
+    e.hop = e.parry = e.over = e.streak = false;
     e.roll = 0;
   }
   destroy() {

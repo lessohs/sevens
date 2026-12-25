@@ -27,7 +27,7 @@ export class View {
   craft: CraftView | null = null;
   action: Action | null = null;
   hangar: Hangar | null = null;
-  private ghost: CraftView | null = null;
+  private ghosts: CraftView[] = [];
   private tunnel: THREE.Mesh | null = null;
   private warping = false;
   private evAt = 0;
@@ -160,6 +160,7 @@ export class View {
     this.reset(run);
     this.sync(run, 0.001);
     this.action?.prime(true);
+    for (const g of this.ghosts) g.root.visible = true;
     this.tunnelMesh().visible = true;
     await this.renderer.compileAsync(this.scene, this.rig.cam);
     this.whole(() => this.render(0.016));
@@ -248,20 +249,24 @@ export class View {
     this.post.render(this.hangar.scene, this.hangar.cam, this.shared.uSunDir.value, this.shared.uTime.value, dt, this.heat.set(0, 0, 0, 0));
   }
 
-  setGhost(g: { craft: CraftId; paint: string } | null) {
-    this.ghost?.root.removeFromParent();
-    this.ghost?.dispose();
-    this.ghost = null;
-    if (!g) return;
-    this.ghost = new CraftView(g.craft, this.mats, this.shared, g.paint, true);
-    this.ghost.root.visible = false;
-    this.ghost.root.matrixAutoUpdate = false;
-    this.scene.add(this.ghost.root);
+  /** See-through craft flying earlier runs: yours, your friends'. */
+  setGhosts(list: { craft: CraftId; paint: string }[]) {
+    for (const g of this.ghosts) {
+      g.root.removeFromParent();
+      g.dispose();
+    }
+    this.ghosts = list.map((g) => {
+      const v = new CraftView(g.craft, this.mats, this.shared, g.paint, true);
+      v.root.visible = false;
+      v.root.matrixAutoUpdate = false;
+      this.scene.add(v.root);
+      return v;
+    });
   }
   /** Leaving a run: lets go of the world and everyone in it. */
   clearStage() {
     this.setWarp(false);
-    this.setGhost(null);
+    this.setGhosts([]);
     this.action?.dispose();
     this.action = null;
     this.stage?.dispose();
@@ -306,7 +311,7 @@ export class View {
     this.tunnelMesh().visible = on;
   }
 
-  sync(run: Run, dt: number, ghost: Float32Array | null = null) {
+  sync(run: Run, dt: number, ghosts: readonly (Float32Array | null)[] = []) {
     const st = this.stage;
     if (!st || !this.craft) return;
     this.shared.uTime.value += dt;
@@ -350,18 +355,19 @@ export class View {
     if (this.action) this.action.props.signs = this.signs && !this.guide;
     this.action?.sync(run, dt, time, TIERS[this.tier].view, this.m, c.glow, this.camV, this.rig.cam.position);
 
-    if (this.ghost) {
-      // Yourself, last time: see-through up close so it never hides the road.
-      const near = ghost ? Math.abs(ghost[0] - run.s) : 0;
-      this.ghost.root.visible = !!ghost && near < 700 && near > 3;
-      if (ghost && this.ghost.root.visible) {
-        trackMatrix(st.track, ghost[0], ghost[1], ghost[2], this.ghost.root.matrix, this.f);
-        this.ghost.root.matrix.multiply(this.r.makeRotationZ(-ghost[3]));
-        this.ghost.root.matrixWorldNeedsUpdate = true;
-        this.ghost.drive(dt, 0.9, 0, 0, 0, 0);
-      }
-      st.track.frame(run.s, this.f);
+    for (let i = 0; i < this.ghosts.length; i++) {
+      // See-through up close, so they never hide the road.
+      const g = this.ghosts[i];
+      const at = ghosts[i];
+      const near = at ? Math.abs(at[0] - run.s) : 0;
+      g.root.visible = !!at && near < 700 && near > 3;
+      if (!at || !g.root.visible) continue;
+      trackMatrix(st.track, at[0], at[1], at[2], g.root.matrix, this.f);
+      g.root.matrix.multiply(this.r.makeRotationZ(-at[3]));
+      g.root.matrixWorldNeedsUpdate = true;
+      g.drive(dt, 0.9, 0, 0, 0, 0);
     }
+    if (this.ghosts.length) st.track.frame(run.s, this.f);
 
     this.sun.target.position.set(this.f.px, this.f.py, this.f.pz).addScaledVector(this.v.set(this.f.tx, this.f.ty, this.f.tz), 46);
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.shared.uSunDir.value, 300);
