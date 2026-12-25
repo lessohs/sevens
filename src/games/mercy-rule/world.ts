@@ -131,6 +131,7 @@ export class World {
     for (const a of list) a.model.detail(this.q.full);
     for (const a of list) { this.stage.scene.add(a.group); this.relics.equip(a); }
     this.relics.clear();
+    this.stage.live.cast(list[0].model.id, (list[1] ?? list[0]).model.id);
     // Every surface is prepared now, so nothing stutters the first time it's seen.
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
     if (my !== this.casting) return;
@@ -159,10 +160,13 @@ export class World {
 
   private bump(pitch: number, yaw: number, roll: number) { this.kickV.x += pitch * this.look.shake; this.kickV.y += yaw * this.look.shake; this.kickV.z += roll * this.look.shake; }
 
+  /** The walls light up from behind whoever this lands on. */
+  private wave(p: State['p'], who: number, power: number) { this.stage.live.amount = Math.min(1, 0.35 + this.look.shake); this.stage.live.wave(p[who].fx, p[who].fz, power, who); }
+
   /** What happened in the rules this step: sparks, shakes, cuts. */
   event(e: Ev, s: State) {
     const { fx, me } = this, p = s.p, a = this.actors[e.who], o = this.actors[1 - e.who];
-    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.ink.clear(); this.fade(); this.shot = null; this.lastSt = ''; } return; }
+    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.ink.clear(); this.stage.live.clear(); this.fade(); this.shot = null; this.lastSt = ''; } return; }
     const mine = e.who === me, dir = A.set(p[e.who].fx, 0.12, p[e.who].fz).clone();
     const m = e.mv ? moveOf(p[e.who].id, e.mv) : null, at = o.mark(m?.v ?? 'H', a.chest, new THREE.Vector3());
     switch (e.k) {
@@ -171,6 +175,7 @@ export class World {
         fx.gore = this.look.gore;
         if (mine || me < 0) fx.strike(at, dir.setY(0.25), heavy, head, 1 - p[1 - e.who].hp / STATS[p[1 - e.who].id].hp + (p[e.who].id === 'nightjar' ? 0.25 : 0));
         o.hitFlash(heavy ? 0.9 : 0.5);
+        this.wave(p, e.who, heavy ? 1 : 0.13);
         const kick = mv0(m?.v ?? 'H', p[1 - e.who].re), force = heavy ? (e.k === 'counter' ? 1.35 : 1) : e.k === 'counter' ? 0.85 : 0.42;
         if (mine || me < 0) { this.ink.hit(at, C.copy(at).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), heavy ? 0.5 : 0.36), p[e.who].id, force, kick); if (heavy) { this.punch = 1; this.lines = Math.max(this.lines, 0.55); } }
         else { this.painter = e.who; this.lines = Math.max(this.lines, heavy ? 1 : 0.35); }
@@ -193,18 +198,18 @@ export class World {
         break;
       case 'parry': {
         const mid = C.copy(a.chest).lerp(o.chest, 0.42).setY((a.eye.y + o.eye.y) / 2 - 0.1);
-        fx.parry(mid, dir);
+        fx.parry(mid, dir); this.wave(p, e.who, 0.9);
         this.ink.put('ring', mid, 0.95, 0.95, 0, 0.55, p[e.who].id); this.ink.put('star', mid, 0.4, 0.4, 0, 0.16, p[e.who].id); this.ink.put('rays', mid, 1.7, 1.7, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = Math.max(this.lines, 0.7); this.punch = 1;
         this.shock = Math.max(this.shock, 0.5); this.flash = 0.05; this.hype = Math.min(1, this.hype + 0.3);
         this.bump(1.4, 0, mine ? 3 : -3);
         break;
       }
-      case 'break': this.ink.put('ring', a.chest, 1.9, 1.9, 0, 0.6, p[e.who].id); this.ink.put('splash', a.chest, 1.5, 1.5, 0, 0.7, p[e.who].id, true); this.painter = e.who; this.lines = 1; fx.ring(a.chest, 1.8, 0.4, 0xff5030); fx.light(a.chest, 0xff6030, 60, 0.35); fx.spray(a.chest, UP, 40, 0xff7040); this.flash = 0.35; this.shock = 0.9; this.drama = 0.6; break;
+      case 'break': this.wave(p, e.who, 1); this.ink.put('ring', a.chest, 1.9, 1.9, 0, 0.6, p[e.who].id); this.ink.put('splash', a.chest, 1.5, 1.5, 0, 0.7, p[e.who].id, true); this.painter = e.who; this.lines = 1; fx.ring(a.chest, 1.8, 0.4, 0xff5030); fx.light(a.chest, 0xff6030, 60, 0.35); fx.spray(a.chest, UP, 40, 0xff7040); this.flash = 0.35; this.shock = 0.9; this.drama = 0.6; break;
       case 'tech': fx.guard(C.copy(a.chest).lerp(o.chest, 0.5), UP, true); this.bump(-2, 0, 2); break;
       case 'slam': case 'land': {
         const b = p[e.k === 'slam' ? 1 - e.who : e.who];
         fx.splash(b.x, b.z, 2.4);
-        if (e.k === 'slam') { C.set(b.x, 0.35, b.z); this.ink.put('splash', C, 1.5, 0.8, 0, 0.7, p[e.who].id); this.ink.put('rays', C, 2.2, 2.2, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = 1; this.punch = 1; }
+        if (e.k === 'slam') { this.wave(p, e.who, 1.1); C.set(b.x, 0.35, b.z); this.ink.put('splash', C, 1.5, 0.8, 0, 0.7, p[e.who].id); this.ink.put('rays', C, 2.2, 2.2, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = 1; this.punch = 1; }
         const self = (e.k === 'slam' ? 1 - e.who : e.who) === me;
         this.bump(self ? -9 : -2.4, 0, self ? 5 : (Math.random() - 0.5) * 2); this.shock = Math.max(this.shock, self ? 1 : 0.35);
         if (self && e.k === 'slam') { this.hurt = Math.min(1, this.hurt + 0.6); this.flash = 0.02; }
@@ -212,7 +217,7 @@ export class World {
         break;
       }
       case 'wall': {
-        this.stage.rattle(e.x!, e.y!, e.z!, clamp((e.d ?? 3) / 4, 0.5, 1.6));
+        this.stage.rattle(e.x!, e.y!, e.z!, clamp((e.d ?? 3) / 4, 0.5, 1.6)); this.stage.live.wave(e.x!, e.z!, clamp((e.d ?? 3) / 5, 0.4, 1.1), 1 - e.who);
         if (e.who === me) { this.bump(6, 0, 3); this.shock = 0.8; }
         break;
       }
@@ -221,6 +226,7 @@ export class World {
       case 'cast': this.ink.put('ring', C.copy(a.chest).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), mine && this.fp ? 1.2 : -0.35), 0.8, 0.8, 0, 0.5, p[e.who].id); break;
       case 'power': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1], c = a.chest;
+        this.wave(p, e.who, 0.6);
         if (w.kind === 'arm') { fx.light(c, p[e.who].id === 'blackout' ? 0x46c8ff : 0xffa050, 26, 0.3); this.hype = Math.min(1, this.hype + 0.15); }
         else if (w.kind === 'ring') { fx.light(c, 0xffc060, 40, 0.4); fx.ring(c, 1.3, 0.35, 0xffc870); this.shock = Math.max(this.shock, 0.5); this.bump(-1.5, 0, 0); }
         else if (w.kind === 'fast') { fx.light(c, 0x46c8ff, 26, 0.3); fx.spray(c, UP, 30, 0x60d0ff); if (mine) this.flash = 0.1; }
@@ -250,9 +256,9 @@ export class World {
         break;
       }
       case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); this.lastSt = ''; } break;
-      case 'super': this.painter = e.who; this.painting = 0.4; this.drama = 0.4; this.hype = 1; this.setShot('face', e.who); break;
+      case 'super': this.wave(p, e.who, 1.2); this.painter = e.who; this.painting = 0.4; this.drama = 0.4; this.hype = 1; this.setShot('face', e.who); break;
       case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
-      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.35; this.painter = e.who; this.painting = 1.15; this.inking = 0.85; this.punch = 1; break;
+      case 'finished': case 'ko': this.wave(p, e.who, 1.4); this.hype = 1; this.shock = 1; this.drama = 0.35; this.painter = e.who; this.painting = 1.15; this.inking = 0.85; this.punch = 1; break;
       case 'mercy': this.hype = 0.6; break;
       case 'over': break;
     }
@@ -431,6 +437,7 @@ export class World {
     this.stage.hype.value = this.hype;
     this.dark = damp(this.dark, this.shot?.kind === 'face' ? 1.25 : s.phase === 'finish' ? 0.62 : 1, 9, dt);
     this.stage.setLight(this.dark);
+    this.strips(s, at, dt);
     const L = this.post.lens;
     // Their picture is cut: not quite black, so a shape coming at you can still be made out.
     const cut = fp && P[me].dark ? 0.9 - 0.1 * Math.sin(this.time * 31) * Math.sin(this.time * 7.3) : 0;
@@ -453,6 +460,22 @@ export class World {
     actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); rm.multiplyScalar((fp && i === me ? 0.35 : 1) * show * (0.35 + 0.65 * this.dark)); });
     L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
     this.draw(dt);
+  }
+
+  /** The strips round the cage: each end in its fighter's colour, all of it for a super or a winner, red for whoever's nearly done. */
+  private strips(s: State, at: { x: number; z: number }[], dt: number) {
+    const { lvAxis: { value: ax }, lvLow: { value: low }, lvPower, lvTime } = this.stage.live.uniforms, [a, b] = at, k = this.shot?.kind;
+    const all = this.actors.length < 2 ? 0 : k === 'face' || k === 'show' || k === 'win' ? this.shot!.who : (s.phase === 'ko' || s.phase === 'over') && s.winner >= 0 ? s.winner : -1;
+    ax.w = damp(ax.w, all < 0 ? 0 : all ? 1 : -1, 7, dt);
+    if (b) {
+      const x = b.x - a.x, z = b.z - a.z, l = Math.hypot(x, z);
+      if (l > 0.05) { ax.x = damp(ax.x, x / l, 5, dt); ax.y = damp(ax.y, z / l, 5, dt); }
+      ax.z = damp(ax.z, ((a.x + b.x) * ax.x + (a.z + b.z) * ax.y) / 2, 5, dt);
+    }
+    const near = (i: number) => (s.p[i] && this.actors.length > 1 && (s.phase === 'fight' || s.phase === 'finish') && s.p[i].hp / STATS[s.p[i].id].hp < 0.28 ? 1 : 0);
+    low.set(damp(low.x, near(0), 3, dt), damp(low.y, near(1), 3, dt), 0);
+    lvPower.value = 0.25 + 0.75 * this.dark; lvTime.value = this.time;
+    this.stage.live.fade(dt);
   }
 
   private velSide(a: State, b: State, i: number) { const p = a.p[i], q = b.p[i]; return ((q.x - p.x) * -q.fz + (q.z - p.z) * q.fx) * 60; }

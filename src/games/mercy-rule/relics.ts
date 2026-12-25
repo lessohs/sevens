@@ -26,7 +26,7 @@ function mesh(mat: THREE.Material, ...parts: [THREE.BufferGeometry, number[]?, n
 const rod = (r: number, l: number, r2 = r, n = 12) => new THREE.CylinderGeometry(r2, r, l, n);
 const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
 
-interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number; up: number; loose: Loose; was: THREE.Vector3 }[]; plate: THREE.Object3D | null; on: number; shut: number }
+interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number; up: number; room: number; loose: Loose; was: THREE.Vector3 }[]; plate: THREE.Object3D | null; on: number; shut: number }
 
 function plate(): THREE.Object3D {
   const g = new THREE.CylinderGeometry(0.42, 0.42, 0.44, 9, 1, true, -0.38, 0.76), inner = g.clone(), rim: [THREE.BufferGeometry, number[], number[]?][] = [];
@@ -141,7 +141,7 @@ export class Relics {
       root.position.copy(al).multiplyScalar(0.075 * ac.scale).addScaledVector(back, -0.03);
       bones['hand_' + k].add(root);
       root.visible = false;
-      kit.arms.push({ root, tip, base, side: k, lean: LEAN, up: 1, loose, was: V() });
+      kit.arms.push({ root, tip, base, side: k, lean: LEAN, up: 1, room: 1, loose, was: V() });
     }
     if (POWERS[id].some((w) => w.kind === 'steel')) {
       const p = plate(), fd = R.hand_l.clone().sub(R.lowerarm_l), l = fd.length(), { back } = frame('l');
@@ -212,6 +212,13 @@ export class Relics {
         h.root.quaternion.copy(h.base).multiply(Q.setFromAxisAngle(A.set(1, 0, 0), h.lean));
         h.up += ((mine ? 0 : 1) - h.up) * (1 - Math.exp(-(mine ? 20 : 9) * dt));
         if (i !== own) this.miss(ac, h.root, TIP[ac.model.id], h.up);
+        else {
+          // A swing right past your own eyes would hide everything: the closer it comes, the smaller it is.
+          const from = A.setFromMatrixPosition(h.root.matrixWorld), way = B.setFromMatrixPosition(h.tip.matrixWorld).sub(from).divideScalar(h.room), eye = C.copy(cam.position).sub(from), t = clamp(eye.dot(way) / Math.max(way.lengthSq(), 1e-5), 0, 1);
+          const want = 0.4 + 0.6 * clamp((eye.addScaledVector(way, -t).length() - 0.16) / 0.3, 0, 1);
+          h.room += (want - h.room) * (1 - Math.exp(-(want < h.room ? 45 : 14) * dt));
+          h.root.scale.multiplyScalar(h.room);
+        }
         A.setFromMatrixPosition(h.tip.matrixWorld);
         // How the end of it is moving: flames and silk lie back from that.
         if (dt > 0) { B.copy(A).sub(h.was).divideScalar(Math.max(dt, 0.004)).multiplyScalar(was ? 0.22 : 0).clampLength(0, 1.7); h.loose.sway.lerp(B, 1 - Math.exp(-13 * dt)); h.was.copy(A); }

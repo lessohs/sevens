@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { NOISE } from './ink.ts';
-import { HERO, RIM_PARS } from './looks.ts';
+import { HERO, RIM_PARS, WALL } from './looks.ts';
 import type { FighterId } from './roster.ts';
 
 /** What the metal needs to know about whoever's holding it. Two of the same fighter share one, which is fine: they match. */
@@ -100,7 +100,7 @@ export function stuff(kind: Kind, id: FighterId): THREE.MeshStandardMaterial {
   if (m) return m;
   m = new THREE.MeshStandardMaterial({ envMapIntensity: 1.7 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, rimOf(id));
+    Object.assign(sh.uniforms, rimOf(id), { uWall: WALL });
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vO, vON; varying vec2 vU;\nvoid main() { vO = position; vON = normal; vU = uv;');
     sh.fragmentShader = sh.fragmentShader
       .replace('void main() {', `${RIM_PARS}uniform float uTime; varying vec3 vO, vON; varying vec2 vU; ${NOISE}\nvoid main() { vec3 O = vO, ON = normalize( vON ), mrE = vec3( 0. ); float mrR = .5, mrM = 0.;`)

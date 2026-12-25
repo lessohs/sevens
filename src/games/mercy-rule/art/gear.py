@@ -509,7 +509,7 @@ def build(B, who, g, out, N):
         for _ in range(70): P = np.where(bd[:, None], P, P * .5 + (A_ @ P) * .5)
         P = K.push(P + normals(P, Q) * .003, .0035); P += normals(P, Q) * (.0045 * smooth(.030, .022, np.abs(P[:, 0])) * smooth(chin, chin + .012, P[:, 1]) * smooth(nt[1] + .008, nt[1] - .004, P[:, 1]))[:, None]; r = K.rect(2); th = np.arctan2(P[:, 0], P[:, 2] - B.earL[2] + .02); st = np.stack([(P[:, 1] - P[:, 1].min()) / np.ptp(P[:, 1]), (th - th.min()) / np.ptp(th)], 1); uv = np.stack([r[0] + st[:, 1] * (r[2] - r[0]), r[1] + st[:, 0] * (r[3] - r[1])], 1)[Q]
         K.parts.append(dict(name='mask', P=P, Q=Q, uv=uv, W=np.tile(K.bone(('head', 1)), (len(P), 1)), mat='mask', st=st, border=bd))
-        hl = hairline(B, .058, .050, .012); p, n = scatter(B, smooth(.0, .006, hl) * (B.reg['pinna'] < .5), 3400, 4); strands(K, p, n, lambda q, t: np.stack([-.8 + 0 * q[:, 0] - q[:, 0] * 3, .15 - .9 * t + 0 * q[:, 0], .55 + (q[:, 2] - B.earL[2]) * 4], 1), .098, .0056, .024, 7, 5, .22, cols=(0, 1, 1, 2), droop=.26, shade=(.24, 1.15), wav=.10)
+        hl = hairline(B, .058, .050, .012); p, n = scatter(B, smooth(.0, .006, hl) * (B.reg['pinna'] < .5), 3400, 4); strands(K, p, n, lambda q, t: np.stack([-.8 + 0 * q[:, 0] - q[:, 0] * 3, .15 - .9 * t + 0 * q[:, 0], .55 + (q[:, 2] - B.earL[2]) * 4], 1), .098, .0056, .024, 7, 5, .22, cols=(0, 1, 1, 2), droop=.26, shade=(.24, 1.15), wav=.10); fringe(K, hl, lambda q, t: np.stack([-.8 + 0 * q[:, 0] - q[:, 0] * 3, .15 - .9 * t + 0 * q[:, 0], .55 + (q[:, 2] - B.earL[2]) * 4], 1), .040, 900, 35)
     finish(K, who, g, out, N); B.hide = K.hide
 
 
