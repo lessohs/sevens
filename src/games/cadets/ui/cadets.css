@@ -139,7 +139,7 @@
 .cadets .t-roll{right:calc(var(--er) + 14px);bottom:calc(var(--eb) + 114px)}
 .cadets .t-over{right:calc(var(--er) + 100px);bottom:calc(var(--eb) + 96px);opacity:.3}
 .cadets .t-over.ready{opacity:1;border-color:#d07bff!important;animation:cx-ready .6s infinite alternate}
-.cadets .cx-hud[data-dev=touch] .cx-br{right:auto;left:50%;transform:translateX(-50%);width:112px;bottom:4px}
+.cadets .cx-hud[data-dev=touch] .cx-br{right:auto;left:50%;transform:translateX(-50%);width:112px;bottom:4px}.cadets .cx-hud[data-dev=touch] .cx-kph{font-size:31px}
 .cadets .cx-hud[data-dev=touch] .cx-bl{width:clamp(130px,21vw,200px)}
 .cadets .cx-hud[data-dev=touch] .cx-teach{bottom:34%}
 
@@ -423,3 +423,21 @@
 .cadets .cx-rack,.cadets .cx-slot{transition:opacity .2s .15s}.cadets .carded .cx-slot,.cadets .carded .cx-rack{transition-delay:0s}.cadets .carded .cx-slot{opacity:0}
 @media (prefers-reduced-motion:reduce){.cadets .cx-place.up>b,.cadets .cx-slot.ready .cx-sicon,.cadets .cx-place.up,.cadets .cx-place.down,.cadets .cx-over.ready .cx-fill,.cadets .t-over.ready{animation:none}}
 @media (max-height:480px) and (orientation:landscape){.cadets .cx-list{width:44vw;max-width:44vw}.cadets .cx-list .cx-it{padding-right:12px}}
+/* Tablets held upright: the craft or the villain on top, the list below, as on a phone. */
+@media (min-width:761px) and (orientation:portrait){
+  .cadets .s-hangar .cx-left{margin-top:40vh;width:100%}
+  .cadets .s-wanted{display:flex;flex-direction:column}.cadets .s-wanted .cx-dossier{position:static;width:auto;text-align:left;margin:auto 0 14px;padding-top:44vh}.cadets .s-wanted .cx-left{order:3;width:100%;margin-top:12px}.cadets .cx-rows{grid-template-columns:1fr 1fr}
+  .cadets .cx-rf{grid-template-columns:1.7fr}.cadets .cx-rf .cx-nb small{display:none}
+}
+@media (min-width:1081px) and (max-width:1260px){.cadets .cx-pl{left:8px;font-size:12.5px;padding:4px 6px}}
+/* The smallest phones. */
+@media (max-width:380px){.cadets .cx-card2{aspect-ratio:1.12}.cadets .cx-tabs{gap:2px}.cadets .cx-tabs button{padding:10px 8px;font-size:13.5px!important}}
+@media (max-width:760px) and (max-height:700px) and (orientation:portrait){.cadets .cx-logo p{display:none}.cadets .cx-logo{margin-bottom:16px}}
+/* Small phones held sideways: side by side, like the bigger ones. */
+@media (max-width:760px) and (max-height:480px) and (orientation:landscape){
+  .cadets .s-hangar .cx-left{margin-top:0}
+  .cadets .s-wanted{display:block}.cadets .s-wanted .cx-left{width:36vw;margin-top:0}.cadets .cx-rows{grid-template-columns:1fr}
+  .cadets .s-wanted .cx-dossier{position:absolute;left:auto;right:calc(var(--er) + 20px);bottom:calc(var(--eb) + 18px);width:34vw;padding:0;margin:0;text-align:right}.cadets .cx-dossier h3{font-size:40px}.cadets .cx-dossier p{margin:8px 0}
+  .cadets .cx-res{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px}.cadets .cx-rt{font-size:56px}.cadets .cx-rg{column-gap:14px}.cadets .cx-rg b{font-size:18px}.cadets .cx-rg span{font-size:10.5px}
+  .cadets .cx-rf{grid-template-columns:1.5fr;grid-auto-flow:column;grid-auto-columns:1fr}.cadets .cx-rf .cx-go,.cadets .cx-rf .cx-nb{grid-column:auto}
+}
