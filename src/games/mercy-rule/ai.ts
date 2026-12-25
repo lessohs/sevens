@@ -25,10 +25,10 @@ const SKILL: Skill[] = [
 
 /** Temper: how eager on each level (tuned so all four are a fair match), how close they like to be, how often they throw, parry and circle; and their favourite strings. */
 const STYLE: Record<FighterId, { eager: number[]; near: number; grab: number; parry: number; circle: number; far: number; strings: string[] }> = {
-  cormac: { eager: [1.54, 1.5, 1.5, 1.04, 1.2], near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l k h 2', 'l l k fh S', 'dl l l h', 'fh l l 3 k', 'k h S 2', 'l dl k dh J l l h'] },
-  nightjar: { eager: [1, 1, 0.8, 1.06, 1.1], near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k h', 'k l l S', 'l l h 2', 'l l l dk h S', 'dk k 3 l k h', 'dl k dh J l k h', 'fh k 2', 'bS'] },
-  anvil: { eager: [0.66, 0.67, 1.1, 0.69, 0.26], near: 1.6, grab: 2.4, parry: 1.3, circle: 0.4, far: 0.7, strings: ['l l h', 'l l k h', 'k h 2', 'fh k', 'l h fh', 'dl l k', 'l bS l k'] },
-  blackout: { eager: [0.8, 0.81, 0.7, 0.92, 1.4], near: 1.6, grab: 1, parry: 1.2, circle: 1.4, far: 0.8, strings: ['l l k h', 'k l l S', 'dk l k', 'l l l k dh J l l k', 'h bS', 'l l h 2 l k', 'fh l l k', 'bS l l', 'l bS k h'] },
+  cormac: { eager: [1.33, 1.2, 1.46, 1.16, 0.6], near: 1.46, grab: 0.8, parry: 1.2, circle: 1.2, far: 0, strings: ['l l h S', 'l l l k h 2', 'l l k fh S', 'l l dl k 3', 'l k h S 2', 'dl l l h', 'l dl k dh J l l h'] },
+  nightjar: { eager: [1.02, 1.03, 0.98, 1.13, 1.05], near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k h', 'k l l S', 'l l h 2', 'l l l dk h S', 'dk k 3 l k h', 'dl k dh J l k h', 'fh k 2', 'bS'] },
+  anvil: { eager: [0.73, 0.77, 0.88, 0.63, 0.78], near: 1.6, grab: 2.4, parry: 1.3, circle: 0.4, far: 0.7, strings: ['l l h', 'l l k h', 'k h 2', 'fh k', 'l h fh', 'dl l k', 'l bS l k'] },
+  blackout: { eager: [0.82, 0.86, 0.71, 0.82, 1.8], near: 1.6, grab: 1, parry: 1.2, circle: 1.4, far: 0.8, strings: ['l l k h', 'k l l S', 'dk l k', 'l l l k dh J l l k', 'h bS', 'l l h 2 l k', 'fh l l k', 'bS l l', 'l bS k h'] },
 };
 const CODE: Record<string, number> = { l: B.light, h: B.heavy, k: B.kick, S: B.special, t: B.throw, U: B.super, J: B.jump, 1: B.p1, 2: B.p2, 3: B.p3, 4: B.p4 };
 const bitsOf = (w: string) => { let n = 0; for (const c of w) n |= c === 'd' ? B.duck : c === 'f' ? B.F : c === 'b' ? B.B : CODE[c]; return n; };
@@ -94,7 +94,7 @@ export class Brain {
     if (o.st === 'atk' && o.t < 2 && o.t < this.swingT) this.late = k.see - 1 + Math.floor(this.rnd() * 5);
     this.swingT = o.st === 'atk' ? o.t : 99;
     // Blinded, it's guessing.
-    if (p.dark) this.late = Math.max(this.late, k.see + 14);
+    if (p.dark) this.late = Math.max(this.late, k.see + 8);
     const v = this.seen[Math.max(0, this.seen.length - 1 - this.late)];
     this.learn(p, o, v);
     // A press lasts a couple of frames, then lets go, so the next one counts as new.
