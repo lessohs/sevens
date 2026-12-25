@@ -1,9 +1,11 @@
 // What's drawn over the fight: health, rage, the clock, combo counts and big words.
 
 import type { Device } from './input.ts';
+import { PAINT } from './ink.ts';
 import { POWERS } from './powers.ts';
 import { BIOS, type FighterId, STATS } from './roster.ts';
 import { type Ev, guarding, moveOf, type State, SUPER } from './sim.ts';
+import { WINNER } from './world.ts';
 
 /** Makes an element. Text always goes in as text, never as markup. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -25,6 +27,16 @@ export const LABEL: Record<Device, Record<string, string>> = {
   pad: { light: 'X', heavy: 'Y', kick: 'B', throw: 'RB', guard: 'LT', special: 'RT', super: 'R3', dash: 'L3', duck: 'LB', jump: 'A', look: 'the right stick', F: 'Stick up', B: 'Stick down', L: 'Stick left', R: 'Stick right', fwd: 'the left stick', back: 'the stick down', p1: '▲', p2: '▶', p3: '▼', p4: '◀' },
 };
 
+const art = import.meta.glob<string>('./assets/art/*.webp', { query: '?url', import: 'default', eager: true });
+/** A cut-out picture of a fighter: their face, or all of them mid-move, seen from the left or right side of the screen. */
+export const picture = (id: FighterId, kind: 'face' | 'full', side: 'l' | 'r'): string => art[`./assets/art/${id}_${kind}_${side}.webp`] ?? '';
+/** Gives an element a fighter's colours to paint with. */
+export function paint<T extends HTMLElement>(e: T, id: FighterId): T {
+  ['--c', '--d', '--k'].forEach((k, i) => e.style.setProperty(k, `#${PAINT[id][i].toString(16).padStart(6, '0')}`));
+  return e;
+}
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /** One ability's picture. */
 export function icon(id: FighterId, n: number): SVGSVGElement {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -35,7 +47,7 @@ export function icon(id: FighterId, n: number): SVGSVGElement {
 }
 
 interface Slot { root: HTMLElement; fill: HTMLElement; left: HTMLElement; was: string; ready: boolean }
-interface Side { root: HTMLElement; bar: HTMLElement; ghost: HTMLElement; meter: HTMLElement; meterBox: HTMLElement; pips: HTMLElement; name: HTMLElement; powers: HTMLElement; slots: Slot[]; shown: number; ghostAt: number; wait: number }
+interface Side { root: HTMLElement; face: HTMLImageElement; bar: HTMLElement; ghost: HTMLElement; meter: HTMLElement; meterBox: HTMLElement; pips: HTMLElement; name: HTMLElement; powers: HTMLElement; slots: Slot[]; shown: number; ghostAt: number; wait: number }
 
 export class Hud {
   readonly root = h('div', 'mr-hud');
@@ -52,6 +64,8 @@ export class Hud {
   private net = h('div', 'mr-net');
   /** Where your guard is aimed. */
   private aim = h('div', 'mr-aim', h('i', 'high'), h('i', 'left'), h('i', 'right'), h('i', 'low'));
+  private words = h('div', 'mr-center', this.big, this.sub);
+  private koed = 0;
   private bigT = 0;
   private comboT0 = 0;
   private device: Device = 'keys';
@@ -61,13 +75,15 @@ export class Hud {
   constructor() {
     const side = (k: string): Side => {
       const bar = h('i', 'mr-hp'), ghost = h('i', 'mr-ghost'), meter = h('i'), meterBox = h('div', 'mr-meter', meter, h('span', '', 'RAGE')), pips = h('div', 'mr-pips'), name = h('div', 'mr-name'), powers = h('div', `mr-pow ${k}`);
-      const root = h('div', `mr-side ${k}`, h('div', 'mr-row', name, pips), h('div', 'mr-bar', ghost, bar));
-      return { root, bar, ghost, meter, meterBox, pips, name, powers, slots: [], shown: 1, ghostAt: 1, wait: 0 };
+      const face = h('img', '');
+      face.alt = '';
+      const root = h('div', `mr-side ${k}`, h('div', 'mr-face', face), h('div', 'mr-bar', ghost, bar), h('div', 'mr-row', name, pips));
+      return { root, face, bar, ghost, meter, meterBox, pips, name, powers, slots: [], shown: 1, ghostAt: 1, wait: 0 };
     };
     this.sides = [side('left'), side('right')];
     this.combo.append(this.comboN, this.comboT);
     this.big.setAttribute('aria-live', 'polite');
-    this.root.append(h('div', 'mr-top', this.sides[0].root, h('div', 'mr-mid', this.clock, this.round), this.sides[1].root), this.sides[0].meterBox, this.sides[1].meterBox, this.combo, this.calls, h('div', 'mr-center', this.big, this.sub), this.prompt, this.net, this.aim);
+    this.root.append(h('div', 'mr-top', this.sides[0].root, h('div', 'mr-mid', this.clock, this.round), this.sides[1].root), this.sides[0].meterBox, this.sides[1].meterBox, this.combo, this.calls, this.words, this.prompt, this.net, this.aim);
     this.root.append(this.sides[0].powers); this.sides[1].root.append(this.sides[1].powers);
     this.sides[0].meterBox.classList.add('left'); this.sides[1].meterBox.classList.add('right');
   }
@@ -79,18 +95,22 @@ export class Hud {
   begin(ids: [FighterId, FighterId], names: [string, string], me: number) {
     // You're always on the left.
     const order = me === 1 ? [1, 0] : [0, 1];
-    order.forEach((p, i) => { const s = this.sides[i]; s.name.textContent = names[p]; s.root.style.setProperty('--c', BIOS[ids[p]].color); s.meterBox.style.setProperty('--c', BIOS[ids[p]].color); s.shown = s.ghostAt = 1; s.powers.style.setProperty('--c', BIOS[ids[p]].color);
+    order.forEach((p, i) => { const s = this.sides[i]; s.name.textContent = names[p]; for (const e of [s.root, s.meterBox, s.powers]) paint(e, ids[p]); s.face.src = picture(ids[p], 'face', i ? 'r' : 'l'); s.shown = s.ghostAt = 1;
       s.slots = POWERS[ids[p]].map((_, n) => { const fill = h('i'), left = h('b'), root = h('div', 'mr-slot', fill, icon(ids[p], n), left); return { root, fill, left, was: '', ready: true }; });
       s.powers.replaceChildren(...s.slots.map((x) => x.root)); });
     this.setDevice(this.device);
     this.calls.replaceChildren(); this.say(''); this.prompt.textContent = ''; this.combo.classList.remove('on');
   }
 
-  say(text: string, sub = '', secs = 1.2, cls = '') {
-    this.big.textContent = text; this.sub.textContent = sub;
+  say(text: string, sub = '', secs = 1.2, cls = '', by?: FighterId) {
+    // Letter by letter, each thrown down a moment after the last.
+    this.big.replaceChildren(...text.split(' ').map((w) => { const e = h('span', 'mr-word', ...[...w].map((c, i) => { const l = h('i', '', c); l.style.animationDelay = `${i * 22}ms`; return l; })); return e; }));
+    this.big.setAttribute('aria-label', text); this.sub.textContent = sub;
+    if (by) paint(this.words, by); else for (const k of ['--c', '--d', '--k']) this.words.style.removeProperty(k);
     this.big.className = `mr-big ${cls}`;
     // Results go low on the screen, so they don't cover a face.
-    this.big.parentElement!.classList.toggle('low', cls === 'blood' || cls === 'calm' || cls === 'super');
+    this.words.classList.toggle('ko', cls.startsWith('ko'));
+    this.words.classList.toggle('low', cls === 'who' || cls === 'blood' || cls === 'calm' || cls === 'super');
     void this.big.offsetWidth;
     if (text) this.big.classList.add('on');
     this.bigT = secs;
@@ -110,7 +130,7 @@ export class Hud {
     if (s.need > 5 && (e.k === 'round' || e.k === 'fight')) return; // training
     const mine = e.who === me || me < 0;
     if (e.k === 'round') { const last = s.p[0].wins === s.need - 1 && s.p[1].wins === s.need - 1; this.say(last ? 'Final round' : `Round ${e.n}`, '', 1.1); }
-    if (e.k === 'fight') this.say('Fight', '', 0.5, 'hot');
+    if (e.k === 'fight') this.say('Fight', '', 0.62, 'hot');
     if (e.k === 'parry') this.call(e.n ? 'Turned' : 'Parry', mine ? 'good' : 'bad');
     if (e.k === 'counter') this.call('Counter hit', mine ? 'good' : 'bad');
     if (e.k === 'tech') this.call('Throw escaped', mine ? 'good' : 'bad');
@@ -119,26 +139,35 @@ export class Hud {
     if (e.k === 'armor') this.call(mine ? 'They shrug it off' : 'You shrug it off', mine ? 'bad' : 'good');
     if ((e.k === 'hit' || e.k === 'counter' || e.k === 'slam') && (e.n ?? 0) >= 2) {
       this.combo.className = `mr-combo on ${mine ? 'good' : 'bad'}`;
-      this.comboN.textContent = String(e.n);
-      this.comboT.textContent = `hits  ${s.p[1 - e.who].cdmg} damage`;
+      paint(this.combo, s.p[e.who].id); this.comboN.textContent = String(e.n);
+      this.comboT.replaceChildren(h('em', '', 'hits'), ` ${s.p[1 - e.who].cdmg} damage`);
       this.comboN.style.animation = 'none'; void this.comboN.offsetWidth; this.comboN.style.animation = '';
       this.comboT0 = 1.3;
     }
     if (e.k === 'cast') this.call(POWERS[s.p[e.who].id][+e.mv![1] - 1].name, mine ? '' : 'bad');
     if (e.k === 'burst') this.call(`${e.n} ${e.n === 1 ? 'name' : 'names'} called`, mine ? 'good' : 'bad');
-    if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 1, 'super');
-    if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) this.say('Finish it', 'or show mercy: hold still', 1.5, 'blood'); else this.say('Out on your feet', `${loser} can’t lift a hand`, 1.5, 'blood'); }
-    if (e.k === 'ko') this.say('Knockout', '', 1.05, 'blood');
-    if (e.k === 'finished') this.say('No mercy', '', 2.2, 'blood');
+    if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 1.2, 'super', s.p[e.who].id);
+    if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) this.say('Finish it', 'or show mercy: hold still', 1.25, 'blood', s.p[e.who].id); else this.say('Out on your feet', `${loser} can’t lift a hand`, 1.5, 'blood', s.p[e.who].id); }
+    if (e.k === 'ko' || e.k === 'finished') { this.big.classList.remove('on'); this.koed = 1; }
+    if (e.k === 'finish' || s.phase === 'ko') this.comboT0 = Math.min(this.comboT0, 0.25);
     if (e.k === 'mercy') this.say('Mercy', '', 2.2, 'calm');
     if (e.k === 'time') this.say('Time', e.who < 0 ? 'Dead even' : `${BIOS[s.p[e.who].id].alias} takes it`, 1.8);
   }
 
   update(s: State, me: number, dt: number) {
+    // The blow gets a moment to itself before the letters land on it.
+    if (s.phase !== 'ko') this.koed = 0;
+    else if (this.koed === 1 && !s.stop && s.t >= 4) { this.koed = 2; this.say(s.how === 'finish' ? 'No mercy' : 'K.O.', '', 1.2, s.how === 'finish' ? 'ko long' : 'ko', s.winner >= 0 ? s.p[s.winner].id : undefined); }
+    else if (this.koed === 2 && s.t > WINNER + 8 && s.winner >= 0) { this.koed = 3; const w = s.p[s.winner]; this.say(BIOS[w.id].alias, w.wins >= s.need ? 'wins the fight' : `takes round ${s.round}`, 1.3, 'who', w.id); }
     const order = me === 1 ? [1, 0] : [0, 1];
     order.forEach((p, i) => {
       const P = s.p[p], S = this.sides[i], v = P.hp / STATS[P.id].hp;
-      if (v < S.shown - 0.0005) S.wait = 0.45;
+      if (v < S.shown - 0.0005) {
+        S.wait = 0.45;
+        const k = Math.min(9, 3 + (S.shown - v) * 60);
+        if (!calm()) S.root.animate([{ transform: `translate(${k}px, ${-k * 0.5}px)` }, { transform: `translate(${-k * 0.7}px, ${k * 0.4}px)` }, { transform: 'none' }], { duration: 190 });
+        S.root.classList.add('hit');
+      } else if (S.wait < 0.25) S.root.classList.remove('hit');
       S.shown = v;
       S.wait -= dt;
       // The pale bar shows what the last combo cost.
@@ -177,6 +206,6 @@ export class Hud {
     if (this.prompt.textContent !== hint) this.prompt.textContent = hint;
     const way = p && (p.st === 'blk' || p.st === 'bstun') ? guarding(p, p.prev) : '';
     if (this.aim.dataset.at !== way) this.aim.dataset.at = way;
-    this.root.classList.toggle('film', s.phase === 'intro' || s.phase === 'over');
+    this.root.classList.toggle('film', s.phase === 'intro' || s.phase === 'over' || (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish')));
   }
 }

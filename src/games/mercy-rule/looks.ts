@@ -82,10 +82,10 @@ const HERO = (shade: string) => /* glsl */ `
   float mrAO = ${shade}; reflectedLight.directDiffuse *= mix( .34, 1., smoothstep( .15, .95, mrAO ) ); reflectedLight.directSpecular *= mix( .25, 1., smoothstep( .2, .9, mrAO ) );
   { vec3 V = normalize( vViewPosition ); float nv = saturate( dot( normal, V ) ), edge = pow( 1. - nv, 2.2 ), away = smoothstep( .35, 1.1, length( vViewPosition ) );
     float a = saturate( dot( normal, normalize( vec3( -.80, .42, -.42 ) ) ) + .12 ), b = saturate( dot( normal, normalize( vec3( .86, .30, -.40 ) ) ) + .06 );
-    vec3 rim = uRim * smoothstep( .05, .75, a ) * ( .22 + edge * 1.5 ) * 1.5 + length( uRim ) * vec3( .42, .62, 1. ) * smoothstep( .1, .8, b ) * ( .10 + edge ) * .75;
+    vec3 rim = uRim * smoothstep( .05, .75, a ) * ( .11 + edge * 1.6 ) * 1.5 + length( uRim ) * vec3( .42, .62, 1. ) * smoothstep( .1, .8, b ) * ( .06 + edge ) * .8;
     float boil = .7 + .5 * sin( vViewPosition.y * 26. + uTime * 17. + sin( vViewPosition.x * 31. - uTime * 9. ) * 1.6 );
     rim += uRim * uPower * edge * boil * 3.2;
-    reflectedLight.directSpecular += rim * mix( .3, 1., mrAO ) * ( .35 + diffuseColor.rgb * 1.1 ) * away; }`;
+    reflectedLight.directSpecular += rim * mix( .3, 1., mrAO ) * ( .20 + diffuseColor.rgb * 1.3 ) * away; }`;
 
 export interface Maps {
   c: THREE.Texture;

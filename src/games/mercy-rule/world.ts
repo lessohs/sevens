@@ -25,7 +25,9 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0], dash: [0.4, 0], duck: [0.9, 0], blk: [0.45, 0], bstun: [0.55, 0.06], parry: [0.45, 0.04], atk: [0.42, 0.05], cast: [0.4, 0.03], thr: [0.6, 0.12], hit: [0.75, 0.2], stagger: [0.8, 0.24], crumple: [0.95, 0.3], air: [1, 0.55], down: [1, 0.6], getup: [1, 0.35], thrown: [1, 0.6], ko: [1, 0.8], tech: [0.6, 0.05], dizzy: [0.9, 0.35], win: [0.6, 0.1], intro: [0.5, 0] };
 
 export interface Look { fov: number; shake: number; blur: boolean; gore: boolean; bright: number }
-type Shot = { kind: 'face' | 'side' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number };
+/** How far into a knockout the picture turns to the winner, in steps. */
+export const WINNER = 80;
+type Shot = { kind: 'face' | 'side' | 'fall' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number; side?: number };
 
 export class World {
   readonly cam = new THREE.PerspectiveCamera(64, 16 / 9, 0.045, 320);
@@ -249,7 +251,7 @@ export class World {
       case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); this.lastSt = ''; } break;
       case 'super': this.painter = e.who; this.painting = 0.4; this.drama = 0.4; this.hype = 1; this.setShot('face', e.who); break;
       case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
-      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.35; this.painter = e.who; this.painting = 1.15; this.inking = 0.85; this.punch = 1; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
+      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.35; this.painter = e.who; this.painting = 1.15; this.inking = 0.85; this.punch = 1; break;
       case 'mercy': this.hype = 0.6; break;
       case 'over': break;
     }
@@ -277,7 +279,10 @@ export class World {
     if (this.shot) { this.shot.t += dt; if (this.shot.kind === 'face' && s.stop === 0) this.setShot(null); }
     if (s.phase === 'intro') { const who = s.t < 102 ? 1 - Math.max(0, me) : Math.max(0, me); if (this.shot?.kind !== 'show' || this.shot.who !== who) this.setShot('show', who); }
     else if (this.shot?.kind === 'show') { this.setShot(null); this.fade(); }
-    if (s.phase === 'ko' && s.winner >= 0 && s.t > (me === s.winner || me < 0 ? 62 : 96) && this.shot?.kind !== 'win') this.setShot('win', s.winner);
+    // A knockout: the blow is held as one frame of ink, then seen from the side as they go down, then the one still standing.
+    if (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish') && s.winner >= 0 && s.stop === 0 && s.t < WINNER && !this.shot && P[s.winner].st !== 'thr') { this.setShot('fall', 1 - s.winner); this.inking = 0.05; this.flash = 0.35; }
+    if (this.shot?.kind === 'fall' && s.phase !== 'ko') this.setShot(null);
+    if (s.phase === 'ko' && s.winner >= 0 && s.t > WINNER && this.shot?.kind !== 'win') { this.setShot('win', s.winner); this.flash = 0.25; }
     if (s.phase === 'over' && this.shot?.kind !== 'win' && this.shot?.kind !== 'pose') this.setShot('win', Math.max(0, s.winner));
     const fp = me >= 0 && !this.shot && actors.length > 1;
 
@@ -427,19 +432,21 @@ export class World {
     const cut = fp && P[me].dark ? 0.9 - 0.1 * Math.sin(this.time * 31) * Math.sin(this.time * 7.3) : 0;
     this.blind = damp(this.blind, cut, cut ? 16 : 5, dt);
     // Paint: close-ups, knockouts, the select screen and the winner stand in front of their own colours instead of the yard.
-    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || (sk === 'win' && st > 0.18);
-    if (posed && this.shot) this.painter = this.shot.who;
+    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || sk === 'win' || sk === 'fall';
+    if (posed && this.shot) this.painter = sk === 'fall' ? 1 - this.shot.who : this.shot.who;
     this.painting = Math.max(0, this.painting - dt); this.inking = Math.max(0, this.inking - dt);
     L.paint = damp(L.paint, posed || this.painting > 0 ? 1 : 0, posed || this.painting > 0 ? 9 : 4.5, dt); if (L.paint < 0.03 && !posed && !this.painting) L.paint = 0;
     L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
     L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
-    const who = P[Math.min(this.painter, P.length - 1)]?.id;
+    const who = actors[Math.min(this.painter, actors.length - 1)]?.model.id;
     if (who) { const [c1, c2, c3] = PAINT[who]; L.ca.setHex(c1, THREE.LinearSRGBColorSpace); L.cb.setHex(c2, THREE.LinearSRGBColorSpace); L.cd.setHex(c3, THREE.LinearSRGBColorSpace); }
     // "Behind" starts just past whoever's furthest from the eye, if they're in the picture at all.
-    let deep = 0; for (const [i, ac] of actors.entries()) if (sk === 'side' || sk === 'orbit' || (sk ? i === this.shot!.who : i !== me)) deep = Math.max(deep, B.copy(ac.chest).sub(this.cam.position).dot(this.cam.getWorldDirection(C)) + (sk === 'face' ? 0.55 : 0.85));
+    let deep = 0; for (const [i, ac] of actors.entries()) if (sk === 'side' || sk === 'orbit' || sk === 'fall' || (sk ? i === this.shot!.who : i !== me)) deep = Math.max(deep, B.copy(ac.chest).sub(this.cam.position).dot(this.cam.getWorldDirection(C)) + (sk === 'face' ? 0.55 : 0.85));
     L.paintAt = deep || 3;
+    const mid = actors[sk ? Math.min(this.shot!.who, actors.length - 1) : fp ? 1 - me : 0];
+    if (mid) { B.copy(mid.chest).lerp(mid.headAt, sk === 'face' ? 1 : 0.35).project(this.cam); L.burst.set(clamp(B.x * 0.5 + 0.5, 0.05, 0.95), clamp(B.y * 0.5 + 0.5, 0.1, 0.95)); }
     const show = sk === 'pose' ? 1.15 : 1;
-    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[P[i].id][0]); rm.multiplyScalar((fp && i === me ? 0.35 : 1) * show * (0.35 + 0.65 * this.dark)); });
+    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); rm.multiplyScalar((fp && i === me ? 0.35 : 1) * show * (0.35 + 0.65 * this.dark)); });
     L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
     this.draw(dt);
   }
@@ -476,10 +483,10 @@ export class World {
       return 42;
     }
     if (sh.kind === 'show' || sh.kind === 'win') {
-      const win = sh.kind === 'win', a = (win ? 0.5 : i ? -0.95 : 0.95) + t * (win ? 0.07 : i ? 0.2 : -0.2), d = (win ? 2.15 : 1.75 - t * 0.22) * h, y = win ? 1.05 + Math.min(t * 0.05, 0.4) : 0.62 + t * 0.36;
+      const win = sh.kind === 'win', a = (win ? 0.62 : i ? -0.95 : 0.95) + t * (win ? -0.16 : i ? 0.2 : -0.2), d = (win ? 1.5 + 1.3 * Math.exp(-t * 5) : 1.75 - t * 0.22) * h, y = win ? 0.92 + t * 0.06 : 0.62 + t * 0.36;
       cam.position.set(q.x, 0, q.z).addScaledVector(f, Math.cos(a) * d).addScaledVector(r, Math.sin(a) * d).setY(y * h);
       this.fence(cam.position, 4.42);
-      cam.lookAt(D.copy(ac.chest).lerp(ac.headAt, win ? 0.45 : 0.35));
+      cam.lookAt(D.copy(ac.chest).lerp(ac.headAt, win ? 0.62 : 0.35));
       L.focus = 0.85; L.focusAt = cam.position.distanceTo(ac.headAt);
       return win ? 46 : 44;
     }
@@ -495,6 +502,15 @@ export class World {
       return 42;
     }
     const mx = (at[0].x + (at[1]?.x ?? at[0].x)) / 2, mz = (at[0].z + (at[1]?.z ?? at[0].z)) / 2;
+    if (sh.kind === 'fall') {
+      // Low and from whichever side has more room, following the body down.
+      const w = at[1 - i] ?? q, x = q.x - w.x, z = q.z - w.z, l = Math.hypot(x, z) || 1, sd = (sh.side ??= -z * q.x + x * q.z > 0 ? -1 : 1), a = 0.32 - t * 0.22, d = 2.25 - t * 0.2;
+      C.set((-z / l) * sd, 0, (x / l) * sd); D.set(x / l, 0, z / l);
+      cam.position.set(q.x * 0.8 + w.x * 0.2, 0, q.z * 0.8 + w.z * 0.2).addScaledVector(C, Math.cos(a) * d).addScaledVector(D, Math.sin(a) * d).setY(0.42 + t * 0.1);
+      this.fence(cam.position, 4.42);
+      cam.lookAt(q.x * 0.8 + w.x * 0.2, Math.max(0.55, ac.chest.y * 0.8) + 0.4, q.z * 0.8 + w.z * 0.2);
+      return 56;
+    }
     if (sh.kind === 'side') {
       const a = 0.3 + t * 0.3;
       cam.position.set(mx, 0, mz).addScaledVector(r, Math.cos(a) * 2.7).addScaledVector(f, -Math.sin(a) * 2.7).setY(0.85 + t * 0.12);

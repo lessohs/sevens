@@ -381,7 +381,7 @@ function knockout(s: State, i: number, m: Move, ev: Ev[]) {
     return;
   }
   endRound(s, i, 'ko', ev);
-  s.stop = 20;
+  s.stop = 34;
   if (m.launch || m.knock || o.st === 'air') { set(o, 'air'); o.vy = 3.2; o.y = Math.max(o.y, 0.05); o.vx = p.fx * 2.6; o.vz = p.fz * 2.6; o.re = 'la'; } else { set(o, 'ko'); o.vx = p.fx; o.vz = p.fz; }
 }
 
@@ -389,7 +389,7 @@ function finished(s: State, i: number, m: Move, ev: Ev[]) {
   const p = s.p[i], o = s.p[1 - i], last = !m.hits || p.done >= (1 << m.hits.length) - 1;
   if (!last) { set(o, 'stagger'); o.stun = 40; o.vx = o.vz = 0; return; }
   endRound(s, i, 'finish', ev);
-  s.stop = 26;
+  s.stop = 40;
   set(o, 'air');
   o.re = m.knock || m.launch ? 'la' : 'kd';
   o.vy = 3.6; o.y = 0.05; o.vx = p.fx * 3.4; o.vz = p.fz * 3.4;
