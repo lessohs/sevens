@@ -255,15 +255,24 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   scene.add(rain);
 
   // ---- what the wet skin and steel reflect: the place itself
-  const pm = new THREE.PMREMGenerator(renderer);
-  rain.visible = beams.visible = false;
-  for (const l of lights) l.visible = false;
-  const env = keep(pm.fromScene(scene, 0.015, 0.1, 200, { size: 256, position: new THREE.Vector3(0, 1.5, 0) }));
-  pm.dispose();
-  scene.environment = env.texture;
-  scene.environmentIntensity = 1;
-  for (const l of lights) l.visible = true;
-  rain.visible = true;
+  const place = scene.children.filter((o) => o !== rain && o !== beams && !lights.includes(o as (typeof lights)[number]));
+  let env: THREE.WebGLRenderTarget | null = null;
+  const reflect = () => {
+    const pm = new THREE.PMREMGenerator(renderer), was = scene.children.map((o) => [o, o.visible] as const), k = scene.environmentIntensity;
+    for (const [o] of was) if (!place.includes(o)) o.visible = false;
+    scene.environment = null;
+    env?.dispose();
+    env = pm.fromScene(scene, 0.015, 0.1, 200, { size: 256, position: new THREE.Vector3(0, 1.5, 0) });
+    pm.dispose();
+    scene.environment = env.texture;
+    scene.environmentIntensity = k;
+    for (const [o, v] of was) o.visible = v;
+  };
+  beams.visible = false;
+  reflect();
+  // The graphics card can be taken away and given back (switching apps on a phone does it). This picture only lives there, so draw it again.
+  renderer.domElement.addEventListener('webglcontextrestored', reflect);
+  trash.push({ dispose() { renderer.domElement.removeEventListener('webglcontextrestored', reflect); env?.dispose(); } });
 
   // ---- the floor's mirror
   let rt: THREE.WebGLRenderTarget | null = null, mirrorSize = 0;
