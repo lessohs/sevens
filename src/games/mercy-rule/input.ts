@@ -6,7 +6,7 @@ import { B } from './sim.ts';
 export const KEYS: Record<string, number> = {
   KeyW: B.F, KeyS: B.B, KeyA: B.L, KeyD: B.R, ArrowUp: B.F, ArrowDown: B.B, ArrowLeft: B.L, ArrowRight: B.R,
   KeyF: B.kick, KeyE: B.throw, KeyQ: B.dash, ShiftLeft: B.guard, ShiftRight: B.guard, Space: B.jump,
-  KeyC: B.duck, KeyR: B.special, KeyX: B.super,
+  KeyC: B.duck, KeyR: B.special, KeyX: B.super, Digit1: B.p1, Digit2: B.p2, Digit3: B.p3, Digit4: B.p4,
 };
 export type Device = 'keys' | 'pad';
 
@@ -97,7 +97,7 @@ export class Input {
     let f = 0, r = 0;
     if (pad) {
       const d = pad.down, was = n, push = Math.hypot(pad.lx, pad.ly) > 0.38;
-      n |= (d[BTN.Up] ? B.F : 0) | (d[BTN.Down] ? B.B : 0) | (d[BTN.Left] ? B.L : 0) | (d[BTN.Right] ? B.R : 0);
+      n |= (d[BTN.Up] ? B.p1 : 0) | (d[BTN.Right] ? B.p2 : 0) | (d[BTN.Down] ? B.p3 : 0) | (d[BTN.Left] ? B.p4 : 0);
       n |= (d[BTN.X] ? B.light : 0) | (d[BTN.Y] ? B.heavy : 0) | (d[BTN.B] ? B.kick : 0) | (d[BTN.A] ? B.jump : 0) | (d[BTN.LT] || pad.lt > 0.4 ? B.guard : 0) | (d[BTN.LB] ? B.duck : 0) | (d[BTN.RB] ? B.throw : 0) | (d[BTN.RT] || pad.rt > 0.4 ? B.special : 0) | (d[BTN.LS] ? B.dash : 0) | (d[BTN.RS] ? B.super : 0);
       if (push) { f = -pad.ly; r = pad.lx; }
       if (n !== was || push) this.use('pad');

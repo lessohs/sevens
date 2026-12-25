@@ -7,6 +7,8 @@ import { Actor, damp } from './actor.ts';
 import { Fx } from './fx.ts';
 import { Post } from './post.ts';
 import type { Quality } from './quality.ts';
+import { POWERS } from './powers.ts';
+import { Relics } from './relics.ts';
 import { type FighterId, STATS } from './roster.ts';
 import { type Ev, moveOf, type State } from './sim.ts';
 import { loadStage, type Stage } from './stage.ts';
@@ -17,9 +19,9 @@ const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxis
 
 /** How much the eyes ride along with the recorded head (position, then turning) in each state. */
 /** While these last, your eyes go back to your opponent. */
-const DRAWN = new Set(['atk', 'thr', 'thrown', 'hit', 'stagger', 'crumple', 'air', 'parry', 'ko', 'dizzy', 'win']);
+const DRAWN = new Set(['atk', 'cast', 'thr', 'thrown', 'hit', 'stagger', 'crumple', 'air', 'parry', 'ko', 'dizzy', 'win']);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0], dash: [0.4, 0], duck: [0.9, 0], blk: [0.45, 0], bstun: [0.55, 0.06], parry: [0.45, 0.04], atk: [0.42, 0.05], thr: [0.6, 0.12], hit: [0.75, 0.2], stagger: [0.8, 0.24], crumple: [0.95, 0.3], air: [1, 0.55], down: [1, 0.6], getup: [1, 0.35], thrown: [1, 0.6], ko: [1, 0.8], tech: [0.6, 0.05], dizzy: [0.9, 0.35], win: [0.6, 0.1], intro: [0.5, 0] };
+const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0], dash: [0.4, 0], duck: [0.9, 0], blk: [0.45, 0], bstun: [0.55, 0.06], parry: [0.45, 0.04], atk: [0.42, 0.05], cast: [0.4, 0.03], thr: [0.6, 0.12], hit: [0.75, 0.2], stagger: [0.8, 0.24], crumple: [0.95, 0.3], air: [1, 0.55], down: [1, 0.6], getup: [1, 0.35], thrown: [1, 0.6], ko: [1, 0.8], tech: [0.6, 0.05], dizzy: [0.9, 0.35], win: [0.6, 0.1], intro: [0.5, 0] };
 
 export interface Look { fov: number; shake: number; blur: boolean; gore: boolean; bright: number }
 type Shot = { kind: 'face' | 'side' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number };
@@ -28,6 +30,7 @@ export class World {
   readonly cam = new THREE.PerspectiveCamera(64, 16 / 9, 0.045, 320);
   readonly post: Post;
   readonly fx = new Fx();
+  readonly relics = new Relics(this.fx);
   actors: Actor[] = [];
   look: Look = { fov: 64, shake: 1, blur: true, gore: true, bright: 1 };
   /** Seconds since the start; the arena's clock. */
@@ -47,6 +50,7 @@ export class World {
   private drama = 0;
   private flash = 0;
   private black = 1;
+  private blind = 0;
   private dark = 1;
   private aim = new THREE.Vector3(0, 1.4, 0);
   private eyeP = new THREE.Vector3();
@@ -70,7 +74,7 @@ export class World {
 
   private constructor(readonly renderer: THREE.WebGLRenderer, readonly stage: Stage, private q: Quality) {
     this.post = new Post(renderer, q);
-    stage.scene.add(this.fx.group);
+    stage.scene.add(this.fx.group, this.relics.group);
     // Your own head isn't drawn for you, but it should still throw a shadow.
     const sm = renderer.shadowMap as THREE.WebGLRenderer['shadowMap'] & { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }, orig = sm.render;
     sm.render = (l, s, c) => { const was = c.layers.mask; c.layers.enable(1); c.layers.enable(2); orig.call(sm, l, s, c); c.layers.mask = was; };
@@ -109,7 +113,8 @@ export class World {
       if (a && !this.actors.includes(a)) { this.cache.delete(k); a.dispose(); }
     }
     for (const a of list) a.model.detail(this.q.full);
-    for (const a of list) this.stage.scene.add(a.group);
+    for (const a of list) { this.stage.scene.add(a.group); this.relics.equip(a); }
+    this.relics.clear();
     // Every surface is prepared now, so nothing stutters the first time it's seen.
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
     list.forEach((a, i) => a.onStep(() => this.onStep?.(i, a)));
@@ -184,6 +189,30 @@ export class World {
       }
       case 'step': fx.splash(p[e.who].x, p[e.who].z, 0.8); if (e.n === 2 && e.who === me) this.shoveV.y -= 1.4; break;
       case 'jump': fx.splash(p[e.who].x, p[e.who].z, 0.6); break;
+      case 'cast': break;
+      case 'power': {
+        const w = POWERS[p[e.who].id][+e.mv![1] - 1], c = a.chest;
+        if (w.kind === 'arm') { fx.light(c, p[e.who].id === 'blackout' ? 0x46c8ff : 0xffa050, 26, 0.3); this.hype = Math.min(1, this.hype + 0.15); }
+        else if (w.kind === 'ring') { fx.light(c, 0xffc060, 40, 0.4); fx.ring(c, 1.3, 0.35, 0xffc870); this.shock = Math.max(this.shock, 0.5); this.bump(-1.5, 0, 0); }
+        else if (w.kind === 'fast') { fx.light(c, 0x46c8ff, 26, 0.3); fx.spray(c, UP, 30, 0x60d0ff); if (mine) this.flash = 0.1; }
+        else if (w.kind === 'dark') { fx.light(o.headAt, 0x9fb4c0, 40, 0.3); if (mine || !this.fp) fx.spray(o.headAt, UP, 40, 0xcfe0ea); else { this.flash = 0.4; this.shock = 1; } }
+        else if (w.kind === 'mark') { fx.ring(o.chest, 0.9, 0.35, 0xff3038); fx.light(o.chest, 0xff3038, 20, 0.35); }
+        else if (w.kind === 'rise') { this.relics.scatter(p[e.who].x, p[e.who].z); for (let n = 0; n < 3; n++) fx.burst('dust', C.set(p[e.who].x, 0.2 + n * 0.5, p[e.who].z), UP, 10, 3, 0.7, 0.16, 0.6, 0x15100d, -1, 0); fx.burst('spark', C.set(p[e.who].x, 0.6, p[e.who].z), UP, 30, 3.6, 0.7, 0.008, 0.6, 0xc02830, 2, 0.04); this.bump(mine ? -5 : 0, 0, 0); }
+        else if (w.kind === 'steel') this.bump(mine ? -1 : 0, 0, mine ? 2 : 0);
+        else if (w.kind === 'light') fx.light(C.set(p[e.who].x, 1, p[e.who].z), 0xffd080, 34, 0.6);
+        break;
+      }
+      case 'drain': if (!mine && this.fp) { this.bump((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2); this.hurt = Math.min(0.7, this.hurt + 0.14); } fx.light(C.copy(a.tip.rh).lerp(o.chest, 0.5), 0xb8ffd0, 1.6, 0.12); break;
+      case 'burst': fx.ring(C.set(e.x!, e.y!, e.z!), 1.5, 0.4, 0xff3038); fx.light(C, 0xff3038, 60, 0.35); fx.burst('spark', C, UP, 12 * Math.min(8, e.n ?? 1), 4.5, 1.3, 0.008, 0.6, 0xff4048, 4, 0.05); this.shock = Math.max(this.shock, 0.8); this.drama = 0.35; break;
+      case 'fizz': {
+        const w = POWERS[p[e.who].id][+e.mv![1] - 1];
+        if (w.kind === 'drop') {
+          C.set(e.x!, 0.1, e.z!); fx.splash(e.x!, e.z!, 3.4); fx.burst('spark', C, UP, 50, 5, 0.9, 0.008, 0.6, 0xffb060, 8, 0.05); fx.light(C.setY(0.7), 0xffc890, 50, 0.2);
+          const near = clamp(1.6 - Math.hypot(e.x! - this.cam.position.x, e.z! - this.cam.position.z) * 0.25, 0.4, 1.3);
+          this.shock = Math.max(this.shock, near); this.shoveV.y -= 2.4 * near; this.bump(-5 * near, 0, (Math.random() - 0.5) * 6 * near); this.hype = Math.min(1, this.hype + 0.3);
+        } else fx.spray(C.set(e.x!, e.y!, e.z!), UP, 24, w.home ? 0x60d0ff : 0xff5048);
+        break;
+      }
       case 'launch': this.hype = Math.min(1, this.hype + 0.2); break;
       case 'zap': {
         const f = () => a.tip.lh, t = new THREE.Vector3(p[e.who].x + p[e.who].fx * 5, 1.35, p[e.who].z + p[e.who].fz * 5), hit = Math.hypot(p[0].x - p[1].x, p[0].z - p[1].z) < moveOf(p[e.who].id, 's1').rch;
@@ -247,9 +276,12 @@ export class World {
       const p = P[i], mv = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, col = p.id === 'blackout' ? 0x2a9fd0 : 0x8b95a5;
       for (const side of [0, 1]) {
         const limb = mv?.limb ?? '', on = mv && !s.stop && p.t > mv.s - 5 && p.t < (mv.last ?? mv.s + mv.a) + 3 && (limb[0] === (side ? 'r' : 'l') || mv.hits) ? (i === me && fp ? 0.16 : 0.42) : 0;
-        if (on || i * 2 + side < 4) this.fx.trail(i * 2 + side, ac.tip[(side ? 'r' : 'l') + (limb[1] === 'f' ? 'f' : 'h')], on, col, limb[1] === 'f' ? 0.1 : 0.07);
+        const hand = limb[1] !== 'f', held = hand && this.relics.tip(ac, ac.model.id === 'anvil' ? (side ? 0 : 9) : side, C);
+        if (on || i * 2 + side < 4) this.fx.trail(i * 2 + side, held ? C : ac.tip[(side ? 'r' : 'l') + (hand ? 'h' : 'f')], on * (held ? 1.6 : 1), held && p.id === 'cormac' ? 0xff9a40 : col, hand && !held ? 0.07 : 0.1);
       }
     }
+
+    this.relics.update(prev, s, a, actors, this.cam, fp ? me : -1, s.stop ? dt * 0.3 : dt);
 
     // ---- camera
     const cam = this.cam;
@@ -332,7 +364,7 @@ export class World {
     cam.fov = this.fovNow;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    if (fp) actors[me].clear(cam, ['atk', 'thr', 'air', 'thrown', 'jump'].includes(P[me].st));
+    if (fp) actors[me].clear(cam, ['atk', 'cast', 'thr', 'air', 'thrown', 'jump'].includes(P[me].st));
 
     // ---- mood
     const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
@@ -344,7 +376,10 @@ export class World {
     this.dark = damp(this.dark, this.shot?.kind === 'face' ? 0.5 : s.phase === 'finish' ? 0.62 : 1, 9, dt);
     this.stage.setLight(this.dark);
     const L = this.post.lens;
-    L.shock = this.shock * this.look.shake; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = this.black; L.blur = this.look.blur ? 1 : 0;
+    // Their picture is cut: not quite black, so a shape coming at you can still be made out.
+    const cut = fp && P[me].dark ? 0.9 - 0.1 * Math.sin(this.time * 31) * Math.sin(this.time * 7.3) : 0;
+    this.blind = damp(this.blind, cut, cut ? 16 : 5, dt);
+    L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
     this.draw(dt);
   }
 
@@ -431,6 +466,7 @@ export class World {
       }
     });
     for (const a of this.cache.values()) void a.then((x) => x.dispose()).catch(() => {});
+    this.relics.dispose();
     this.fx.dispose();
     this.post.dispose();
     this.stage.dispose();

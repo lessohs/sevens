@@ -5,12 +5,13 @@ import type { GameApi } from '../types.ts';
 import { BTN } from '../../client/pad.ts';
 import { Brain, LEVELS as SKILLS } from './ai.ts';
 import { Audio, type Sound } from './audio.ts';
-import { button, h, Hud, LABEL } from './hud.ts';
+import { button, h, Hud, icon, LABEL } from './hud.ts';
 import { type Device, Input } from './input.ts';
 import { LEVELS, type Quality } from './quality.ts';
 import { AHEAD, Rollback, type Wire } from './rollback.ts';
 import { BIOS, FIGHTERS, type FighterId, STATS } from './roster.ts';
-import { B, clone, type Ev, type MoveKey, moveOf, newMatch, type Rules, RULES, RULES_VERSION, type State, step, SUPER } from './sim.ts';
+import { POWERS } from './powers.ts';
+import { B, clone, type Ev, type MoveKey, moveOf, newMatch, POWER, type Rules, RULES, RULES_VERSION, type State, step, SUPER } from './sim.ts';
 import { World } from './world.ts';
 import './style.css';
 
@@ -47,6 +48,7 @@ const LESSONS: Lesson[] = [
   { title: 'Launch, then hit them in the air', how: (k) => `Hold ${k.duck} and press ${k.heavy}. While they're up, hit them again.`, dummy: 'stand', done: (e, s) => e.k === 'hit' && e.who === 0 && s.p[1].jug >= 2 },
   { title: 'Make your own combo', how: (k) => `When a hit lands, any attack you haven't used yet can follow it. Mix ${k.light}, ${k.heavy}, ${k.kick} and ${k.special} until you've landed six in a row.`, dummy: 'stand', done: (e) => (e.k === 'hit' || e.k === 'counter') && e.who === 0 && (e.n ?? 0) >= 6 },
   { title: 'Go up after them', how: (k) => `Launch them with ${k.duck} and ${k.heavy}, then press ${k.jump} as it lands and hit them in the air.`, dummy: 'stand', done: (e, s) => e.k === 'hit' && e.who === 0 && s.p[0].y > 0 && s.p[1].jug >= 2 },
+  { title: 'Abilities', how: (k, id) => `Press ${k.p1}, ${k.p2}, ${k.p3} and ${k.p4}: ${POWERS[id].map((w) => w.name).join(', ')}. Each one recharges after you use it, and all of them work in the middle of a combo.`, dummy: 'stand', need: 4, done: (e) => e.k === 'power' && e.who === 0 },
   { title: 'Block', how: (k) => `Hold ${k.guard} when they swing. Low kicks need ${k.guard} and ${k.duck} together.`, dummy: 'swing', done: (e) => e.k === 'block' && e.who === 1 },
   { title: 'Aim your guard', how: (k) => `Hold ${k.guard}, then press ${k.F} for high, ${k.L} for left, ${k.R} for right or ${k.B} for low. They swing from your left here: meet it squarely and it costs you nothing.`, dummy: 'swing', done: (e) => e.k === 'block' && e.who === 1 && e.n === 1 },
   { title: 'Parry', how: (k) => `Tap ${k.guard} just before the punch lands. They're wide open afterwards: hit them.`, dummy: 'swing', done: (e) => e.k === 'parry' && e.who === 0 },
@@ -185,16 +187,19 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   }
   let dummyBrain: Brain | null = null;
 
+  let wasMine = 0;
   function tick(f: Fight) {
     let ev: Ev[];
-    const mine = input.active && !paused ? input.read(pad, world!.away) : 0;
+    const mine = input.active && !paused ? input.read(pad, world!.away) : 0, asked = mine & ~wasMine & POWER;
+    wasMine = mine;
+    if (asked && f.me >= 0 && f.state.phase === 'fight') for (let n = 0; n < 4; n++) if (asked & (B.p1 << n) && (f.state.p[f.me].cd[n] || f.state.p[f.me].dark)) { hud.deny(n); audio.play('tick', 0.5, 0, 0.6); }
     if (f.roll) { ev = f.roll.tick(mine); f.state = f.roll.state; f.prev = f.roll.prev; }
     else {
       f.prev = clone(f.state);
       const s = f.state, b = f.brains, a: [number, number] = [f.me === 0 ? mine : b[0] ? b[0].think(s, 0) : 0, b[1] ? b[1].think(s, 1) : f.mode === 'practice' ? dummyButtons(s) : 0];
       if (f.mode === 'practice') {
         s.clock = 99 * 60;
-        for (const p of s.p) { if (p.combo === 0 || p.hp < 60) p.hp = STATS[p.id].hp; if (lesson === LESSONS.length - 1 || lesson < 0) s.p[0].meter = SUPER; }
+        for (const p of s.p) { for (let n = 0; n < 4; n++) p.cd[n] = Math.min(p.cd[n], 120); if (p.combo === 0 || p.hp < 60) p.hp = STATS[p.id].hp; if (lesson === LESSONS.length - 1 || lesson < 0) s.p[0].meter = SUPER; }
       }
       ev = step(s, a, f.rules);
     }
@@ -234,6 +239,25 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
       case 'jump': P('whoosh', 0.4, 0.85); P('splash', 0.3, 1.2); break;
       case 'step': P('splash', 0.35, 1.3); P('whoosh', 0.3); break;
       case 'launch': P('cheer', 0.5, 1.1, 0.1); break;
+      case 'cast': audio.voice(PITCH[id], 'throw'); break;
+      case 'power': {
+        const w = POWERS[id][+e.mv![1] - 1].kind;
+        if (w === 'arm') { P('summon', 0.9, big ? 0.7 : 1); P('cheer', 0.4, 1.1, 0.1); if (id === 'blackout') P('zap', 0.5, 1.2); }
+        else if (w === 'drain') { P('drain', 1); P('gasp', 0.5, 0.9, 0.2); }
+        else if (w === 'shot') P(id === 'blackout' ? 'zap' : 'whoosh', 0.8, id === 'blackout' ? 0.8 : 1.5);
+        else if (w === 'ring') { P('bell', 1.2, 0.5); P('slam', 0.6, 0.8); }
+        else if (w === 'light') P('summon', 0.7, 0.6);
+        else if (w === 'fire') P('fire', 1);
+        else if (w === 'drop') P('chain', 0.9, 0.7);
+        else if (w === 'mark') { P('flock', 0.6, 0.7); P('heart', 1); }
+        else if (w === 'dark') { P('zap', 0.9, 0.6); P('blink', 0.7, 0.7); }
+        else if (w === 'rise') P('flock', 1);
+        else if (w === 'steel') { P('cage', 0.6, 0.6); P('blockH', 0.8, 0.7); }
+        else P('blink', 0.8, 1.4);
+        break;
+      }
+      case 'burst': P('break', 0.8 + Math.min(0.4, (e.n ?? 1) * 0.05), 1.15); P('flock', 0.6); break;
+      case 'fizz': if (e.y === 0) { P('slam', 1.3, 0.65); P('chain', 1, 0.6); P('splash', 0.9, 0.8); } else P('tick', 0.6, 0.7); break;
       case 'zap': P('zap', 1); break;
       case 'blink': P('blink', e.n ? 0.8 : 0.5, e.n ? 1.2 : 1); break;
       case 'break': P('break', 1); break;
@@ -426,9 +450,9 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
       line('h', k('heavy')), line('ov', k('F'), k('heavy')), line('up', k('duck'), k('heavy')), line('k', k('kick')), line('low', k('duck'), k('light')), line('thr', k('throw')), line('s1', k('special')), line('s2', k('B'), k('special')), line('sup', k('super')));
     const b = BIOS[id];
     show(h('div', 'mr-screen full', h('div', 'mr-panel', h('h2', '', 'Controls'), h('div', 'mr-cols',
-      row('Move', k('F'), k('L'), k('B'), k('R')), row('Look around', input.device === 'keys' ? 'Mouse' : 'Right stick'), row('Light punch', k('light'), ...(input.device === 'keys' ? ['left click'] : [])), row('Heavy punch', k('heavy'), ...(input.device === 'keys' ? ['right click'] : [])), row('Kick', k('kick')), row('Throw, or break a throw', k('throw')), row('Block (hold)', k('guard')), row('Aim the block', k('guard'), 'and', k('F'), 'high', k('L'), 'left', k('R'), 'right', k('B'), 'low'), row('Parry (tap just before a hit)', k('guard')), row('Duck', k('duck')), row('Jump', k('jump')), row('Low attack', k('duck'), 'and', k('light')), row('High attack', k('F'), 'and', k('heavy')), row('Dash', k('dash')), row('Special', k('special')), row('Rage move (full bar)', k('super')), row('Breaker (half bar, while being hit)', k('guard'))),
+      row('Move', k('F'), k('L'), k('B'), k('R')), row('Look around', input.device === 'keys' ? 'Mouse' : 'Right stick'), row('Light punch', k('light'), ...(input.device === 'keys' ? ['left click'] : [])), row('Heavy punch', k('heavy'), ...(input.device === 'keys' ? ['right click'] : [])), row('Kick', k('kick')), row('Throw, or break a throw', k('throw')), row('Block (hold)', k('guard')), row('Aim the block', k('guard'), 'and', k('F'), 'high', k('L'), 'left', k('R'), 'right', k('B'), 'low'), row('Parry (tap just before a hit)', k('guard')), row('Duck', k('duck')), row('Jump', k('jump')), row('Abilities', k('p1'), k('p2'), k('p3'), k('p4')), row('Low attack', k('duck'), 'and', k('light')), row('High attack', k('F'), 'and', k('heavy')), row('Dash', k('dash')), row('Special', k('special')), row('Rage move (full bar)', k('super')), row('Breaker (half bar, while being hit)', k('guard'))),
       h('h2', '', b.alias), h('div', 'mr-seg', ...FIGHTERS.map((f) => { const x = h('button', f === id ? 'on' : '', BIOS[f].alias); x.type = 'button'; x.addEventListener('click', () => moves(f, onBack)); return x; })),
-      h('p', '', `${b.trait}.`), table, h('p', '', 'Combos: when a hit lands, any attack you haven’t used yet can follow it, in any order. Press jump after a hit to go up after them and every attack is fresh again. You can tap a couple of moves ahead.'), first(button('Back', onBack)))), onBack);
+      h('p', '', `${b.trait}.`), h('div', 'mr-powers', ...POWERS[id].map((w, n) => h('div', '', h('div', 'mr-slot', icon(id, n)), h('div', '', h('b', '', w.name, k(`p${n + 1}`)), h('p', '', w.tell), h('small', '', `Ready again after ${w.cd / 60} seconds`))))), table, h('p', '', 'Combos: when a hit lands, any attack you haven’t used yet can follow it, in any order. Press jump after a hit to go up after them and every attack is fresh again. You can tap a couple of moves ahead.'), first(button('Back', onBack)))), onBack);
   }
 
   // ------------------------------------------------------------------ ladder

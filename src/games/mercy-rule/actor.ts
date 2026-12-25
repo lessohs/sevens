@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { type ClipSet, CLIP_FPS, mixPose, type Pose, readClips, samplePose } from './clips.ts';
 import { loadModel, type Model } from './model.ts';
 import { GRIP } from './movedata.ts';
+import { POWERS } from './powers.ts';
 import { file } from './retry.ts';
 import { type FighterId, STATS } from './roster.ts';
-import { B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './sim.ts';
+import { armed, B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './sim.ts';
 
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
 
@@ -21,7 +22,7 @@ export const damp = (a: number, b: number, k: number, dt: number) => b + (a - b)
 
 const LIMB: Record<string, [string, string, string]> = { h: ['upperarm_', 'lowerarm_', 'hand_'], f: ['thigh_', 'calf_', 'foot_'] };
 /** How fast one kind of movement blends into another, in seconds. */
-const FADE: Record<string, number> = { atk: 0.05, jump: 0.07, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
+const FADE: Record<string, number> = { atk: 0.05, cast: 0.07, jump: 0.07, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
 
 export class Actor {
   readonly group = new THREE.Group();
@@ -37,6 +38,7 @@ export class Actor {
   private from: Pose;
   private tmp: Pose;
   private key = '';
+  private wasKind = '';
   private fade = 0;
   private fadeT = 0;
   private clock = Math.random() * 5;
@@ -117,6 +119,7 @@ export class Actor {
     const s = t / 60, len = (c: string) => (this.set.clips[c].n - 1) / CLIP_FPS;
     switch (p.st) {
       case 'atk': return [p.mv || 'idle', s, false];
+      case 'cast': { const w = POWERS[p.id][p.pw - 1], [c, a, b] = w.clip; return [c, a + (b - a) * clamp(t / (w.kind === 'drain' ? w.s + 10 : w.len), 0, 1), false]; }
       case 'thr': return ['thr', s, false];
       case 'thrown': return ['v_' + o.id, s, false];
       case 'blk': return p.gd & B.B || p.prev & B.duck ? ['duck', this.clock, true] : ['blk', 0, false];
@@ -154,7 +157,9 @@ export class Actor {
     if (key.replace(/n$/, '') !== this.key || (key.endsWith('n') && this.fadeT > 0.09 && at.t < 1)) {
       this.key = key.replace(/n$/, '');
       this.from.set(this.pose);
-      this.fade = FADE[kind] ?? 0.14;
+      // One blow flowing into the next, rather than snapping to it.
+      this.fade = kind === 'atk' && this.wasKind === 'atk' ? 0.095 : FADE[kind] ?? 0.14;
+      this.wasKind = kind;
       this.fadeT = 0;
     }
     this.fadeT += dt;
@@ -184,7 +189,7 @@ export class Actor {
     this.set.bones.forEach((b, k) => { const e = 3 + k * 4; bones[b].quaternion.set(P0[e], P0[e + 1], P0[e + 2], P0[e + 3]); });
 
     // ---- leaning into a walk, and breathing
-    const walking = p.st === 'free' || p.st === 'dash' || p.st === 'blk' || p.st === 'bstun' || p.st === 'tech' || p.st === 'parry';
+    const walking = p.st === 'free' || p.st === 'cast' || p.st === 'dash' || p.st === 'blk' || p.st === 'bstun' || p.st === 'tech' || p.st === 'parry';
     q1.copy(g.quaternion).invert();
     v1.copy(this.vel).applyQuaternion(q1).multiplyScalar(walking ? 0.035 : 0);
     this.lean.x = damp(this.lean.x, clamp(v1.x, -0.16, 0.16), 9, dt); this.lean.z = damp(this.lean.z, clamp(v1.z, -0.12, 0.2), 9, dt);
@@ -204,6 +209,13 @@ export class Actor {
       const hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld), X = this.shield.x * 0.17, Y = this.shield.y;
       this.bend(LIMB.h, k, new THREE.Vector3(hand.x + at.fz * X + at.fx * 0.07 * Y, hand.y + 0.17 * Y, hand.z - at.fx * X + at.fz * 0.07 * Y));
     }
+    // Reaching out for them: a drain, a mark, a finger on the switch.
+    const w0 = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null, out = w0 && (w0.kind === 'drain' ? at.t > w0.s - 9 && at.t < w0.s + w0.n : (w0.kind === 'mark' || w0.kind === 'dark') && at.t > 4 && at.t < w0.s + 9);
+    this.point = damp(this.point, out ? 1 : 0, out ? 15 : 11, dt);
+    if (this.point > 0.02) {
+      const from = new THREE.Vector3().setFromMatrixPosition(bones.upperarm_r.matrixWorld), hand = new THREE.Vector3().setFromMatrixPosition(bones.hand_r.matrixWorld), to = new THREE.Vector3().copy(aim).sub(from).setY((aim.y - from.y) * 0.5).normalize().multiplyScalar(0.5 * this.scale).add(from);
+      this.bend(LIMB.h, 'r', hand.lerp(to, this.point));
+    }
     if (this.tuck > 0.02) for (const k of [0, 1]) {
       // Knees up in the air, one higher than the other.
       const foot = v1.setFromMatrixPosition(bones[k ? 'foot_r' : 'foot_l'].matrixWorld);
@@ -211,7 +223,7 @@ export class Actor {
     }
     if (mark && p.st === 'atk' && p.mv) this.reach(p, at.t, mark);
     this.gaze(p, aim, dt);
-    this.hands(name, dt);
+    this.hands(name, p.arm > 0, dt);
     this.twists();
     if (this.braid.length) this.swing(frozen ? 0 : dt);
 
@@ -223,7 +235,7 @@ export class Actor {
     state.uTime.value += dt;
     this.flash = damp(this.flash, 0, 14, dt);
     state.uFlash.value = this.flash;
-    state.uGlow.value = damp(state.uGlow.value, p.id !== 'blackout' ? 0 : 0.2 + (p.meter / 100) * 0.7 + (p.st === 'atk' && p.mv && moveOf(p.id, p.mv).zap ? 2.4 : 0) + (p.st === 'thr' ? 2 : 0), 10, dt);
+    state.uGlow.value = damp(state.uGlow.value, p.id !== 'blackout' ? 0 : 0.2 + (p.meter / 100) * 0.7 + (p.fast ? 1.4 : 0) + (p.arm ? 0.6 : 0) + (p.st === 'cast' ? 1.6 : 0) + (p.st === 'atk' && p.mv && moveOf(p.id, p.mv).zap ? 2.4 : 0) + (p.st === 'thr' ? 2 : 0), 10, dt);
     this.mood(p, name, dt);
 
     // ---- landmarks
@@ -263,6 +275,7 @@ export class Actor {
 
   private yaw = 0;
   private tuck = 0;
+  private point = 0;
   private shield = { x: 0, y: 0 };
   private twist = 0;
   /** Which way the body is turned right now. */
@@ -331,7 +344,8 @@ export class Actor {
   /** Steers a landing punch or kick onto what it's hitting. */
   private reach(p: P, t: number, mark: (level: string) => THREE.Vector3) {
     const m = moveOf(p.id, p.mv), limb = m.limb;
-    if (!/^[lr][hf]$/.test(limb) || (m.rch > 3)) return;
+    // (With something in the fist it's the end of that which should land, not the knuckles.)
+    if (!/^[lr][hf]$/.test(limb) || m.rch > 3 || armed(p, m)) return;
     const hits = m.hits ?? [m.s];
     let w = 0, side = limb[0], n = 0;
     hits.forEach((h, k) => { const q = ease((t - h + 5) / 5) * (1 - ease((t - h - m.a - 1) / 6)); if (q > w) { w = q; n = k; } });
@@ -366,7 +380,7 @@ export class Actor {
     }
   }
 
-  private hands(name: string, dt: number) {
+  private hands(name: string, full: boolean, dt: number) {
     const G = GRIP[this.model.id], g = name.startsWith('v_') || name === 'ko' || name === 'kd' || name === 'la' || name === 'gu' || name === 'st' ? [0.35, 0.35] : (G[name] ?? G['*']);
     const { bones: B, rest: R } = this.model;
     for (const s of [0, 1]) {
@@ -375,7 +389,7 @@ export class Actor {
       v1.copy(R['hand_' + k]).sub(R['lowerarm_' + k]).normalize();
       twistOf(h.quaternion, v1, q1);
       h.quaternion.slerp(q1, 0.82 * clamp((this.grip[s] - 0.4) / 0.4, 0, 1));
-      this.grip[s] = damp(this.grip[s], g[s], 14, dt);
+      this.grip[s] = damp(this.grip[s], full && (s || this.model.id !== 'anvil') ? 1 : s && this.point > 0.3 ? 0.12 : g[s], 14, dt);
       const w = this.grip[s];
       const done = new Set<THREE.Bone>();
       for (const c of this.curl[s]) { q1.setFromAxisAngle(c.axis, c.a * (0.14 + 0.86 * w)); if (done.has(c.bone)) c.bone.quaternion.multiply(q1); else c.bone.quaternion.copy(q1); done.add(c.bone); }
@@ -397,6 +411,7 @@ export class Actor {
     const low = p.hp / STATS[p.id].hp < 0.35;
     if (p.st === 'hit' || p.st === 'stagger' || p.st === 'crumple' || p.st === 'thrown') f.pain = 1;
     else if (p.st === 'air') { f.pain = 0.6; f.open = 0.6; } else if (p.st === 'atk' || p.st === 'thr') f.rage = p.t < moveLen(moveOf(p.id, p.mv || 'l1')) * 0.7 ? (moveOf(p.id, p.mv || 'l1').d > 60 ? 1 : 0.65) : 0.3;
+    else if (p.st === 'cast') f.rage = 0.8;
     else if (p.st === 'bstun') f.pain = 0.6;
     else if (p.st === 'ko') { f.open = 0.5; f.blink = 0.8; } else if (p.st === 'dizzy') { f.open = 0.45; f.blink = 0.45; f.pain = 0.2; } else if (p.st === 'down') f.pain = 0.8;
     else if (p.st === 'win') f.smirk = 0.8;

@@ -3,6 +3,7 @@
 // round them differently), only plain sums and square roots. One step is a sixtieth of a second.
 
 import { MOVE_DATA } from './movedata.ts';
+import { EDGE, POWERS } from './powers.ts';
 import { type FighterId, STATS } from './roster.ts';
 
 export interface Move {
@@ -17,16 +18,19 @@ export interface Move {
   pull?: number; blink?: number; zap?: number; air?: number; cut?: number; crush?: number; counter?: number; throw?: number;
 }
 export type MoveKey = 'l1' | 'l2' | 'l3' | 'h' | 'e1' | 'k' | 'e2' | 'low' | 'up' | 'ov' | 's1' | 's2' | 'sup' | 'thr' | 'ctr';
+/** What a blow came from: a move, or one of the four abilities. */
+export type From = MoveKey | 'a1' | 'a2' | 'a3' | 'a4';
 export const MOVES = MOVE_DATA as unknown as Record<FighterId, Record<MoveKey, Move>>;
-export const moveOf = (id: FighterId, k: string): Move => MOVES[id][k as MoveKey];
+export const moveOf = (id: FighterId, k: string): Move => MOVES[id][k as MoveKey] ?? POWERS[id][+k[1] - 1]?.hit;
 export const moveLen = (m: Move) => m.dur ?? m.last ?? m.s + m.a + m.r;
 
 /** Buttons, as bits. */
-export const B = { F: 1, B: 2, L: 4, R: 8, light: 16, heavy: 32, kick: 64, throw: 128, guard: 256, special: 512, super: 1024, dash: 2048, duck: 4096, jump: 8192 } as const;
-const ATTACKS = B.light | B.heavy | B.kick | B.throw | B.special | B.super, ACTS = ATTACKS | B.jump, WITH = B.F | B.B | B.duck, WAYS = B.F | B.B | B.L | B.R;
+export const B = { F: 1, B: 2, L: 4, R: 8, light: 16, heavy: 32, kick: 64, throw: 128, guard: 256, special: 512, super: 1024, dash: 2048, duck: 4096, jump: 8192, p1: 16384, p2: 32768, p3: 65536, p4: 131072 } as const;
+export const POWER = B.p1 | B.p2 | B.p3 | B.p4;
+const ATTACKS = B.light | B.heavy | B.kick | B.throw | B.special | B.super, ACTS = ATTACKS | B.jump | POWER, WITH = B.F | B.B | B.duck, WAYS = B.F | B.B | B.L | B.R;
 
 export type St =
-  | 'free' | 'dash' | 'jump' | 'duck' | 'atk' | 'blk' | 'bstun' | 'parry' | 'hit' | 'stagger' | 'crumple' | 'air' | 'down' | 'getup' | 'thr' | 'thrown' | 'tech' | 'dizzy' | 'ko' | 'win' | 'intro';
+  | 'free' | 'cast' | 'dash' | 'jump' | 'duck' | 'atk' | 'blk' | 'bstun' | 'parry' | 'hit' | 'stagger' | 'crumple' | 'air' | 'down' | 'getup' | 'thr' | 'thrown' | 'tech' | 'dizzy' | 'ko' | 'win' | 'intro';
 
 export interface P {
   id: FighterId;
@@ -49,7 +53,7 @@ export interface P {
   combo: number; cdmg: number; jug: number;
   prev: number; buf: number; bufT: number;
   /** Up to two more presses waiting behind that one, so a string can be tapped out ahead of time. */
-  nx: number;
+  nx: number; ny: number;
   /** This combo so far: which moves it has used (as bits), and how many it has strung together. */
   used: number; str: number;
   /** Frames since guard was pressed (for the parry), and until it can parry again. */
@@ -63,6 +67,19 @@ export interface P {
   safe: number;
   /** Total hits landed this match, and parries (for the end screen). */
   landed: number; parries: number; best: number;
+  /** Abilities: frames until each is ready again, and which one is being used (1 to 4). */
+  cd: [number, number, number, number]; pw: number;
+  /** Frames left of: a weapon in hand, being on fire, hull plate, moving fast, being slowed, being blinded, being marked; and hits counted against that mark. */
+  arm: number; burn: number; steel: number; fast: number; slow: number; dark: number; mark: number; cuts: number;
+}
+/** Something an ability put in the cage. */
+export interface Prop {
+  /** Whose ability and which one; and who it's working for (a parried throw changes sides). */
+  from: number; n: number; who: number;
+  x: number; z: number; vx: number; vz: number;
+  t: number;
+  /** It has done what it came to do. */
+  done: number;
 }
 
 export type Phase = 'intro' | 'ready' | 'fight' | 'finish' | 'ko' | 'over';
@@ -80,9 +97,10 @@ export interface State {
   how: '' | 'ko' | 'time' | 'finish' | 'mercy';
   /** Rounds needed to win. */
   need: number;
+  props: Prop[];
 }
 export interface Ev {
-  k: 'hit' | 'block' | 'parry' | 'counter' | 'whiff' | 'throw' | 'tech' | 'wall' | 'land' | 'step' | 'move' | 'break' | 'zap' | 'blink' | 'armor' | 'super' | 'round' | 'fight' | 'ko' | 'finish' | 'finished' | 'mercy' | 'time' | 'over' | 'slam' | 'launch' | 'jump';
+  k: 'hit' | 'block' | 'parry' | 'counter' | 'whiff' | 'throw' | 'tech' | 'wall' | 'land' | 'step' | 'move' | 'break' | 'zap' | 'blink' | 'armor' | 'super' | 'round' | 'fight' | 'ko' | 'finish' | 'finished' | 'mercy' | 'time' | 'over' | 'slam' | 'launch' | 'jump' | 'cast' | 'power' | 'drain' | 'burst' | 'fizz';
   /** Who did it (or whose body, for land and wall). */
   who: number;
   mv?: string; d?: number; n?: number; x?: number; y?: number; z?: number; heavy?: number;
@@ -105,15 +123,16 @@ export const RULES_VERSION = 2;
 const rootLen = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
 function fresh(id: FighterId, side: number): P {
-  return { id, x: 0, z: side ? -1.25 : 1.25, y: 0, fx: 0, fz: side ? 1 : -1, vx: 0, vz: 0, vy: 0, hp: STATS[id].hp, meter: 0, st: 'free', t: 0, mv: '', done: 0, touch: 0, armor: 0, stun: 0, re: '', combo: 0, cdmg: 0, jug: 0, prev: 0, buf: 0, bufT: 0, nx: 0, used: 0, str: 0, gT: 99, gCd: 0, gb: 0, gd: 0, wins: 0, dashX: 0, dashZ: 0, safe: 0, landed: 0, parries: 0, best: 0 };
+  return { id, x: 0, z: side ? -1.25 : 1.25, y: 0, fx: 0, fz: side ? 1 : -1, vx: 0, vz: 0, vy: 0, hp: STATS[id].hp, meter: 0, st: 'free', t: 0, mv: '', done: 0, touch: 0, armor: 0, stun: 0, re: '', combo: 0, cdmg: 0, jug: 0, prev: 0, buf: 0, bufT: 0, nx: 0, ny: 0, used: 0, str: 0, gT: 99, gCd: 0, gb: 0, gd: 0, wins: 0, dashX: 0, dashZ: 0, safe: 0, landed: 0, parries: 0, best: 0, cd: [0, 0, 0, 0], pw: 0, arm: 0, burn: 0, steel: 0, fast: 0, slow: 0, dark: 0, mark: 0, cuts: 0 };
 }
 
 export function newMatch(a: FighterId, b: FighterId, rules: Rules = RULES): State {
-  const s: State = { f: 0, phase: rules.intro ? 'intro' : 'ready', t: 0, round: 1, clock: rules.seconds * 60, stop: 0, p: [fresh(a, 0), fresh(b, 1)], winner: -1, how: '', need: rules.rounds };
+  const s: State = { f: 0, phase: rules.intro ? 'intro' : 'ready', t: 0, round: 1, clock: rules.seconds * 60, stop: 0, p: [fresh(a, 0), fresh(b, 1)], winner: -1, how: '', need: rules.rounds, props: [] };
   if (rules.intro) for (const p of s.p) p.st = 'intro';
   return s;
 }
-export const clone = (s: State): State => ({ ...s, p: [{ ...s.p[0] }, { ...s.p[1] }] });
+const copy = (p: P): P => ({ ...p, cd: [...p.cd] });
+export const clone = (s: State): State => ({ ...s, p: [copy(s.p[0]), copy(s.p[1])], props: s.props.map((q) => ({ ...q })) });
 
 function set(p: P, st: St) {
   p.st = st;
@@ -125,14 +144,13 @@ export const grounded = (p: P) => p.st !== 'air' && p.st !== 'down' && p.st !== 
 /** Presses are kept for a moment, so a button hit slightly early still counts. */
 function remember(p: P, q: number, held: number) {
   const n = q | (held & WITH);
-  if (p.st !== 'atk' || !p.buf) p.buf = n;
+  if ((p.st !== 'atk' && p.st !== 'cast') || !p.buf) p.buf = n;
   else if (!p.nx) p.nx = n;
-  else p.nx = (p.nx & LOW) | (n << 14);
+  else p.ny = n;
   p.bufT = 14;
 }
-const LOW = (1 << 14) - 1;
 /** On to the next press waiting. */
-function shift(p: P) { p.buf = p.nx & LOW; p.nx >>= 14; p.bufT = 18; }
+function shift(p: P) { p.buf = p.nx; p.nx = p.ny; p.ny = 0; p.bufT = 18; }
 
 function gain(p: P, n: number) {
   p.meter = Math.min(SUPER, p.meter + n * STATS[p.id].meter);
@@ -152,6 +170,8 @@ function pick(p: P, buf: number, held: number, from: MoveKey | ''): MoveKey | ''
   if (buf & B.kick) return from === 'l2' ? 'e2' : low ? 'low' : 'k';
   if (buf & B.light) {
     if (low) return 'low';
+    // A sledge isn't a jab: he leads with the hand that's holding it.
+    if (from === '' && p.arm && p.id === 'anvil') return 'l2';
     return from === 'l1' ? 'l2' : from === 'l2' ? 'l3' : 'l1';
   }
   return '';
@@ -181,7 +201,7 @@ function flow(p: P, buf: number, from: MoveKey | ''): MoveKey | '' {
   const w: MoveKey[] = buf & B.special ? (buf & B.B ? ['s2', 's1'] : ['s1', 's2'])
     : buf & B.heavy ? (low ? ['up', 'h', 'ov'] : two ? ['e1', 'h', 'ov'] : buf & B.F ? ['ov', 'h', 'e1'] : ['h', 'ov', 'e1'])
     : buf & B.kick ? (low ? ['low', 'k', 'e2'] : two ? ['e2', 'k'] : ['k', 'e2'])
-    : buf & B.light ? (low ? ['low', 'l1', 'l2', 'l3'] : ['l1', 'l2', 'l3']) : [];
+    : buf & B.light ? (low ? ['low', 'l1', 'l2', 'l3'] : p.arm && p.id === 'anvil' ? ['l2', 'l3', 'l1'] : ['l1', 'l2', 'l3']) : [];
   for (const k of w) if (!(p.used & BIT[k]) && !moveOf(p.id, k).counter) return k;
   return '';
 }
@@ -253,18 +273,27 @@ function defend(o: P, m: Move, held: number, from: Aim): 'hit' | 'block' | 'parr
 /** What each hit in a combo is worth, next to the first. */
 const FADE = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35, 0.3, 0.26, 0.23, 0.2, 0.18, 0.16, 0.15];
 
-function hurt(s: State, i: number, m: Move, k: MoveKey, h: number, ev: Ev[]) {
+/** Is this blow struck with what's in their hands? */
+export const armed = (p: P, m: Move) => p.arm > 0 && (m.limb[1] === 'h' || m.limb[1] === 'e') && m.rch < 3;
+/** Standing in your own light. */
+const blessed = (s: State, i: number) => s.props.some((q) => q.who === i && POWERS[s.p[q.from].id][q.n - 1].kind === 'light' && rootLen(s.p[i].x - q.x, s.p[i].z - q.z) < POWERS[s.p[q.from].id][q.n - 1].size);
+
+function hurt(s: State, i: number, m: Move, k: From, h: number, ev: Ev[]) {
   const p = s.p[i], o = s.p[1 - i], n = o.combo;
   const isCounter = o.st === 'atk' && o.t < moveOf(o.id, o.mv).s && !n;
   const scale = FADE[Math.min(n, FADE.length - 1)] * (k === 'sup' ? Math.max(1, Math.min(2.2, 0.75 + 0.1 * n)) : 1) * (isCounter ? 1.2 : 1);
-  const d = Math.max(1, Math.round(m.d * scale * STATS[o.id].soft));
+  const iron = armed(p, m) && k[0] !== 'a';
+  const d = Math.max(1, Math.round(m.d * scale * STATS[o.id].soft * (iron ? EDGE[p.id] : 1) * (o.steel ? 0.58 : 1) * (blessed(s, 1 - i) ? 0.75 : 1)));
+  if (o.mark && k !== 'a4' && o.cuts < 15) o.cuts++;
+  if (iron && p.id === 'cormac' && m.d >= 75) o.burn = Math.max(o.burn, 90);
+  if (iron && p.id === 'blackout') for (const n of [1, 2, 3]) p.cd[n] = Math.max(0, p.cd[n] - 40);
   const last = !m.hits || h === m.hits.length - 1;
   o.hp = Math.max(0, o.hp - d);
   gain(p, d * 0.085); gain(o, d * 0.06);
   // Tough enough to keep swinging through it.
   const om = o.st === 'atk' ? moveOf(o.id, o.mv) : null;
-  if (om && o.armor > 0 && o.t >= 3 && o.t <= om.s + om.a && o.hp > 0 && !m.launch && k !== 'sup') {
-    o.armor--;
+  if (om && (o.armor > 0 || o.steel) && o.t >= 3 && o.t <= om.s + om.a && o.hp > 0 && !m.launch && k !== 'sup') {
+    if (!o.steel) o.armor--;
     p.landed++;
     s.stop = 9;
     ev.push({ k: 'armor', who: i, mv: k, d, x: o.x, y: 1.2, z: o.z });
@@ -286,7 +315,7 @@ function hurt(s: State, i: number, m: Move, k: MoveKey, h: number, ev: Ev[]) {
   const kb = m.kb * (wasAir ? 0.8 : 1);
   o.fx = -p.fx; o.fz = -p.fz;
   o.mv = '';
-  o.buf = o.nx = o.used = o.str = 0;
+  o.buf = o.nx = o.ny = o.used = o.str = 0;
   ev.push({ k: isCounter ? 'counter' : 'hit', who: i, mv: k, d, n: o.combo, x: o.x, y: (m.v === 'L' ? 0.4 : m.v === 'M' ? 1.05 : 1.55) + o.y, z: o.z, heavy: big ? 1 : 0 });
   if (o.hp <= 0 && s.phase === 'fight') return knockout(s, i, m, ev);
   if (s.phase === 'finish') return finished(s, i, m, ev);
@@ -386,7 +415,7 @@ function strike(s: State, i: number, inputs: readonly number[], ev: Ev[]) {
   const along = dist > 1e-6 ? (dx * p.fx + dz * p.fz) / dist : 1;
   // How far off to the side it still lands: straights are narrow (step around them), swings are wide.
   const arc = m.rch > 3 ? 0.985 : m.side || m.trip ? 0.45 : 0.86;
-  if (dist > m.rch + 0.1 || (along < arc && dist > 0.6)) return;
+  if (dist > m.rch + 0.1 + (armed(p, m) ? POWERS[p.id][0].size : 0) || (along < arc && dist > 0.6)) return;
   if (m.throw) return grab(s, i, dist, ev);
   if (o.st === 'atk' && o.mv && moveOf(o.id, o.mv).counter && o.t >= 4 && o.t <= 30 && k !== 'sup') {
     // Turned the other cheek.
@@ -398,37 +427,182 @@ function strike(s: State, i: number, inputs: readonly number[], ev: Ev[]) {
     ev.push({ k: 'parry', who: 1 - i, x: (p.x + o.x) / 2, y: 1.4, z: (p.z + o.z) / 2, n: 1 });
     return;
   }
-  const from = aimed(p.id, k), r = defend(o, m, inputs[1 - i], from);
-  if (r === 'miss') return;
-  p.done |= 1 << h;
+  meet(s, i, m, k, h, inputs, ev, false);
+}
+
+/** A blow arrives: they dodge it, parry it, block it or take it. `far`: it was thrown, so there's no arm to catch. */
+function meet(s: State, i: number, m: Move, k: From, h: number, inputs: readonly number[], ev: Ev[], far: boolean): 'hit' | 'block' | 'parry' | 'miss' {
+  const p = s.p[i], o = s.p[1 - i], from = far ? 'mid' : aimed(p.id, k as MoveKey), r = defend(o, m, inputs[1 - i], from);
+  if (r === 'miss') return r;
+  if (!far) p.done |= 1 << h;
   if (r === 'parry') {
-    set(p, 'stagger'); p.stun = m.d >= 75 ? 46 : 38; p.re = 'hf'; p.mv = ''; p.vx = -p.fx * 1.4; p.vz = -p.fz * 1.4;
+    if (!far) { set(p, 'stagger'); p.stun = m.d >= 75 ? 46 : 38; p.re = 'hf'; p.mv = ''; p.vx = -p.fx * 1.4; p.vz = -p.fz * 1.4; }
     set(o, 'parry');
     o.parries++;
     o.gCd = 0; o.safe = 10;
     gain(o, 14);
     s.stop = 15;
     ev.push({ k: 'parry', who: 1 - i, x: (p.x + o.x) / 2, y: 1.4, z: (p.z + o.z) / 2 });
-    return;
+    return r;
   }
   if (r === 'block') {
-    if (!p.touch) p.touch = 2;
+    if (!p.touch && !far) p.touch = 2;
     // Met squarely: nothing gets through, and you're ready first.
     const square = from !== 'mid' && guarding(o, inputs[1 - i]) === from;
-    const chip = square ? 0 : Math.round(m.d * (k === 'sup' || k === 's1' ? 0.16 : m.d >= 75 ? 0.08 : 0.03));
+    const iron = armed(p, m) && !far, crush = iron && p.id === 'anvil' && m.d >= 60;
+    const chip = square && !iron ? 0 : Math.round(m.d * (k === 'sup' || k === 's1' ? 0.16 : crush ? 0.2 : iron && p.id === 'nightjar' ? 0.24 : m.d >= 75 || far ? 0.08 : 0.03));
     if (s.phase === 'fight') o.hp = Math.max(1, o.hp - chip);
     set(o, 'bstun');
-    o.stun = square ? Math.max(4, m.bs - 9) : m.bs;
+    o.stun = square ? Math.max(4, m.bs - 9) : m.bs + (crush ? 9 : 0);
     if (square) gain(o, 8);
     const v = square ? 0.4 : m.kb * 4 + 0.9;
     o.vx = p.fx * v; o.vz = p.fz * v;
     gain(p, m.d * 0.03); gain(o, m.d * 0.035);
     s.stop = m.d >= 75 ? 8 : 5;
     ev.push({ k: 'block', who: i, mv: k, x: o.x - p.fx * 0.3, y: m.v === 'L' ? 0.5 : 1.35, z: o.z - p.fz * 0.3, heavy: m.d >= 75 ? 1 : 0, n: square ? 1 : 0 });
-    return;
+    return r;
   }
-  p.touch = 1;
+  if (!far) p.touch = 1;
   hurt(s, i, m, k, h, ev);
+  return r;
+}
+
+// ------------------------------------------------------------------ abilities
+/** Which ability these buttons ask for, if it's ready: 1 to 4, or 0. In the air, only the one that flies. */
+function ready(p: P, buf: number): number {
+  for (let n = 1; n <= 4; n++) if (buf & (B.p1 << (n - 1))) return !p.cd[n - 1] && !p.dark && (!p.y || POWERS[p.id][n - 1].kind === 'rise') ? n : 0;
+  return 0;
+}
+
+function startPower(s: State, i: number, n: number, ev: Ev[]) {
+  const p = s.p[i], w = POWERS[p.id][n - 1], going = p.str > 0 && s.p[1 - i].combo > 0;
+  set(p, 'cast');
+  if (!going) p.used = p.str = 0;
+  p.str++;
+  // Mid-combo there's no time for ceremony.
+  if (going) p.t = Math.max(0, w.s - 9);
+  p.pw = n; p.mv = ''; p.done = p.touch = p.armor = 0;
+  p.cd[n - 1] = w.cd;
+  shift(p);
+  if (!p.y) p.vx = p.vz = 0;
+  ev.push({ k: 'cast', who: i, mv: `a${n}`, x: p.x, z: p.z });
+}
+
+/** Everything that runs down by itself. */
+function wear(s: State, i: number, ev: Ev[]) {
+  const p = s.p[i], on = s.phase === 'fight';
+  for (let n = 0; n < 4; n++) if (p.cd[n] > 0) p.cd[n]--;
+  if (p.arm > 0) p.arm--;
+  if (p.steel > 0) p.steel--;
+  if (p.fast > 0) p.fast--;
+  if (p.slow > 0) p.slow--;
+  if (p.dark > 0) p.dark--;
+  if (p.burn > 0) { p.burn--; if (on && s.f % 12 === 0) p.hp = Math.max(1, p.hp - 3); }
+  if (p.mark > 0 && --p.mark === 0 && on) {
+    // Time's up: all of it, again.
+    const q = s.p[1 - i], k = POWERS[q.id].findIndex((x) => x.kind === 'mark'), m = k < 0 ? undefined : POWERS[q.id][k].hit, n = p.cuts;
+    p.cuts = 0;
+    if (m && n && p.st !== 'thrown' && p.st !== 'thr') {
+      ev.push({ k: 'burst', who: 1 - i, n, x: p.x, y: 1.2 + p.y, z: p.z });
+      if (p.safe || p.st === 'down' || p.st === 'getup') p.hp = Math.max(1, p.hp - m.d * n);
+      else hurt(s, 1 - i, { ...m, d: m.d * n }, 'a4', 0, ev);
+    }
+  }
+}
+
+function cast(s: State, i: number, held: number, ev: Ev[]) {
+  const p = s.p[i], o = s.p[1 - i], w = POWERS[p.id][p.pw - 1], can = s.phase === 'fight' || (s.phase === 'finish' && s.winner === i);
+  if (p.t <= w.s) turn(p, o, 0.3);
+  if (!can) { if (p.t >= w.s) set(p, 'free'); return; }
+  if (w.kind === 'drain') { drain(s, i, ev); return; }
+  const many = w.many ?? 1, shot = p.t - w.s, prop = (x: number, z: number, v = 0) => { s.props.push({ from: i, n: p.pw, who: i, x, z, vx: p.fx * v, vz: p.fz * v, t: 0, done: 0 }); };
+  if (w.kind === 'shot' ? shot >= 0 && shot % (w.gap ?? 1) === 0 && shot < many * (w.gap ?? 1) : shot === 0) {
+    ev.push({ k: 'power', who: i, mv: `a${p.pw}`, x: p.x, z: p.z });
+    switch (w.kind) {
+      case 'arm': p.arm = w.n; break;
+      case 'steel': p.steel = w.n; break;
+      case 'fast': p.fast = w.n; break;
+      case 'mark': o.mark = w.n; o.cuts = 0; break;
+      case 'dark': o.dark = w.n; if (o.st === 'cast') { set(o, 'free'); o.pw = 0; } break;
+      case 'shot': turn(p, o, 1); prop(p.x + p.fx * 0.45, p.z + p.fz * 0.45, w.v); break;
+      case 'ring': case 'light': prop(p.x, p.z); break;
+      case 'drop': case 'fire': prop(o.x, o.z); break;
+      case 'rise': {
+        const near = rootLen(o.x - p.x, o.z - p.z) < w.size;
+        if (near && w.hit) meet(s, i, w.hit, `a${p.pw}` as From, 0, [0, 0].map((_, n) => (n === i ? held : o.prev)), ev, true);
+        leap(p, o);
+        p.vy = near && o.st === 'air' ? 4.9 : 5.6; p.safe = 12;
+        ev.push({ k: 'jump', who: i });
+        return;
+      }
+    }
+  }
+  if (p.t >= w.len) { if (p.y > 0) { set(p, 'jump'); p.t = PUSH + 1; } else set(p, 'free'); }
+}
+
+/** Life, a little at a time, for as long as they're in reach and nobody hits him. */
+function drain(s: State, i: number, ev: Ev[]) {
+  const p = s.p[i], o = s.p[1 - i], w = POWERS[p.id][p.pw - 1], m = w.hit!, at = p.t - w.s, reach = rootLen(o.x - p.x, o.z - p.z);
+  if (at < 0) return;
+  if (at <= w.n) {
+    const held = o.st === 'hit' || o.st === 'stagger' || o.st === 'crumple';
+    if (reach > w.size + (at ? 0.5 : 0) || o.safe || !grounded(o) || o.st === 'thr' || o.st === 'getup' || o.st === 'ko') p.t = w.s + w.n + 1;
+    else {
+      if (!at) {
+        p.touch = 1;
+        // Caught reeling: they hang there while it's taken.
+        if (held && o.combo) { set(o, 'stagger'); o.stun = w.n + 6; o.re = 'hf'; o.vx = o.vz = 0; }
+        ev.push({ k: 'power', who: i, mv: `a${p.pw}`, x: o.x, z: o.z });
+      }
+      turn(p, o, 0.3);
+      o.slow = 4;
+      if (at % 6 === 5 && s.phase === 'fight') {
+        const guard = o.st === 'blk' || o.st === 'bstun', d = Math.max(2, Math.round(m.d * Math.max(0.5, FADE[Math.min(o.combo, FADE.length - 1)]) * STATS[o.id].soft * (guard ? 0.5 : 1) * (o.steel ? 0.58 : 1)));
+        o.hp = Math.max(0, o.hp - d); p.hp = Math.min(STATS[p.id].hp, p.hp + Math.ceil(d * 0.6));
+        if (o.combo) o.cdmg += d;
+        ev.push({ k: 'drain', who: i, d, x: o.x, y: 1.3, z: o.z });
+        if (o.hp <= 0) { set(p, 'free'); p.pw = 0; knockout(s, i, m, ev); return; }
+      }
+      // Out on their feet, there's only one way this goes.
+      if (s.phase === 'finish' && at === w.n - 12) { set(p, 'free'); p.pw = 0; finished(s, i, m, ev); return; }
+    }
+  }
+  if (p.t >= w.len) set(p, 'free');
+}
+
+/** Everything abilities have left in the cage: moves it on, and sees who it touches. */
+function props(s: State, inputs: readonly number[], ev: Ev[]) {
+  for (const q of s.props) {
+    const p = s.p[q.who], o = s.p[1 - q.who], w = POWERS[s.p[q.from].id][q.n - 1], k = `a${q.n}` as From, on = s.phase === 'fight' || (s.phase === 'finish' && s.winner === q.who);
+    q.t++;
+    const dx = o.x - q.x, dz = o.z - q.z, d = rootLen(dx, dz);
+    if (w.kind === 'shot') {
+      if (w.home && d > 0.05) { const v = w.v!; q.vx += ((dx / d) * v - q.vx) * w.home; q.vz += ((dz / d) * v - q.vz) * w.home; }
+      q.x += q.vx / 60; q.z += q.vz / 60;
+      if (on && !q.done && d < w.size + 0.25 && o.y < 0.9) {
+        const was = [p.fx, p.fz], l = rootLen(q.vx, q.vz) || 1;
+        // It hits them the way it was flying.
+        p.fx = q.vx / l; p.fz = q.vz / l;
+        const r = meet(s, q.who, w.hit!, k, 0, inputs, ev, true);
+        [p.fx, p.fz] = was;
+        if (r === 'parry') { q.who = 1 - q.who; q.vx *= -1.4; q.vz *= -1.4; q.t = 0; } else if (r !== 'miss') q.done = 1;
+      }
+      if (!q.done && SIDES.some(([x, z]) => q.x * x + q.z * z > CAGE - 0.05)) { q.done = 1; ev.push({ k: 'fizz', who: q.who, mv: k, x: q.x, y: 1.3, z: q.z }); }
+    } else if (w.kind === 'ring') {
+      const r = 0.4 + (q.t / 60) * w.v!;
+      if (on && !q.done && Math.abs(d - r) < 0.3 && o.y < 0.25 && meet(s, q.who, w.hit!, k, 0, inputs, ev, true) !== 'miss') q.done = 1;
+    } else if (w.kind === 'drop') {
+      if (q.t === w.n) {
+        ev.push({ k: 'fizz', who: q.who, mv: k, x: q.x, y: 0, z: q.z });
+        if (on && d < w.size + 0.1) meet(s, q.who, w.hit!, k, 0, inputs, ev, true);
+      }
+    } else if (w.kind === 'fire') {
+      if (on && q.t > 10 && d < w.size && o.y < 0.3 && !o.safe) o.burn = Math.max(o.burn, 14);
+    } else if (w.kind === 'light') {
+      if (on && q.t % 5 === 0 && rootLen(p.x - q.x, p.z - q.z) < w.size) p.hp = Math.min(STATS[p.id].hp, p.hp + 1);
+    }
+  }
+  s.props = s.props.filter((q) => { const w = POWERS[s.p[q.from].id][q.n - 1]; return q.t < w.n + (w.kind === 'drop' ? 50 : 0) && !(w.kind === 'shot' && q.done); });
 }
 
 function grab(s: State, i: number, dist: number, ev: Ev[]) {
@@ -497,20 +671,24 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
   p.gb = 0;
   if (p.st === 'blk' || p.st === 'bstun') p.gd = (p.gd & held) | (pressed & WAYS); else p.gd = 0;
   if (pressed & ACTS) remember(p, pressed & ACTS, held);
-  else if (p.bufT > 0 && --p.bufT === 0) p.buf = p.nx = 0;
+  else if (p.bufT > 0 && --p.bufT === 0) p.buf = p.nx = p.ny = 0;
   if (p.gT < 99) p.gT++;
   if (p.gCd > 0) p.gCd--;
   if (p.safe > 0) p.safe--;
   p.t++;
+  wear(s, i, ev);
   if (pressed & B.guard) {
     // Tapping guard again and again doesn't keep the parry open.
     p.gT = p.gCd > 0 ? 99 : 0;
     p.gCd = 26;
   }
   const canAct = s.phase === 'fight' || (s.phase === 'finish' && s.winner === i);
+  if (p.st === 'cast') { cast(s, i, held, ev); if ((p.st as St) !== 'free') return; }
 
   if (p.st === 'atk' && p.mv) {
     const k = p.mv, m = moveOf(p.id, k), len = moveLen(m), first = m.hits ? m.hits[0] : m.s;
+    // Overclocked: the way back from a swing goes by half as fast again.
+    if (p.fast && p.t > first + m.a && s.f & 1) p.t++;
     if (p.t < m.s - 3) turn(p, o, 0.3);
     if (m.blink && p.t === 8) {
       const d = rootLen(o.x - p.x, o.z - p.z);
@@ -539,7 +717,11 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
       if (p.touch === 1 && o.combo > 0) {
         // It landed: into anything you haven't used yet, or up after them.
         if (p.t >= first + 2 && (!m.hits || p.done === (1 << m.hits.length) - 1)) {
-          if (p.buf & B.jump) {
+          if (p.buf & POWER) {
+            const n = ready(p, p.buf);
+            if (n) { startPower(s, i, n, ev); return; }
+            shift(p);
+          } else if (p.buf & B.jump) {
             if (!p.y && !(p.used & JUMPED)) { leap(p, o); shift(p); ev.push({ k: 'jump', who: i }); return; }
             shift(p);
           } else {
@@ -548,7 +730,7 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
             shift(p);
           }
         }
-      } else if (!(p.buf & B.jump)) {
+      } else if (!(p.buf & (B.jump | POWER))) {
         const n = pick(p, p.buf, held, k);
         const chain = (k === 'l1' && (n === 'l2')) || (k === 'l2' && (n === 'l3' || n === 'e1' || n === 'e2'));
         if (n && n !== 'thr' && !p.y && ((chain && p.t >= first + (p.touch ? 2 : m.a)) || (p.touch && n !== 'l1' && RANK[n] > RANK[k] && p.t >= first + 2))) {
@@ -559,7 +741,7 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
       }
     }
     if (p.t >= len) {
-      p.mv = ''; p.nx = 0;
+      p.mv = ''; p.nx = p.ny = 0;
       // One attack to a jump: the rest of the way down is just falling.
       if (p.y > 0) { set(p, 'jump'); p.t = SPENT; return; }
       set(p, 'free');
@@ -593,7 +775,8 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
   if (p.st === 'parry' && p.t >= 16) set(p, 'free');
   if (p.st === 'dash') {
     const q = p.t / 17;
-    p.vx = p.dashX * st.dash * (1 - q * q); p.vz = p.dashZ * st.dash * (1 - q * q);
+    const v = st.dash * (1 - q * q) * (p.fast ? 1.2 : 1);
+    p.vx = p.dashX * v; p.vz = p.dashZ * v;
     turn(p, o, 0.12);
     if (p.t < 17) { if (!(canAct && p.buf && p.t >= 6)) return; }
     set(p, 'free');
@@ -602,6 +785,7 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
     if (p.t === PUSH) { p.vy = LEAP; p.y = 0.01; }
     if (p.t < LANDED) {
       turn(p, o, 0.12);
+      if (canAct && p.buf & POWER && p.t > PUSH) { const n = ready(p, p.buf); if (n) { startPower(s, i, n, ev); return; } }
       const n = canAct && p.y > 0 && p.t < SPENT && p.buf ? fromAbove(p, o, p.buf) : '';
       if (n) startMove(s, i, n, ev);
       return;
@@ -614,6 +798,11 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
 
   // Free to act.
   turn(p, o, 0.22);
+  if (p.buf & POWER) {
+    const n = ready(p, p.buf);
+    if (n) { startPower(s, i, n, ev); return; }
+    p.buf = 0;
+  }
   if (p.buf && !(p.buf & B.jump)) {
     // Still reeling from your last hit: it's all one combo.
     const n = (p.str && o.combo && !(p.buf & B.throw) ? flow(p, p.buf | (held & B.duck), '') : '') || pick(p, p.buf, held | (p.buf & B.duck), '');
@@ -644,7 +833,7 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
   if (held & B.duck) { if (p.st !== 'duck') set(p, 'duck'); p.vx = p.vz = 0; return; }
   if (p.st !== 'free') set(p, 'free');
   if (f || r) {
-    const l = Math.sqrt(f * f + r * r), v = st.walk * (f > 0 ? 1.12 : f < 0 ? 0.8 : 0.92);
+    const l = Math.sqrt(f * f + r * r), v = st.walk * (f > 0 ? 1.12 : f < 0 ? 0.8 : 0.92) * (p.fast ? 1.35 : 1) * (p.slow ? 0.55 : 1);
     const tx = ((p.fx * f - p.fz * r) / l) * v, tz = ((p.fz * f + p.fx * r) / l) * v;
     p.vx += (tx - p.vx) * 0.25; p.vz += (tz - p.vz) * 0.25;
   } else { p.vx *= 0.72; p.vz *= 0.72; }
@@ -741,6 +930,7 @@ export function step(s: State, inputs: readonly [number, number], rules: Rules =
   const order = s.f & 1 ? [0, 1] : [1, 0];
   for (const i of order) if (s.p[i].st === 'thr') runThrow(s, i, inputs, ev);
   for (const i of order) if (s.phase === 'fight' || (s.phase === 'finish' && s.winner === i)) strike(s, i, inputs, ev);
+  if (s.props.length) props(s, inputs, ev);
   for (const i of [0, 1]) move(s, i, ev);
   apart(s);
   s.p[0].prev = inputs[0]; s.p[1].prev = inputs[1];
@@ -766,7 +956,7 @@ export function step(s: State, inputs: readonly [number, number], rules: Rules =
 
 function nextRound(s: State, rules: Rules, ev: Ev[]) {
   s.round++;
-  s.phase = 'ready'; s.t = 0; s.clock = rules.seconds * 60; s.stop = 0; s.how = '';
+  s.phase = 'ready'; s.t = 0; s.clock = rules.seconds * 60; s.stop = 0; s.how = ''; s.props = [];
   s.p = s.p.map((p, i) => ({ ...fresh(p.id, i), wins: p.wins, meter: p.meter, landed: p.landed, parries: p.parries, best: p.best, prev: p.prev })) as [P, P];
   ev.push({ k: 'round', who: -1, n: s.round });
 }
@@ -776,7 +966,8 @@ export function hash(s: State): number {
   let h = 2166136261;
   const add = (n: number) => { h = Math.imul(h ^ (n | 0), 16777619); };
   add(s.f); add(s.t); add(s.clock); add(s.round); add(s.stop);
-  for (const p of s.p) { add(p.x * 1e6); add(p.z * 1e6); add(p.y * 1e6); add(p.fx * 1e6); add(p.hp); add(p.meter * 1000); add(p.t); add(p.stun); add(p.st.length * 31 + p.st.charCodeAt(0)); add(p.wins); }
+  for (const p of s.p) { add(p.x * 1e6); add(p.z * 1e6); add(p.y * 1e6); add(p.fx * 1e6); add(p.hp); add(p.meter * 1000); add(p.t); add(p.stun); add(p.st.length * 31 + p.st.charCodeAt(0)); add(p.wins); add(p.cd[0]); add(p.cd[1]); add(p.cd[2]); add(p.cd[3]); add(p.pw + p.arm * 8); add(p.burn); add(p.mark * 16 + p.cuts); add(p.dark); add(p.fast + p.steel * 512); }
+  for (const q of s.props) { add(q.from * 32 + q.who * 16 + q.n); add(q.t); add(q.x * 1e6); add(q.z * 1e6); add(q.done); }
   return h >>> 0;
 }
 export { busy };

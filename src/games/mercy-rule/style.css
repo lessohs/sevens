@@ -12,7 +12,7 @@
 
 /* ---- over the fight */
 .mercy-rule .mr-hud { position: absolute; inset: 0; pointer-events: none; padding: max(18px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left)); transition: opacity .3s; }
-.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter { opacity: 0; }
+.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-pow { opacity: 0; }
 .mercy-rule .mr-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 18px; align-items: start; transition: opacity .3s; }
 .mercy-rule .mr-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; gap: 12px; }
 .mercy-rule .mr-name { font: 900 24px/1 'MR Display', Impact, sans-serif; letter-spacing: .01em; text-shadow: 0 1px 6px #000a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -54,8 +54,27 @@
 .mercy-rule .mr-calls { position: absolute; left: 0; right: 0; top: 24%; display: grid; justify-items: center; gap: 2px; }
 .mercy-rule .mr-call { font: 800 38px/1 'MR Display', Impact, sans-serif; text-shadow: 0 2px 12px #000d; animation: mr-call 1s both; } .mercy-rule .mr-call.good { color: var(--yellow); } .mercy-rule .mr-call.bad { color: #ff8d7d; }
 @keyframes mr-call { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
-.mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: 13%; text-align: center; font-weight: 600; font-size: 24px; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
+.mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: max(13%, 116px); text-align: center; font-weight: 600; font-size: 24px; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
 .mercy-rule .mr-net { position: absolute; left: 0; right: 0; top: 96px; text-align: center; font-size: 17px; color: var(--bone); text-shadow: 0 1px 6px #000; }
+
+/* Abilities: yours big along the bottom, theirs small under their health. The dark part drains away as one recharges. */
+.mercy-rule .mr-pow { display: flex; gap: 8px; }
+.mercy-rule .mr-pow.left { position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); transform: translateX(-50%); transition: opacity .3s; }
+.mercy-rule .mr-pow.right { justify-content: flex-end; gap: 4px; margin-top: 7px; }
+.mercy-rule .mr-slot { position: relative; width: 54px; height: 54px; background: #0b0c0ecc; border-bottom: 3px solid var(--c); overflow: visible; }
+.mercy-rule .mr-slot svg { position: absolute; inset: 9px; width: 36px; height: 36px; fill: none; stroke: var(--bone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mercy-rule .mr-slot i { position: absolute; inset: 0; background: #000a; transform-origin: bottom; transform: scaleY(0); }
+.mercy-rule .mr-slot b { position: absolute; inset: 0; display: grid; place-items: center; font: 900 27px/1 'MR Display', Impact, sans-serif; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
+.mercy-rule .mr-slot::after { content: attr(data-key); position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: 3px; text-align: center; font-weight: 600; font-size: 15px; color: var(--bone); text-shadow: 0 1px 4px #000; }
+.mercy-rule .mr-slot.wait svg { opacity: .3; } .mercy-rule .mr-slot.wait { border-color: #5a5650; }
+.mercy-rule .mr-slot.on { border-color: var(--yellow); } .mercy-rule .mr-slot.on svg { opacity: 1; stroke: var(--yellow); } .mercy-rule .mr-slot.on i { background: color-mix(in srgb, var(--c) 45%, transparent); }
+.mercy-rule .mr-slot.cut svg { opacity: .12; }
+.mercy-rule .mr-slot.no { animation: mr-no .22s; }
+@keyframes mr-no { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+.mercy-rule .mr-pow.right .mr-slot { width: 25px; height: 25px; border-bottom-width: 2px; } .mercy-rule .mr-pow.right .mr-slot svg { inset: 3px; width: 19px; height: 19px; stroke-width: 2.2; } .mercy-rule .mr-pow.right .mr-slot b { font-size: 14px; } .mercy-rule .mr-pow.right .mr-slot::after { content: none; }
+
+.mercy-rule .mr-powers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 28px; margin: 18px 0 22px; }
+.mercy-rule .mr-powers > div { display: flex; gap: 14px; } .mercy-rule .mr-powers .mr-slot { flex: none; border-color: var(--yellow); } .mercy-rule .mr-powers b { display: flex; gap: 10px; align-items: center; font-size: 20px; } .mercy-rule .mr-powers p { margin: 2px 0; } .mercy-rule .mr-powers small { opacity: .65; font-size: 15px; }
 
 /* Which way your guard points: four marks around the middle, only while you're blocking. */
 .mercy-rule .mr-aim { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity .1s; }
