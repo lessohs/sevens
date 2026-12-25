@@ -150,7 +150,7 @@ export class World {
     this.cam.aspect = w / Math.max(1, h);
     this.post.resize(w * k, h * k, q);
   }
-  setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; for (const a of this.actors) a.model.detail(q.full); }
+  setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; this.ink.rich = q.rain > 1000; for (const a of this.actors) a.model.detail(q.full); }
 
   /** Fades from black. */
   /** Starts the next picture afresh, out of black (0: straight in). */
@@ -301,6 +301,7 @@ export class World {
     } else { G.x = G.y = 0; for (const ac of actors) ac.astray = false; }
 
     actors.forEach((ac, i) => {
+      ac.mine = fp && i === me;
       if (ac.astray) { ac.update(s, i, at[i], B.set(0, 0, -4).applyQuaternion(this.lookQ).add(this.eyeP), (l) => actors[1 - i].mark(l, ac.chest, D), dt); return; }
       const o = actors[1 - i], see = o ? (this.shot?.kind === 'win' || this.shot?.kind === 'show' || this.shot?.kind === 'pose' ? this.cam.position : 1 - i === me && fp ? this.eyeP : o.eye) : this.cam.position;
       ac.update(s, i, at[i], B.copy(see), o ? (l) => o.mark(l, ac.chest, D) : null, dt);

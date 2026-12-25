@@ -77,8 +77,8 @@ const BOUNCE = /* glsl */ `#include <lights_fragment_maps>
 
 // The look of a fighting-game hero: creases stay dark even in full light, and two hard edge lights from behind pick out every muscle.
 // `N` is the bumpy normal; the lights sit still relative to the eye, so the outline is always drawn.
-const RIM_PARS = 'uniform vec3 uRim; uniform float uPower;\n';
-const HERO = (shade: string) => /* glsl */ `
+export const RIM_PARS = 'uniform vec3 uRim; uniform float uPower;\n';
+export const HERO = (shade: string) => /* glsl */ `
   float mrAO = ${shade}; reflectedLight.directDiffuse *= mix( .34, 1., smoothstep( .15, .95, mrAO ) ); reflectedLight.directSpecular *= mix( .25, 1., smoothstep( .2, .9, mrAO ) );
   { vec3 V = normalize( vViewPosition ); float nv = saturate( dot( normal, V ) ), edge = pow( 1. - nv, 2.2 ), away = smoothstep( .35, 1.1, length( vViewPosition ) );
     float a = saturate( dot( normal, normalize( vec3( -.80, .42, -.42 ) ) ) + .12 ), b = saturate( dot( normal, normalize( vec3( .86, .30, -.40 ) ) ) + .06 );

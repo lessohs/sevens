@@ -33,6 +33,8 @@ export class Ink {
   private vel = new Float32Array(N * 2);
   private i = 0;
   private live = 0;
+  /** Off on slow machines: the picture has its own speed lines anyway. */
+  rich = true;
 
   constructor() {
     const g = this.geo, dyn = (x: Float32Array, n: number) => new THREE.InstancedBufferAttribute(x, n).setUsage(THREE.DynamicDrawUsage);
@@ -42,24 +44,26 @@ export class Ink {
     for (let i = 0; i < N; i++) this.dat[i * 2] = 1;
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      vertexShader: `attribute vec3 at, ca, cb; attribute vec4 box; attribute vec2 dat; varying vec2 vP; varying vec3 vA, vB; varying vec3 vK; varying float vN;
+      vertexShader: `attribute vec3 at, ca, cb; attribute vec4 box; attribute vec2 dat; varying vec2 vP; varying vec3 vA, vB; varying vec3 vK; varying float vN; varying vec4 vD[7]; ${NOISE}
         void main() { vP = position.xy; vA = ca; vB = cb; vK = vec3( dat, box.w ); if ( dat.x >= 1. ) { gl_Position = vec4( 2., 2., 2., 1. ); return; }
-          vec4 c = viewMatrix * vec4( at, 1. ); vec2 d = vec2( cos( box.z ), sin( box.z ) ); c.xy += d * position.x * box.x + vec2( -d.y, d.x ) * position.y * box.y; vN = smoothstep( .25, .7, -c.z ); gl_Position = projectionMatrix * c; }`,
-      fragmentShader: `varying vec2 vP; varying vec3 vA, vB, vK; varying float vN; ${NOISE}
-        void main() { float t = vK.x, s = vK.z * 17., r = length( vP ), d, core = 0.; vec3 c = vA; vec2 u = r > 1e-4 ? vP / r : vec2( 1., 0. );
+          vec4 c = viewMatrix * vec4( at, 1. ); vec2 d = vec2( cos( box.z ), sin( box.z ) ); c.xy += d * position.x * box.x + vec2( -d.y, d.x ) * position.y * box.y; vN = smoothstep( .25, .7, -c.z );
+          for ( int i = 0; i < 7; i ++ ) { float k = float( i ), s = box.w * 17., a = ih( vec3( k, s, 1. ) ) * 6.283; vD[i] = vec4( cos( a ), sin( a ), .45 + .5 * ih( vec3( k, s, 2. ) ), .025 + .055 * ih( vec3( k, s, 3. ) ) ); } // a splash's loose drops
+          gl_Position = projectionMatrix * c; }`,
+      fragmentShader: `varying vec2 vP; varying vec3 vA, vB, vK; varying float vN; varying vec4 vD[7]; ${NOISE}
+        void main() { float t = vK.x, s = vK.z * 17., r = length( vP ), d, core = 0.; vec3 c = vA; vec2 u = r > 1e-4 ? vP / r : vec2( 1., 0. ); if ( vK.y > .5 && r > 1. ) discard; // most of a mark's square is empty: don't work it out
           if ( vK.y < .5 ) { // a brush dragged across
-            float x = vP.x, y = vP.y + .34 * ( x * x - .35 ) * ( vK.z > .5 ? 1. : -1. ), run = -1.05 + 2.3 * ( 1. - pow( 1. - min( 1., t * 3.4 ), 3. ) );
+            float x = vP.x, y = vP.y + .34 * ( x * x - .35 ) * ( vK.z > .5 ? 1. : -1. ), run = -1.05 + 2.3 * ( 1. - pow( 1. - min( 1., t * 3.4 ), 3. ) ); if ( abs( y ) > .9 || x > run + .2 ) discard;
             float hair = vn( vec3( x * 1.3 + s, y * 17., s ) ) * .62 + vn( vec3( x * 4., y * 41., s + 3. ) ) * .38, w = .56 * smoothstep( -1., -.62, x ) * ( 1. - .55 * smoothstep( .1, 1., x ) );
             d = w - abs( y ) - ( hair - .42 ) * ( .12 + .95 * smoothstep( -.35, 1., x ) ) * .62; d = min( d, ( run - x ) * .55 + ( hair - .5 ) * .16 ); d -= smoothstep( .34, 1., t ) * ( .12 + .95 * hair );
             c = mix( vA, vB, smoothstep( .54, .60, vn( vec3( x * 1.1 + s, y * 7., s + 9. ) ) ) ); c = mix( c, vec3( 1.5 ), smoothstep( .70, .74, hair ) * .55 ); }
           else if ( vK.y < 1.5 ) { // thrown paint
             float g = 1. - pow( 1. - min( 1., t * 5. ), 3. ), n = vn( vec3( u * 2.3, s ) ), m = vn( vec3( u * 8.5, s + 5. ) ); float R = ( .22 + .30 * n + .75 * m * m * m ) * g; d = R - r;
-            for ( int i = 0; i < 7; i ++ ) { float k = float( i ), a = ih( vec3( k, s, 1. ) ) * 6.283, q = ( .45 + .5 * ih( vec3( k, s, 2. ) ) ) * g, z = .025 + .055 * ih( vec3( k, s, 3. ) ); vec2 o = vP - vec2( cos( a ), sin( a ) ) * q; float al = dot( o, vec2( cos( a ), sin( a ) ) ); o -= vec2( cos( a ), sin( a ) ) * al * .45; d = max( d, z - length( o ) ); }
+            for ( int i = 0; i < 7; i ++ ) { vec2 o = vP - vD[i].xy * vD[i].z * g; o -= vD[i].xy * dot( o, vD[i].xy ) * .45; d = max( d, vD[i].w - length( o ) ); }
             d -= smoothstep( .40, 1., t ) * ( .06 + .62 * vn( vec3( vP * 5., s ) ) ); c = mix( vA, vB, smoothstep( .50, .54, vn( vec3( vP * 2.6 + s, s ) ) ) ); }
           else if ( vK.y < 2.5 ) { // one turn of the brush
-            float g = 1. - pow( 1. - t, 4. ), R = .20 + .66 * g, hair = vn( vec3( u * 3., r * 26. + s ) ), arc = atan( u.y, u.x ) / 6.2832 + .5, w = ( .15 * ( 1. - t * .7 ) ) * ( .45 + .75 * fract( arc + vK.z ) ); d = w - abs( r - R ) - ( hair - .4 ) * .16 * ( .4 + t ); d -= smoothstep( .35, 1., t ) * .22 * ( .3 + hair ); c = mix( vA, vB, smoothstep( .5, .56, vn( vec3( u * 1.7, s ) ) ) ); c = mix( c, vec3( 1.6 ), smoothstep( .72, .78, hair ) * .6 ); }
+            float g = 1. - pow( 1. - t, 4. ), R = .20 + .66 * g; if ( abs( r - R ) > .32 ) discard; float hair = vn( vec3( u * 3., r * 26. + s ) ), arc = atan( u.y, u.x ) / 6.2832 + .5, w = ( .15 * ( 1. - t * .7 ) ) * ( .45 + .75 * fract( arc + vK.z ) ); d = w - abs( r - R ) - ( hair - .4 ) * .16 * ( .4 + t ); d -= smoothstep( .35, 1., t ) * .22 * ( .3 + hair ); c = mix( vA, vB, smoothstep( .5, .56, vn( vec3( u * 1.7, s ) ) ) ); c = mix( c, vec3( 1.6 ), smoothstep( .72, .78, hair ) * .6 ); }
           else if ( vK.y < 3.5 ) { // speed lines
-            float n = vn( vec3( u * 13., s ) ), g = .25 + 1.1 * t; d = ( n - .60 ) * .6 * smoothstep( g - .32, g, r ) * smoothstep( 1., .8, r ) * step( r, g + .6 ) - .02 - t * t * .10; c = mix( vec3( 1.5 ), vA, step( .7, n ) ); }
+            float g = .25 + 1.1 * t; if ( r < g - .33 || r > g + .6 ) discard; float n = vn( vec3( u * 13., s ) ); d = ( n - .60 ) * .6 * smoothstep( g - .32, g, r ) * smoothstep( 1., .8, r ) * step( r, g + .6 ) - .02 - t * t * .10; c = mix( vec3( 1.5 ), vA, step( .7, n ) ); }
           else { // where it lands: a jagged star
             float g = 1. - pow( 1. - min( 1., t * 2.6 ), 2. ), n = vn( vec3( u * 5.5, s ) ), R = ( .16 + 1.35 * n * n * n ) * g; d = R - r; float in_ = R * .66 - r; core = smoothstep( 0., .02, in_ ); d -= smoothstep( .5, 1., t ) * .3; c = mix( vA * 1.5, vec3( 5. ), core ); }
           float w = max( fwidth( d ), .002 ) * 1.2, al = smoothstep( 0., w, d ); if ( al < .01 ) discard;
@@ -86,7 +90,7 @@ export class Ink {
     if (!big) return;
     this.put('splash', B.copy(behind).add(A.set(r() * 0.2, 0.05 + r() * 0.2, r() * 0.2)), 0.5 + 0.36 * k, 0.5 + 0.36 * k, r() * 6, 0.4, id, true, vx, vz);
     this.put('stroke', B.copy(behind).add(A.set(r() * 0.3, r() * 0.5, r() * 0.3)), 0.5 + 0.55 * k, 0.08 + 0.13 * k, angle + 0.35 + r() * 0.5, 0.36, id, true, vx, vz);
-    this.put('rays', behind, 1.5 * k, 1.5 * k, 0, 0.2, id, false, vx, vz);
+    if (this.rich) this.put('rays', behind, 1.5 * k, 1.5 * k, 0, 0.2, id, false, vx, vz);
   }
 
   clear() { this.age.fill(9); this.live = 0.01; }

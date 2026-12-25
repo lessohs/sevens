@@ -3,9 +3,9 @@
 
 import * as THREE from 'three';
 import type { Actor } from './actor.ts';
+import { FORGE, HANDS, HEAT, join, type Loose, ORB, rimOf, stuff, TIP } from './forge.ts';
 import type { Fx } from './fx.ts';
 import { POWERS } from './powers.ts';
-import type { FighterId } from './roster.ts';
 import { armed, moveOf, type Prop, type State } from './sim.ts';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -13,76 +13,27 @@ const A = V(), B = V(), C = V(), D = V(), E = V(), S = V(), UP = V(0, 1, 0), Q =
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
-const brass = new THREE.MeshStandardMaterial({ color: 0xb98f45, metalness: 1, roughness: 0.3 });
-const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 1, roughness: 0.24 });
-const rust = new THREE.MeshStandardMaterial({ color: 0x8a5a3c, metalness: 0.55, roughness: 0.5 });
 const iron = new THREE.MeshStandardMaterial({ color: 0x4d4a47, metalness: 0.9, roughness: 0.56 });
-const hull = new THREE.MeshStandardMaterial({ color: 0x5d4438, metalness: 0.7, roughness: 0.62 });
-const wood = new THREE.MeshStandardMaterial({ color: 0x4a3018, metalness: 0, roughness: 0.72 });
-const wrap = new THREE.MeshStandardMaterial({ color: 0x591318, metalness: 0, roughness: 0.85 });
-const wax = new THREE.MeshStandardMaterial({ color: 0xe9dcc0, metalness: 0, roughness: 0.6, emissive: 0xff9a40, emissiveIntensity: 0.25 });
 const lit = (r: number, g: number, b: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), fog: false });
-const flame = lit(9, 4.2, 1.1), spark = lit(1.6, 6.5, 10), ember = lit(5, 0.7, 0.5);
+const ember = lit(5, 0.7, 0.5);
 
 /** Pieces of one material, joined so they draw together. */
 function mesh(mat: THREE.Material, ...parts: [THREE.BufferGeometry, number[]?, number[]?][]): THREE.Mesh {
-  const pos: number[] = [], nor: number[] = [], idx: number[] = [];
-  for (const [g, at = [0, 0, 0], turn = [0, 0, 0]] of parts) {
-    g.applyMatrix4(M.compose(A.fromArray(at), Q.setFromEuler(new THREE.Euler(turn[0], turn[1], turn[2])), B.set(1, 1, 1)));
-    const base = pos.length / 3, p = g.attributes.position, n = g.attributes.normal;
-    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); }
-    if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(base + g.index.getX(i)); else for (let i = 0; i < p.count; i++) idx.push(base + i);
-    g.dispose();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
-  const m = new THREE.Mesh(g, mat);
+  const m = new THREE.Mesh(join(...parts), mat);
   m.castShadow = true;
   return m;
 }
 const rod = (r: number, l: number, r2 = r, n = 12) => new THREE.CylinderGeometry(r2, r, l, n);
-const turned = (...p: [number, number][]) => new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), 18);
 const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
 
-/** One hand's weapon, standing up from the fist: +y is the thumb's side, +z is where the knuckles point. */
-const FORGE: Record<FighterId, (left: boolean) => THREE.Object3D[]> = {
-  cormac: () => [
-    mesh(brass, [turned([0, -0.17], [0.04, -0.17], [0.043, -0.155], [0.024, -0.135], [0.017, -0.11], [0.015, 0.07], [0.028, 0.085], [0.015, 0.105], [0.014, 0.2], [0.024, 0.225], [0.038, 0.245], [0.04, 0.256], [0.02, 0.262], [0, 0.262])]),
-    mesh(wax, [rod(0.014, 0.07), [0, 0.29, 0]]),
-    mesh(flame, [new THREE.ConeGeometry(0.009, 0.04, 8), [0, 0.345, 0]]),
-  ],
-  nightjar: () => {
-    const s = new THREE.Shape(), top: [number, number][] = [], low: [number, number][] = [];
-    for (let i = 0; i <= 12; i++) { const t = i / 12, bend = -0.07 * t * t, w = 0.021 * (1 - t ** 3 * 0.92); top.push([bend + w, 0.07 + t * 0.46]); low.push([bend - w * 0.55, 0.07 + t * 0.46]); }
-    s.moveTo(...top[0]); for (const p of top.slice(1)) s.lineTo(...p); for (const p of low.reverse()) s.lineTo(...p);
-    return [
-      mesh(steel, [new THREE.ExtrudeGeometry(s, { depth: 0.002, bevelEnabled: true, bevelThickness: 0.0015, bevelSize: 0.002, bevelSegments: 1 }), [0, 0, 0], [0, -Math.PI / 2, 0]]),
-      mesh(wrap, [rod(0.0135, 0.17, 0.0125), [0, -0.025, 0]]),
-      mesh(brass, [turned([0, 0.056], [0.036, 0.06], [0.038, 0.066], [0.012, 0.072]) ], [new THREE.SphereGeometry(0.017, 10, 8), [0, -0.115, 0]]),
-    ];
-  },
-  anvil: () => [
-    mesh(wood, [rod(0.018, 0.86, 0.016), [0, 0.2, 0]]),
-    mesh(iron, [box(0.095, 0.1, 0.25), [0, 0.61, 0]], [rod(0.056, 0.045, 0.062, 8), [0, 0.61, 0.145], [Math.PI / 2, 0.39, 0]], [rod(0.062, 0.045, 0.056, 8), [0, 0.61, -0.145], [Math.PI / 2, 0.39, 0]], [box(0.035, 0.02, 0.05), [0, 0.67, 0]]),
-  ],
-  blackout: () => [
-    mesh(iron, [rod(0.016, 0.62, 0.013), [0, 0.16, 0]], [rod(0.021, 0.16, 0.021), [0, -0.02, 0]], [new THREE.SphereGeometry(0.02, 10, 8), [0, 0.475, 0]]),
-    mesh(spark, ...[0.18, 0.24, 0.3, 0.36, 0.42].map((y): [THREE.BufferGeometry, number[], number[]] => [new THREE.TorusGeometry(0.019, 0.0035, 6, 16), [0, y, 0], [Math.PI / 2, 0, 0]])),
-  ],
-};
-/** Which hands hold one, and how far up it the business end is. */
-const HANDS: Record<FighterId, string> = { cormac: 'lr', nightjar: 'lr', anvil: 'r', blackout: 'lr' };
-const TIP: Record<FighterId, number> = { cormac: 0.37, nightjar: 0.46, anvil: 0.61, blackout: 0.45 };
-
-interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number; up: number }[]; plate: THREE.Object3D | null; on: number; shut: number }
+interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number; up: number; loose: Loose; was: THREE.Vector3 }[]; plate: THREE.Object3D | null; on: number; shut: number }
 
 function plate(): THREE.Object3D {
   const g = new THREE.CylinderGeometry(0.42, 0.42, 0.44, 9, 1, true, -0.38, 0.76), inner = g.clone(), rim: [THREE.BufferGeometry, number[], number[]?][] = [];
   for (const y of [-0.2, 0.2]) for (let i = -4; i <= 4; i++) rim.push([new THREE.SphereGeometry(0.008, 6, 5), [Math.sin(i * 0.088) * 0.422, y, Math.cos(i * 0.088) * 0.422]]);
   // Two ribs, and the edge where a torch went through it.
   for (const a of [-0.36, 0, 0.36]) rim.push([box(0.016, 0.43, 0.012), [Math.sin(a) * 0.424, 0, Math.cos(a) * 0.424], [0, a, 0]]);
-  const p = mesh(hull, [g], [inner.scale(-0.985, 1, 0.985).rotateY(0)]), r = mesh(iron, ...rim);
-  (p.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+  const p = mesh(stuff('hull', 'anvil'), [g], [inner.scale(-0.985, 1, 0.985).rotateY(0)]), r = mesh(iron, ...rim);
   p.position.z = r.position.z = -0.36;
   const out = new THREE.Group();
   out.add(p, r);
@@ -124,16 +75,16 @@ export class Relics {
     const links: [THREE.BufferGeometry, number[], number[]][] = [];
     for (let i = 0; i < 16; i++) links.push([new THREE.TorusGeometry(0.06, 0.018, 6, 10), [0, 1.74 + i * 0.105, 0], [0, i % 2 ? Math.PI / 2 : 0, 0]]);
     const chain = mesh(iron, ...links);
-    const core = new THREE.SphereGeometry(0.095, 16, 12);
+    const core = new THREE.PlaneGeometry(2, 2);
     const quill = new THREE.Shape(); quill.moveTo(0, -0.24); quill.quadraticCurveTo(0.075, -0.02, 0, 0.24); quill.quadraticCurveTo(-0.055, 0, 0, -0.24);
     const vane = new THREE.ShapeGeometry(quill).rotateX(Math.PI / 2);
     for (let i = 0; i < 8; i++) {
       const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: { kind: { value: 0 }, k: { value: 0 }, t: { value: 0 }, tint: { value: new THREE.Color() } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }', fragmentShader: FLOOR });
-      const disc = new THREE.Mesh(flat, mat), beam = new THREE.Mesh(tube, glow()), a = new THREE.Group(), ball = new THREE.Mesh(core, spark), blade = new THREE.Group(), v = new THREE.Mesh(vane, new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.4, metalness: 0.5, side: THREE.DoubleSide })), edge = new THREE.Mesh(vane, ember);
+      const disc = new THREE.Mesh(flat, mat), beam = new THREE.Mesh(tube, glow()), a = new THREE.Group(), ball = new THREE.Mesh(core, ORB), blade = new THREE.Group(), v = new THREE.Mesh(vane, new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.4, metalness: 0.5, side: THREE.DoubleSide })), edge = new THREE.Mesh(vane, ember);
       edge.scale.set(1.25, 1, 1.12); edge.position.y = -0.003;
-      const a1 = new THREE.Mesh(anchor.geometry, rust), a2 = new THREE.Mesh(chain.geometry, rust); a1.castShadow = true; a.scale.setScalar(1.4);
+      const a1 = new THREE.Mesh(anchor.geometry, stuff('rust', 'anvil')), a2 = new THREE.Mesh(chain.geometry, stuff('rust', 'anvil')); a1.castShadow = true; a.scale.setScalar(1.4);
       a.add(a1, a2); blade.add(v, edge);
-      disc.position.y = 0.012; disc.renderOrder = 2; beam.renderOrder = 5;
+      disc.position.y = 0.012; disc.renderOrder = 2; beam.renderOrder = 5; ball.renderOrder = 6; ball.frustumCulled = false;
       const s: Slot = { q: null, key: '', disc, mat, beam, anchor: a, ball, blade, t: 0, was: V(), spin: 0 };
       this.hide(s);
       this.group.add(disc, beam, a, ball, blade);
@@ -182,15 +133,15 @@ export class Relics {
       return { al, up, back: V().crossVectors(al, up).multiplyScalar(k === 'l' ? -1 : 1) };
     };
     for (const k of HANDS[id]) {
-      const { al, up, back } = frame(k), root = new THREE.Group(), tip = new THREE.Object3D();
-      root.add(...FORGE[id](k === 'l'), tip);
+      const { al, up, back } = frame(k), root = new THREE.Group(), tip = new THREE.Object3D(), loose: Loose = { sway: V(), seed: 0 };
+      root.add(...FORGE[id](k === 'l', loose), tip);
       tip.position.y = TIP[id];
       // Through the closed fingers.
       const base = new THREE.Quaternion().setFromRotationMatrix(M.makeBasis(V().crossVectors(up, al), up, al));
       root.position.copy(al).multiplyScalar(0.075 * ac.scale).addScaledVector(back, -0.03);
       bones['hand_' + k].add(root);
       root.visible = false;
-      kit.arms.push({ root, tip, base, side: k, lean: LEAN, up: 1 });
+      kit.arms.push({ root, tip, base, side: k, lean: LEAN, up: 1, loose, was: V() });
     }
     if (POWERS[id].some((w) => w.kind === 'steel')) {
       const p = plate(), fd = R.hand_l.clone().sub(R.lowerarm_l), l = fd.length(), { back } = frame('l');
@@ -242,13 +193,14 @@ export class Relics {
   /** `own`: whose eyes we're looking out of, so nothing goes off right in front of them (-1 for nobody). */
   update(prev: State, s: State, a: number, actors: Actor[], cam: THREE.Camera, own: number, dt: number) {
     const fx = this.fx, some = (n: number) => Math.random() < n * dt * fx.amount;
-    this.clock += dt;
+    this.clock += dt; HEAT.uTime.value = this.clock % 600;
     if (this.flown < 1.6) this.fly(dt);
     actors.forEach((ac, i) => {
       const p = s.p[i], kit = this.kits.get(ac), o = actors[1 - i];
       if (!kit || s.phase === 'over' && actors.length < 2) return;
       const on = p.arm > 0, was = kit.on;
       kit.on = clamp(kit.on + (on ? dt * 6 : -dt * 7), 0, 1); kit.shut = clamp(kit.shut + (p.steel ? dt * 9 : -dt * 7), 0, 1);
+      if (i !== own) { const r = rimOf(p.id), m = ac.model.state; r.uRim.value.copy(m.uRim.value); r.uPower.value = m.uPower.value; }
       for (const [n, h] of kit.arms.entries()) {
         h.root.visible = kit.on > 0;
         if (!kit.on) continue;
@@ -261,8 +213,10 @@ export class Relics {
         h.up += ((mine ? 0 : 1) - h.up) * (1 - Math.exp(-(mine ? 20 : 9) * dt));
         if (i !== own) this.miss(ac, h.root, TIP[ac.model.id], h.up);
         A.setFromMatrixPosition(h.tip.matrixWorld);
+        // How the end of it is moving: flames and silk lie back from that.
+        if (dt > 0) { B.copy(A).sub(h.was).divideScalar(Math.max(dt, 0.004)).multiplyScalar(was ? 0.22 : 0).clampLength(0, 1.7); h.loose.sway.lerp(B, 1 - Math.exp(-13 * dt)); h.was.copy(A); }
         if (!was || (!on && kit.on < 0.2 && some(60))) fx.burst('spark', A, UP, 14, 2, 1, 0.006, 0.4, p.id === 'blackout' ? 0x60d0ff : 0xffb060, 3, 0.03);
-        if (p.id === 'cormac') { if (some(46)) fx.burst('glow', A, UP, 1, 0.7, 0.25, 0.055, 0.28, 0xff8a30, -1.2, 0); } else if (p.id === 'blackout' && some(9)) { const b = B.copy(A).add(C.set(Math.random() - 0.5, Math.random() - 0.7, Math.random() - 0.5).multiplyScalar(0.5)).clone(), t = h.tip; fx.bolt(() => V().setFromMatrixPosition(t.matrixWorld), () => b, 0.07, 0.005); if (n) fx.burst('spark', A, UP, 3, 1.6, 1, 0.005, 0.3, 0x60d0ff, 5, 0.03); }
+        if (p.id === 'cormac') { if (some(9)) fx.burst('spark', A, UP, 1, 0.9, 0.9, 0.003, 0.7, 0xff9a40, -0.6, 0.02); } else if (p.id === 'blackout' && some(6)) { const b = B.copy(A).add(C.set(Math.random() - 0.5, Math.random() - 0.7, Math.random() - 0.5).multiplyScalar(0.5)).clone(), t = h.tip; fx.bolt(() => V().setFromMatrixPosition(t.matrixWorld), () => b, 0.07, 0.005); if (n) fx.burst('spark', A, UP, 3, 1.6, 1, 0.005, 0.3, 0x60d0ff, 5, 0.03); }
       }
       if (kit.plate) { kit.plate.visible = kit.shut > 0; if (kit.shut) kit.plate.scale.setScalar(Math.max(0.001, ease(kit.shut))); if (p.steel && kit.shut < 0.2) fx.spray(ac.chest, UP, 16); }
       // What's been done to them.

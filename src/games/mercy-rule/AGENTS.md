@@ -10,7 +10,9 @@ First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
 - Changed anything in `sim.ts`, `powers.ts`, `roster.ts` or `movedata.ts`? Raise `RULES_VERSION`, so two different versions never meet online.
 - `movedata.ts` is written by `art/movelist.py` (damage, reach, timing; `moves.py` fits the animation to it). `roster.ts` holds stats and stories.
 - `powers.ts` is the four abilities each fighter has on 1 to 4: names, timings, what they do. The rules for them are in `sim.ts`,
-  when the computer uses them in `ai.ts`, and how they look (weapons, anchor, fire, light) in `relics.ts`. Anything new there must
+  when the computer uses them in `ai.ts`, and how they look (weapons, anchor, fire, light) in `relics.ts`. The
+  weapons themselves, up close, are built in `forge.ts`: shapes, worn metal, flames, silk and lightning, with no pictures to load. In first
+  person `actor.ts` lifts the fists and weapons into view (`CARRY`, `BARE`); only their owner sees that, and it changes no rule. Anything new there must
   also be in `Relics.show()`, so it's prepared while loading instead of in the middle of a fight.
 - `ai.ts` is the computer opponent. It sees the fight late, like a person does; difficulty changes how late.
 - `rollback.ts` is online play: your own buttons act at once, the other player's are guessed and corrected.

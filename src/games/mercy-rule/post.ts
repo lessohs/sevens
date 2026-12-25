@@ -92,12 +92,13 @@ export class Post {
       col = mix( col, col * col * ( 3. - 2. * col ), .42 ); vec3 sh = vec3( .985, 1.0, 1.03 ), hi = vec3( 1.03, 1.0, .965 ); col *= mix( sh, hi, smoothstep( .1, .8, dot( col, vec3( .333 ) ) ) ); col = agxOut( col ); col = pow( col, vec3( 1.16 ) ); col = max( mix( vec3( dot( col, vec3( .2126, .7152, .0722 ) ) ), col, 1.30 ), 0. );
       if ( paint > .001 || ink > .001 || lines > .001 ) {
         vec2 q2 = ( vUv - mix( vec2( .5 ), burst, step( .001, paint ) ) ) * vec2( res.x / res.y, 1. ); float R = length( q2 ); vec3 u3 = vec3( q2 / max( R, 1e-4 ), 0. );
-        float s1 = vn( vec3( u3.xy * 3.1, R * 1.5 - time * 1.5 ) ), s2 = vn( vec3( u3.xy * 10.5, R * 2.4 - time * 2.6 ) ), s3 = vn( vec3( u3.xy * 34., R * 3.2 - time * 3.2 ) ), v3 = s1 * .52 + s2 * .33 + s3 * .15;
+        float hid = 0.;
+        if ( paint > .001 ) { float s1 = vn( vec3( u3.xy * 3.1, R * 1.5 - time * 1.5 ) ), s2 = vn( vec3( u3.xy * 10.5, R * 2.4 - time * 2.6 ) ), s3 = vn( vec3( u3.xy * 34., R * 3.2 - time * 3.2 ) ), v3 = s1 * .52 + s2 * .33 + s3 * .15;
         vec4 wp = iv * vec4( vec3( vUv, z ) * 2. - 1., 1. ); vec2 o1 = 1.3 / res; float zl = min( lin( vUv ), min( min( lin( vUv + vec2( o1.x, 0. ) ), lin( vUv - vec2( o1.x, 0. ) ) ), min( lin( vUv + vec2( 0., o1.y ) ), lin( vUv - vec2( 0., o1.y ) ) ) ) ), far = max( smoothstep( paintAt - .06, paintAt + .06, zl ), 1. - smoothstep( .012, .03, wp.y / wp.w ) );
         vec3 bg = mix( pD, pD * 2.2 + pB * .10, ramp( .36, v3 ) ); bg = mix( bg, pB, ramp( .47, v3 ) ); bg = mix( bg, pA, ramp( .555, v3 ) ); bg = mix( bg, vec3( 1., .97, .90 ), ramp( .715, v3 ) ); bg *= mix( 1.08, .52, smoothstep( .2, 1.15, R ) );
-        float rev = ramp( 0., paint * 2.1 - R - .22 + ( s2 - .5 ) * .55 + ( s3 - .5 ) * .2 ) * step( .001, paint ); col = mix( col, bg, far * rev );
-        if ( ink > .001 ) { float L2 = dot( col, vec3( .30, .59, .11 ) ) + ( vn( vec3( vUv * res / 5., 3. ) ) - .5 ) * .07; vec3 two = mix( pD * .6, pA, ramp( .13, L2 ) ); two = mix( two, vec3( 1., .97, .90 ), ramp( .30, L2 ) ); col = mix( col, two, ink * ( 1. - far * rev ) ); }
-        float ln2 = ramp( .60, vn( vec3( u3.xy * 21., floor( time * 24. ) * 7.3 ) ) ) * smoothstep( .62 - lines * .22, 1.02, R + ( s3 - .5 ) * .25 ); col = mix( col, mix( vec3( 1. ), pA, .45 ), ln2 * lines * .75 );
+        float rev = ramp( 0., paint * 2.1 - R - .22 + ( s2 - .5 ) * .55 + ( s3 - .5 ) * .2 ); hid = far * rev; col = mix( col, bg, hid ); }
+        if ( ink > .001 ) { float L2 = dot( col, vec3( .30, .59, .11 ) ) + ( vn( vec3( vUv * res / 5., 3. ) ) - .5 ) * .07; vec3 two = mix( pD * .6, pA, ramp( .13, L2 ) ); two = mix( two, vec3( 1., .97, .90 ), ramp( .30, L2 ) ); col = mix( col, two, ink * ( 1. - hid ) ); }
+        float edge2 = smoothstep( .62 - lines * .22, 1.02, R + ( n1( floor( vec2( atan( u3.y, u3.x ) * 30., time * 24. ) ) ) - .5 ) * .16 ), ln2 = lines > .001 && edge2 > 0. ? ramp( .60, vn( vec3( u3.xy * 21., floor( time * 24. ) * 7.3 ) ) ) * edge2 : 0.; col = mix( col, mix( vec3( 1. ), pA, .45 ), ln2 * lines * .75 );
       }
       col += ( n1( gl_FragCoord.xy + fract( time ) * 317. ) - .5 ) * .018 * ( 1. - .6 * dot( col, vec3( .333 ) ) );
       gl_FragColor = vec4( clamp( col, 0., 1. ) * ( 1. - black ), 1. ); }`);

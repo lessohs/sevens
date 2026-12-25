@@ -14,7 +14,7 @@ import { armed, B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './s
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
 
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
-const v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), v6 = V(), q1 = Q(), q2 = Q(), q3 = Q();
+const v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), v6 = V(), q1 = Q(), q2 = Q(), q3 = Q(), q4 = Q();
 const UP = new THREE.Vector3(0, 1, 0), I = Q();
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
@@ -59,8 +59,10 @@ export class Actor {
   private flash = 0;
   private hurt = 0;
   private stepped: (() => void) | null = null;
-  /** Leave the camera's own arms alone when looking around. */
-  own = false;
+  /** We're looking out of this one's eyes. */
+  mine = false;
+  private ready = 0;
+  private grasp = 0;
   private lo: number;
   readonly scale: number;
 
@@ -217,6 +219,15 @@ export class Actor {
       const f = (0.36 - 0.03 * Y - 0.04 * lead) * S, a = out * (0.15 + 0.02 * Y + 0.09 * lead - 0.2 * trail) * S, u = (-0.08 + 0.19 * Y + 0.09 * lead - 0.01 * trail) * S;
       this.bend(LIMB.h, k, hand.lerp(v3.set(eye.x + at.fx * f + at.fz * a, eye.y + u, eye.z + at.fz * f - at.fx * a), W).clone());
     }
+    // Through your own eyes the fists, and what's in them, are carried up where you can see them, whatever this fighter's stance does.
+    this.ready = damp(this.ready, this.mine && CARRIED.has(p.st) ? 1 : 0, p.st === 'atk' ? 24 : 11, dt);
+    this.grasp = damp(this.grasp, p.arm > 0 ? 1 : 0, 9, dt);
+    if (this.ready > 0.02) for (const k of 'lr') {
+      const S = this.scale, out = k === 'l' ? 1 : -1, hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld).clone(), eye = v2.setFromMatrixPosition(bones.head.matrixWorld).clone(), sway = Math.sin(this.clock * 2.3 + (k === 'l' ? 0 : 1.1)) * 0.006;
+      const spot = (c?: number[]) => (c ? new THREE.Vector3(eye.x + (at.fx * c[0] + at.fz * out * c[1]) * S, eye.y + (c[2] + sway) * S, eye.z + (at.fz * c[0] - at.fx * out * c[1]) * S) : hand.clone());
+      const to = spot(BARE[p.id][k as 'l' | 'r']).lerp(spot(CARRY[p.id][k as 'l' | 'r']), this.grasp);
+      if (to.distanceToSquared(hand) > 1e-8) this.bend(LIMB.h, k, hand.lerp(to, this.ready));
+    }
     // Reaching out for them: a drain, a mark, a finger on the switch.
     const w0 = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null, out = w0 && (w0.kind === 'drain' ? at.t > w0.s - 9 && at.t < w0.s + w0.n : (w0.kind === 'mark' || w0.kind === 'dark') && at.t > 4 && at.t < w0.s + 9);
     this.point = damp(this.point, out ? 1 : 0, out ? 15 : 11, dt);
@@ -232,6 +243,7 @@ export class Actor {
     if (mark && p.st === 'atk' && p.mv) this.reach(p, at.t, mark);
     this.gaze(p, aim, dt);
     this.hands(name, p.arm > 0, dt);
+    if (this.ready * this.grasp > 0.02) this.carry(at, this.ready * this.grasp);
     this.twists();
     if (this.braid.length) this.swing(frozen ? 0 : dt);
     this.tails.update(frozen ? dt * 0.06 : dt);
@@ -406,6 +418,23 @@ export class Actor {
     }
   }
 
+  /** Turns the fists so what's in them points up and forward: along the forearm first, then a little at the wrist. */
+  private carry(at: { fx: number; fz: number }, much: number) {
+    const { bones: B, rest: R } = this.model;
+    for (const k of 'lr') {
+      const c = CARRY[this.model.id][k as 'l' | 'r'];
+      if (!c) continue;
+      const h = B['hand_' + k], out = k === 'l' ? 1 : -1, al = v1.copy(R['middle_01_' + k]).sub(R['hand_' + k]).normalize(), up = v2.copy(R['index_01_' + k]).sub(R['pinky_01_' + k]);
+      up.addScaledVector(al, -up.dot(al)).normalize();
+      h.getWorldQuaternion(q1); al.applyQuaternion(q1); up.applyQuaternion(q1);
+      const want = v3.set(at.fx * c[3] + at.fz * out * c[4], c[5], at.fz * c[3] - at.fx * out * c[4]).normalize(), flat = v4.copy(want).addScaledVector(al, -want.dot(al)).normalize();
+      const t = Math.atan2(v5.crossVectors(up, flat).dot(al), up.dot(flat));
+      q2.setFromAxisAngle(al, t * much); up.applyQuaternion(q2);
+      q3.setFromUnitVectors(up, want); q4.identity().slerp(q3, Math.min(1, 0.75 / Math.max(1e-3, up.angleTo(want))) * much);
+      this.spin(h, q4.multiply(q2).clone());
+    }
+  }
+
   /** Wrists and shoulders turn along their length instead of pinching at the joint. */
   private twists() {
     const B = this.model.bones, R = this.model.rest;
@@ -476,6 +505,19 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const HEAD = /^(head(_\d+)?$|eye_|teeth|tongue|lashes|hair|braid_|beard|moustache|tie_|studs)/;
 
 const ROUND = new Set(['free', 'blk', 'duck', 'parry']);
+const CARRIED = new Set(['free', 'duck', 'dash', 'jump', 'tech']);
+/** How a weapon's carried, as its owner sees it. The fist from the eyes: forward, out to its own side, up (metres). Then which way the weapon points: forward, out, up. */
+type Carry = [number, number, number, number, number, number];
+const CARRY: Record<FighterId, { l?: Carry; r?: Carry }> = {
+  cormac: { l: [0.43, 0.26, -0.26, 0.42, 0.14, 0.9], r: [0.36, 0.26, -0.31, 0.5, 0.06, 0.86] },
+  nightjar: { l: [0.41, 0.25, -0.25, 0.62, 0.10, 0.74], r: [0.35, 0.26, -0.29, 0.62, -0.02, 0.74] },
+  anvil: { r: [0.40, 0.31, -0.43, 0.42, 0.06, 0.9] },
+  blackout: { l: [0.43, 0.25, -0.25, 0.60, 0.08, 0.76], r: [0.35, 0.27, -0.30, 0.66, 0.02, 0.70] },
+};
+/** The same with empty hands, for the stances that hold them out of sight. */
+const BARE: Record<FighterId, { l?: [number, number, number]; r?: [number, number, number] }> = {
+  cormac: { r: [0.29, 0.21, -0.25] }, nightjar: {}, anvil: {}, blackout: { l: [0.40, 0.20, -0.26], r: [0.29, 0.20, -0.23] },
+};
 function twistOf(q: THREE.Quaternion, axis: THREE.Vector3, out: THREE.Quaternion) {
   const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
   out.set(axis.x * d, axis.y * d, axis.z * d, q.w);
