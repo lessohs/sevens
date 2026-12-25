@@ -50,6 +50,8 @@ export class World {
   private eyeWas = new THREE.Vector3();
   private rootWas = new THREE.Vector3();
   private lookQ = new THREE.Quaternion();
+  private push = new THREE.Vector3();
+  private pushed = new THREE.Vector3();
   private slip = new THREE.Vector3();
   private head = new THREE.Euler(0, 0, 0, 'YXZ');
   private ride = [0.35, 0];
@@ -252,7 +254,9 @@ export class World {
       }
       this.eyeWas.copy(eye); this.rootWas.set(q.x, 0, q.z);
       eye.add(this.slip);
+      this.push.copy(eye).negate();
       this.outside(eye, op, q);
+      this.push.add(eye);
       const br = Math.sin(this.time * 2.2) * 0.004;
       eye.y += br;
       // Look at them: mostly the face and chest, following a body that goes down.
@@ -272,13 +276,19 @@ export class World {
       this.head.x = Math.max(this.head.x, p.st === 'thrown' ? -1.2 : -0.82);
       const bow = Math.max(0, -Math.sin(this.head.x) - 0.18);
       eye.x += q.fx * bow * 0.3; eye.z += q.fz * bow * 0.3; eye.y -= bow * 0.05;
+      this.push.sub(eye);
       this.outside(eye, op, q);
+      this.push.add(eye);
+      // Being moved out of someone's way takes a few frames too, or the view jolts whenever they close in.
+      const late = B.copy(this.push).sub(this.pushed), gap = late.length(), quick = 0.05 + gap * 0.3;
+      if (cut || gap <= quick) this.pushed.copy(this.push); else this.pushed.addScaledVector(late, quick / gap);
+      eye.add(this.pushed).sub(this.push);
       Q1.setFromEuler(this.head);
       Q2.copy(ac.headQ).multiply(FLIP);
       Q3.copy(Q1);
       Q1.slerp(Q2, rr);
       // Being thrown spins your head about, but whoever is doing it stays in sight.
-      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : 0.7, turned = Q1.angleTo(Q3);
+      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : p.st === 'down' || p.st === 'getup' ? 0.46 : 0.7, turned = Q1.angleTo(Q3);
       if (turned > most2) Q1.rotateTowards(Q3, turned - most2);
       if (cut) this.lookQ.copy(Q1); else Q1.copy(this.lookQ.rotateTowards(Q1, 20 * dt));
       const side = (this.velSide(prev, s, me)) * 0.012;

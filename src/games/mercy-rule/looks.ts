@@ -65,6 +65,12 @@ const SKIN_DIRECT = /* glsl */ `
   vec3 mrDiff = saturate( ( mrNL + mrW ) / ( ( 1. + mrW ) * ( 1. + mrW ) ) ) * directLight.color;
   reflectedLight.directDiffuse += mix( irradiance, mrDiff, gSkin ) * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - F );`;
 
+// Light bouncing back up off the wet floor and the crowd: it reaches only what no lamp does, so a face with the lamps behind it can still be read.
+const BOUNCE = /* glsl */ `#include <lights_fragment_maps>
+  #ifdef USE_ENVMAP
+    irradiance += vec3( .86, .92, 1. ) * envMapIntensity * .8 * ( .3 + .7 * saturate( geometryNormal.z ) ) * exp( -14. * dot( reflectedLight.directDiffuse, vec3( .3, .6, .1 ) ) );
+  #endif`;
+
 export interface Maps {
   c: THREE.Texture;
   n?: THREE.Texture;
@@ -119,6 +125,7 @@ export function skinMaterial(maps: Maps, state: SkinState, tile: number, damage?
         #include <normal_fragment_maps>
         gSoftN = normalize( mix( normal, mrGeo, .8 ) );
         normal = normalize( normal + tbn * vec3( ( mrA.rg - .5 ) * 1.1 + ( mrB.rg - .5 ) * .7, 0. ) * drop + tbn * vec3( ( mrB.aa - texture2D( uMicro, vMapUv * uTile * 3.7 + vec2( .002 ) ).ar ) * .10, 0. ) * gSkin * .5 );`)
+      .replace('#include <lights_fragment_maps>', BOUNCE)
       .replace('#include <emissivemap_fragment>', /* glsl */ `
         #ifdef MR_GLOW
           float bolt = texture2D( uGlowMap, vMapUv ).r;
@@ -139,6 +146,7 @@ export function gearMaterial(maps: Maps, state?: SkinState, opts: Partial<THREE.
       sh.fragmentShader = sh.fragmentShader
         .replace('void main() {', `uniform float uGlow, uTime, uNear; uniform vec4 uHead;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( length( vViewPosition ) < uNear || distance( - vViewPosition, uHead.xyz ) < uHead.w || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
  if ( uNear > .35 && ( length( vViewPosition ) - uNear ) / .16 < fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5 ) ) discard;`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', BOUNCE);
       if (maps.e) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'vec3 gl = texture2D( uGlowMap, vMapUv ).rgb; totalEmissiveRadiance += gl * gl * ( 1.6 + uGlow * ( 9. + 3. * sin( uTime * 31. ) ) );');
     };
     mat.customProgramCacheKey = () => `mr-gear-${maps.e ? 1 : 0}`;
