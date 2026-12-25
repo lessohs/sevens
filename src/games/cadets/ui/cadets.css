@@ -441,3 +441,12 @@
   .cadets .cx-res{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px}.cadets .cx-rt{font-size:56px}.cadets .cx-rg{column-gap:14px}.cadets .cx-rg b{font-size:18px}.cadets .cx-rg span{font-size:10.5px}
   .cadets .cx-rf{grid-template-columns:1.5fr;grid-auto-flow:column;grid-auto-columns:1fr}.cadets .cx-rf .cx-go,.cadets .cx-rf .cx-nb{grid-column:auto}
 }
+@media (min-width:761px) and (max-height:580px){.cadets .cx-logo p{display:none}}
+/* On phones, what to do is said below your craft, never on top of it: beside the dial held upright, in the dial's place held sideways. */
+.cadets.tall .cx-hud[data-dev=touch] .cx-warn,.cadets.tall .cx-hud[data-dev=touch] .cx-teach{left:auto;right:calc(var(--er) + 10px);bottom:calc(var(--eb) + 206px);transform:none;width:max-content;max-width:min(262px,calc(100% - 134px));}
+.cadets.tall .cx-hud[data-dev=touch] .cx-warn{padding:6px 24px 7px}.cadets.tall .cx-hud[data-dev=touch] .cx-warn b{font-size:25px}
+.cadets.tall .cx-hud[data-dev=touch] .cx-teach{padding:8px 10px;gap:9px;max-width:calc(100% - 144px)}.cadets.tall .cx-hud[data-dev=touch] .cx-teach b{font-size:18px}.cadets.tall .cx-hud[data-dev=touch] .cx-teach.on{animation-name:cx-say}
+@keyframes cx-say{from{transform:scale(1.35)}}
+.cadets .cx-hud[data-dev=touch] .cx-teach b{font-size:20px}
+.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-warn,.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-teach{bottom:calc(var(--eb) + 20px);white-space:normal;width:max-content;max-width:min(330px,38vw)}
+.cadets .cx-hud[data-dev=touch] .cx-br{transition:opacity .15s}.cadets:not(.tall) .cx-hud[data-dev=touch]:has(.cx-warn.on,.cx-teach.on) .cx-br{opacity:0}
