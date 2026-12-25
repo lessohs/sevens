@@ -58,8 +58,8 @@ export const FOES: Record<FoeId, FoeDef> = {
     hp: 520, hold: 56, height: 8, w: 4.4, h: 6, score: 1600, xp: 85, stay: 30, attacks: ['dash', 'volley', 'dash'], every: 3.0,
   },
   plumbline: {
-    id: 'plumbline', name: 'PLUMBLINE', title: 'Decides Which Way Is Down', tip: 'Up is down. Steer by the screen', color: '#c77bff',
-    hp: 640, hold: 60, height: 11, w: 4.6, h: 6.6, score: 1700, xp: 90, stay: 32, attacks: ['flip', 'wells', 'volley'], every: 3.2,
+    id: 'plumbline', name: 'PLUMBLINE', title: 'Decides Which Way Is Down', tip: 'Shoot the gravity wells, or steer round them', color: '#c77bff',
+    hp: 640, hold: 60, height: 11, w: 4.6, h: 6.6, score: 1700, xp: 90, stay: 32, attacks: ['wells', 'volley'], every: 3.2,
   },
   volta: {
     id: 'volta', name: 'VOLTA REGINA', title: 'Weather, With a Grudge', tip: 'Rings mark the strikes. Move', color: '#8ab8ff',
@@ -86,8 +86,8 @@ export const BOSSES: Record<BossId, BossDef> = {
     hp: 2900, hold: 82, height: 15, w: 7, h: 10, score: 22000, xp: 550, stay: Infinity, attacks: [], every: 3,
     phases: [
       { from: 1, line: 'KNEEL', attacks: ['moons', 'wells', 'volley', 'moons'], every: 3.1 },
-      { from: 0.64, line: 'UP IS A PRIVILEGE', attacks: ['flip', 'moons', 'sweep', 'wells'], every: 2.7 },
-      { from: 0.3, line: 'THE SKY IS MINE', attacks: ['meteors', 'moons', 'flip', 'sweep'], every: 2.3 },
+      { from: 0.64, line: 'UP IS A PRIVILEGE', attacks: ['moons', 'sweep', 'wells'], every: 2.7 },
+      { from: 0.3, line: 'THE SKY IS MINE', attacks: ['meteors', 'moons', 'sweep'], every: 2.3 },
     ],
   },
   fathom: {

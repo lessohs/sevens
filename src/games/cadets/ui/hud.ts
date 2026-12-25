@@ -170,6 +170,8 @@ export class Hud {
   private passT = 0;
   private nearT = 0;
   private survival = false;
+  /** How long the line at the top is, in pixels (0: measure it again). */
+  private lineW = 0;
   w = 1;
   h = 1;
 
@@ -258,6 +260,7 @@ export class Hud {
   resize(w: number, h: number) {
     this.w = w;
     this.h = h;
+    this.lineW = 0;
   }
 
   /** A fresh run: wipes everything and lays out this track's line. */
@@ -298,6 +301,7 @@ export class Hud {
     this.bossId = '';
     this.shownScore = run.score;
     this.shLag = 1;
+    this.lineW = 0;
     this.lesson = -1;
     this.learned.clear();
     this.rackEls = Array.from({ length: run.kit.rack }, () => el('i', '', '', icon('missile') as unknown as Node));
@@ -640,9 +644,14 @@ export class Hud {
       this.delta.className = `cx-delta ${run.dist > this.best && this.best > 0 ? 'good' : ''}`;
     }
     const L = run.track.length;
-    this.you.style.left = this.bar.style.width = `${clamp(run.s / L, 0, 1) * 100}%`;
+    // Moved, not laid out: changing `left` makes the browser measure the page again every frame.
+    this.lineW ||= this.line.clientWidth;
+    const along = (e: HTMLElement, s: number) => (e.style.translate = `${(clamp(s / L, 0, 1) * this.lineW).toFixed(1)}px`);
+    along(this.you, run.s);
+    this.bar.style.transform = `scaleX(${clamp(run.s / L, 0, 1).toFixed(4)})`;
     show(this.them, ghostS >= 0);
-    if (ghostS >= 0) this.them.style.left = `${clamp(ghostS / L, 0, 1) * 100}%`;
+    if (ghostS >= 0) along(this.them, ghostS);
+    if (run.field) for (const q of run.field.rivals) along(this.dots[q.i], q.s);
     this.race(run, dt, project, at);
     this.shownScore = Math.abs(run.score - this.shownScore) < 2 ? run.score : damp(this.shownScore, run.score, 12, dt);
     say(this.score, fmtInt(this.shownScore));
@@ -842,8 +851,6 @@ export class Hud {
         say(this.gapEls[k].t, `${k ? '+' : '−'}${(Math.abs(q.s - run.s) / v).toFixed(1)}`);
       });
     }
-    const L = run.track.length;
-    for (const q of field.rivals) this.dots[q.i].style.left = `${clamp(q.s / L, 0, 1) * 100}%`;
     // Explained once, ever: when you're really in one, there's somebody to pass, and nothing else is talking.
     if (field.draft > 0.3 && field.drafting >= 0 && field.place > 1 && run.s > 500 && !this.hush && !this.told.includes('draft') && !this.teach.classList.contains('on')) {
       this.tip('draft', '', 'SLIPSTREAM', 'Stay behind them to fill the bar, then pull out and go', '#9fe8ff', 4);

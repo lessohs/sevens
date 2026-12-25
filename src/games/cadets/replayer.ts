@@ -4,6 +4,7 @@
 
 import type { Sound } from './audio/sound.ts';
 import { direct, rateAt, shotAt, skip, type Cut, type Shot } from './core/director.ts';
+import { Glide } from './core/glide.ts';
 import { Player, type Tape } from './core/replay.ts';
 import { DT, type Run } from './core/run.ts';
 import { Guide } from './render/director.ts';
@@ -18,6 +19,7 @@ export class Replayer {
   private player: Player;
   private guide: Guide;
   private acc = 0;
+  private glide = new Glide();
   private target = -1;
   private evAt = 0;
   private leg = 0;
@@ -82,12 +84,14 @@ export class Replayer {
       this.target = -1;
       this.view.reset(p.run);
       this.evAt = p.run.evHead;
+      this.glide.reset();
       this.guide.reset();
       landed = true;
     }
     const rate = this.playing ? rateAt(this.cut, p.k) : 0;
     this.acc += (dt * rate) / DT;
     for (let n = 0; this.acc >= 1 && n < 24; n++) {
+      if (!p.done) this.glide.before(p.run);
       if (!p.step()) break;
       this.acc--;
     }
@@ -110,25 +114,8 @@ export class Replayer {
   /** Draws the craft and everyone else where they'd be part way to the next step, so slow motion glides instead of ticking. */
   private pose(dt: number, sim: number) {
     const run = this.player.run;
-    const f = this.acc * DT;
-    const sc = run.scene;
-    const { s, x, y, time } = run;
-    const go = this.player.done ? 0 : f;
-    run.s = s + run.v * go;
-    run.x = x + run.vx * go;
-    run.y = run.air ? y + run.vy * go : y;
-    run.time = time + go;
-    if (sc) sc.t += go;
-    const rivals = run.field?.rivals;
-    if (rivals) for (const q of rivals) q.s += q.v * go;
     this.view.guide = (r) => this.guide.aim(r, this.tape, this.auto ? (this.shot ?? CHASE) : CHASE, this.player.k + this.acc, dt);
-    this.view.sync(run, sim);
-    run.s = s;
-    run.x = x;
-    run.y = y;
-    run.time = time;
-    if (sc) sc.t -= go;
-    if (rivals) for (const q of rivals) q.s -= q.v * go;
+    this.glide.draw(run, this.player.done ? 0 : this.acc, () => this.view.sync(run, sim));
   }
   /** Lets go of the camera and the speakers. */
   stop() {

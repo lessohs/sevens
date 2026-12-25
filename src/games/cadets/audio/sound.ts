@@ -29,7 +29,8 @@ export class Sound {
   /** Browsers only allow sound after a tap or key: call from one. Safe to call again. */
   wake() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      // Not just 'suspended': after a phone call or the lock screen, iPhones say 'interrupted'.
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
       return;
     }
     let ctx: AudioContext;
@@ -80,8 +81,7 @@ export class Sound {
   }
   suspend(on: boolean) {
     if (!this.ctx) return;
-    if (on) void this.ctx.suspend();
-    else void this.ctx.resume();
+    (on ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
   }
   /** Ducks everything but the menu ticks while paused. */
   duck(on: boolean) {

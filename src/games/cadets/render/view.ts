@@ -162,7 +162,7 @@ export class View {
     this.action?.prime(true);
     this.tunnelMesh().visible = true;
     await this.renderer.compileAsync(this.scene, this.rig.cam);
-    this.render(0.016);
+    this.whole(() => this.render(0.016));
     this.action?.prime(false);
     this.tunnelMesh().visible = false;
     this.post.cut();
@@ -190,9 +190,39 @@ export class View {
   /** One frame with every villain in it, drawn while the screen is white, so none of them hitches later. */
   prime(dt: number) {
     this.action?.prime(true);
-    this.render(dt);
+    this.whole(() => this.render(dt));
     this.action?.prime(false);
     this.post.cut();
+  }
+  /**
+   * Draws with the entire world in it, however far off, one triangle of each: every piece of road and scenery reaches the
+   * graphics card (and every shadow gets its shader) now, not one at a time as you race up to them.
+   */
+  private whole(paint: () => void) {
+    const was: [THREE.Object3D, boolean, boolean][] = [];
+    const cut = new Map<THREE.BufferGeometry, [number, number]>();
+    const ready = (o: THREE.Object3D) => {
+      // Lights stay as they are: another one lit would mean different shaders altogether.
+      if ((o as THREE.Light).isLight) return;
+      was.push([o, o.visible, o.frustumCulled]);
+      o.visible = true;
+      o.frustumCulled = false;
+      const g = (o as THREE.Mesh).geometry;
+      if (!g || cut.has(g)) return;
+      cut.set(g, [g.drawRange.start, g.drawRange.count]);
+      g.setDrawRange(g.drawRange.start, Math.min(3, g.drawRange.count));
+    };
+    this.stage?.group.traverse(ready);
+    this.action?.group.traverse(ready);
+    try {
+      paint();
+    } finally {
+      for (const [o, seen, culled] of was) {
+        o.visible = seen;
+        o.frustumCulled = culled;
+      }
+      for (const [g, [from, n]] of cut) g.setDrawRange(from, n);
+    }
   }
 
   // -------------------------------------------------------------------------------------- the hangar

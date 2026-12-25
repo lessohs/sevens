@@ -6,6 +6,7 @@ import { assist } from './core/assist.ts';
 import { loadout, type CraftId, type Loadout } from './core/craft.ts';
 import { dailyFor, dayOf, type Daily } from './core/daily.ts';
 import type { AnyFoe } from './core/foes.ts';
+import { Glide } from './core/glide.ts';
 import { clamp, damp, smooth } from './core/math.ts';
 import { Governor, judge, learn, ORDER, parseLearnt, Q, type Learnt, type Tier } from './core/quality.ts';
 import { LEVELS } from './core/roster.ts';
@@ -72,6 +73,7 @@ export class App implements Host {
   private raf = 0;
   private last = 0;
   private acc = 0;
+  private glide = new Glide();
   private evAt = 0;
   private offs: (() => void)[] = [];
   private gone = false;
@@ -230,6 +232,8 @@ export class App implements Host {
     this.view.resize(w, h);
     this.hud.resize(w, h);
     this.box.classList.toggle('tall', h > w);
+    // Resizing wipes the picture, and nothing draws it again while you're paused.
+    if (this.mode === 'paused') this.view.render(0);
   }
 
   /** The graphics level to use: what you chose, or what we've learnt about this machine. */
@@ -407,6 +411,7 @@ export class App implements Host {
     run.introLen = intro;
     this.evAt = 0;
     this.acc = 0;
+    this.glide.reset();
     this.slow = 1;
     this.slowmo = 0;
     this.nextStage = null;
@@ -433,6 +438,8 @@ export class App implements Host {
   restart() {
     const r = this.run;
     if (!r) return;
+    // Over the line already: that result counts, so show it rather than throw it away.
+    if (this.mode === 'run' && (r.state === 'finish' || r.state === 'dead')) return this.finish(r);
     if (r.mode === 'survival') {
       if (r.stage > 0 || this.nextStage) {
         this.sound.engine(false);
@@ -536,6 +543,7 @@ export class App implements Host {
     }
     if (this.mode === 'run') this.tune(dt);
     this.advance(run, dt);
+    if (run !== this.run) return;
     this.draw(run, dt);
     this.hud.rate(this.settings.fps ? dt : 0, this.view.tier, this.view.res);
   }
@@ -558,11 +566,15 @@ export class App implements Host {
     this.slowT = Math.max(0, this.slowT - dt);
     this.slow = damp(this.slow, this.slowT > 0 ? this.slowmo : 1, this.slowT > 0 ? 18 : 5, dt);
     this.acc += dt * this.slow;
-    const input = trim(assist(run, this.controls.read(run, dt), this.settings.assist));
+    const held = this.controls.read(run, dt);
+    // A controller's restart button has just swapped the run for a new one: this one's events aren't the new one's.
+    if (run !== this.run) return;
+    const input = trim(assist(run, held, this.settings.assist));
     const tape = this.mode === 'run' ? this.tape : null;
     let n = 0;
     while (this.acc >= DT && n < 14) {
       tape?.push(run, input);
+      if (this.acc < DT * 2) this.glide.before(run);
       run.step(DT, input);
       this.controls.spent();
       this.acc -= DT;
@@ -684,6 +696,10 @@ export class App implements Host {
   }
 
   draw(run: Run, dt: number) {
+    this.glide.draw(run, Math.min(1, this.acc / DT), () => this.paint(run, dt));
+    this.view.render(dt);
+  }
+  private paint(run: Run, dt: number) {
     let gs = -1;
     if (this.ghost && run.mode === 'race' && run.state !== 'intro') {
       if (ghostAt(this.ghost, run.clock, this.ghostP)) gs = this.ghostP[0];
@@ -692,7 +708,6 @@ export class App implements Host {
     this.view.sync(run, dt * this.slow, gs >= 0 ? this.ghostP : null);
     const v = this.view;
     this.hud.frame(run, dt, v.rig.cam, (s, x, y, o) => v.spot(s, x, y, o), this.gap, gs, run.tutorial);
-    v.render(dt);
   }
 
   // ---------------------------------------------------------------------------------------------- Survival's warp

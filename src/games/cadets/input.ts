@@ -17,9 +17,10 @@ export const GLYPH: Record<Device, Record<Act, string>> = {
   touch: { steer: 'DRAG', hop: 'SWIPE UP', dive: 'SWIPE DOWN', fire: 'AUTO', missile: 'MISSILE', boost: 'BOOST', brake: 'BRAKE', roll: 'ROLL', over: 'OVERDRIVE', streak: 'TAP IT' },
 };
 
+// Never Ctrl: held with W it closes the tab, and no page can stop that.
 const KEYS: Record<string, Act | 'left' | 'right'> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'hop', ArrowUp: 'hop', KeyS: 'dive', ArrowDown: 'dive',
-  Space: 'fire', KeyF: 'missile', KeyG: 'missile', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'brake', ControlLeft: 'brake', KeyX: 'over', Enter: 'over', KeyZ: 'streak', KeyV: 'streak',
+  Space: 'fire', KeyF: 'missile', KeyG: 'missile', ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'brake', KeyX: 'over', Enter: 'over', KeyZ: 'streak', KeyV: 'streak',
 };
 
 /** Touch: how far a finger moves the craft, and how far counts as a swipe. */

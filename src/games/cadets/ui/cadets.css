@@ -31,8 +31,8 @@
 .cadets .cx-secs span{font:800 11px/1 var(--read);padding:4px 7px;background:#0a0f1e99;color:#ffffff66;transform:skewX(-9deg)}
 .cadets .cx-secs .done{color:var(--ink);background:var(--paper);text-shadow:none}.cadets .cx-secs .good{color:var(--ink);background:var(--good);text-shadow:none}.cadets .cx-secs .bad{color:#fff;background:var(--bad);text-shadow:none}
 .cadets .cx-line{position:absolute;left:50%;top:calc(var(--et) + 14px);width:min(38vw,520px);height:3px;transform:translateX(-50%);background:#ffffff38}
-.cadets .cx-line>i{position:absolute;top:0;height:100%}
-.cadets .cx-linebar{left:0;background:var(--paper)}
+.cadets .cx-line>i{position:absolute;top:0;left:0;height:100%}
+.cadets .cx-linebar{width:100%;transform-origin:0 50%;background:var(--paper)}
 .cadets .cx-you{width:14px;height:14px!important;margin:-5.5px 0 0 -7px;background:var(--hot);clip-path:polygon(0 0,100% 50%,0 100%,28% 50%)}
 .cadets .cx-them{width:10px;height:10px!important;margin:-3.5px 0 0 -5px;background:var(--cy);clip-path:polygon(0 0,100% 50%,0 100%,28% 50%);opacity:0}.cadets .cx-them.on{opacity:.8}
 .cadets .cx-line .m{width:3px;height:9px;margin:-3px 0 0 -1px;background:var(--gold)}
