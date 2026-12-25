@@ -13,7 +13,9 @@
 /* ---- over the fight: bars cut on a slant, words thrown at the wall in each fighter's own paint (--c, --d; --k is the dark under it) */
 .mercy-rule { --slant: -20deg; --stroke: url('./assets/art/stroke.webp'); --slash: url('./assets/art/slash.webp'); --splat: url('./assets/art/splat.webp'); }
 .mercy-rule .mr-hud { position: absolute; inset: 0; pointer-events: none; padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left)); transition: opacity .3s; }
-.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-pow { opacity: 0; }
+.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-pow, .mercy-rule .mr-hud.film .mr-combo { opacity: 0; }
+/* A super is landing: only the health bars and the count matter. */
+.mercy-rule .mr-hud.super .mr-meter, .mercy-rule .mr-hud.super .mr-pow { opacity: 0; }
 .mercy-rule .mr-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 26px; align-items: start; transition: opacity .3s; }
 .mercy-rule .mr-side { position: relative; padding-left: 104px; } .mercy-rule .mr-side.right { padding: 0 104px 0 0; }
 .mercy-rule .mr-face { position: absolute; left: 6px; top: -6px; width: 96px; height: 82px; overflow: hidden; transform: skewX(var(--slant)); background: linear-gradient(135deg, var(--c), var(--d) 78%); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d8b0, 0 8px 22px #000a; }

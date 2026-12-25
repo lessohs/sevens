@@ -240,6 +240,16 @@ export class Actor {
       const foot = v1.setFromMatrixPosition(bones[k ? 'foot_r' : 'foot_l'].matrixWorld);
       this.bend(LIMB.f, k ? 'r' : 'l', new THREE.Vector3(foot.x - at.fx * 0.08 * this.tuck, foot.y + (k ? 0.2 : 0.32) * this.tuck, foot.z - at.fz * 0.08 * this.tuck));
     }
+    // An open hand held out in front mustn't fill the picture of whoever's looking: hands that aren't hitting keep their distance from those eyes.
+    const blow = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, calm = p.st !== 'thr' && p.st !== 'thrown' && p.st !== 'parry' && p.st !== 'cast';
+    for (const [n, k] of (['l', 'r'] as const).entries()) {
+      const free = this.shy && calm && !(blow && (blow.hits || (blow.limb[0] === k && !/[fk]$/.test(blow.limb))));
+      this.off[n] = damp(this.off[n], free ? 1 : 0, free ? 9 : 20, dt);
+      if (!this.shy || this.off[n] < 0.02) continue;
+      const hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld).clone(), way = v2.setFromMatrixPosition(bones['middle_01_' + k].matrixWorld).sub(this.shy).clone(), d = Math.max(0.05, way.length()), body = v3.setFromMatrixPosition(bones.spine_03.matrixWorld).distanceTo(this.shy);
+      const far = Math.max(d, Math.min((d ** 5 + 0.72 ** 5) ** 0.2, body - 0.2));
+      if (far - d > 0.004) this.bend(LIMB.h, k, hand.addScaledVector(way, ((far - d) / d) * this.off[n]));
+    }
     if (mark && p.st === 'atk' && p.mv) this.reach(p, at.t, mark);
     this.gaze(p, aim, dt);
     this.hands(name, p.arm > 0, dt);
@@ -299,6 +309,9 @@ export class Actor {
   private tuck = 0;
   private point = 0;
   private shield = new THREE.Vector3();
+  private off = [0, 0];
+  /** The eyes looking at this body from close up, if any. */
+  shy: THREE.Vector3 | null = null;
   private twist = 0;
   /** Which way the body is turned right now. */
   get facing() { return this.yaw + this.twist; }

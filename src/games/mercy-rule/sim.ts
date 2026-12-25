@@ -307,7 +307,7 @@ function hurt(s: State, i: number, m: Move, k: From, h: number, ev: Ev[]) {
   if (o.combo > p.best) p.best = o.combo;
   const big = m.d >= 75 || !!m.knock || !!m.launch;
   // The first blow stops time; the ones after it flow.
-  s.stop = k === 'sup' ? (last ? 16 : 7) : big ? (n ? 9 : 12) : n ? 5 : 7;
+  s.stop = k === 'sup' ? (last ? 30 : 7) : big ? (n ? 9 : 12) : n ? 5 : 7;
   // Up there together: the one hitting stays up too.
   if (p.y > 0 && o.y > 0 && p.vy < 1.6) p.vy = 1.6;
   // Head turned by hooks, snapped back by straights, folded by body shots.

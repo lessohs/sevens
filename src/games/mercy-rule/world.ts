@@ -21,6 +21,8 @@ const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxis
 
 /** How much the eyes ride along with the recorded head (position, then turning) in each state. */
 /** While these last, your eyes go back to your opponent. */
+/** The name of their super, broken into lines for the big letters. */
+const shout = (id: FighterId) => { const w = moveOf(id, 'sup').name.toUpperCase().split(' '); return w.length > 2 ? `${w.slice(0, -1).join(' ')}|${w[w.length - 1]}` : w.join('|'); };
 const DRAWN = new Set(['atk', 'cast', 'thr', 'thrown', 'hit', 'stagger', 'crumple', 'air', 'parry', 'ko', 'dizzy', 'win']);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0], dash: [0.4, 0], duck: [0.9, 0], blk: [0.45, 0], bstun: [0.55, 0.06], parry: [0.45, 0.04], atk: [0.42, 0.05], cast: [0.4, 0.03], thr: [0.6, 0.12], hit: [0.75, 0.2], stagger: [0.8, 0.24], crumple: [0.95, 0.3], air: [1, 0.55], down: [1, 0.6], getup: [1, 0.35], thrown: [1, 0.6], ko: [1, 0.8], tech: [0.6, 0.05], dizzy: [0.9, 0.35], win: [0.6, 0.1], intro: [0.5, 0] };
@@ -139,7 +141,7 @@ export class World {
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
     if (my !== this.casting) return;
     // Weapons and shadows are only prepared by being drawn, so draw them all once where nobody sees.
-    for (const t of ['K.O.', 'NO|MERCY']) this.renderer.initTexture(sign(t));
+    for (const t of ['K.O.', 'NO|MERCY', ...list.map((a) => shout(a.model.id))]) this.renderer.initTexture(sign(t));
     const r = this.renderer, to = new THREE.WebGLRenderTarget(4, 4), put = this.relics.show(list);
     r.setRenderTarget(to); r.shadowMap.autoUpdate = true;
     r.render(this.stage.scene, this.cam);
@@ -194,6 +196,8 @@ export class World {
           if (heavy) this.flash = 0.02;
         } else this.bump(heavy ? 1.2 : 0.4, 0, 0);
         this.hype = Math.min(1, this.hype + (heavy ? 0.2 : 0.06));
+        // The last blow of a super: everything stops, and it's seen from the side, in front of its own name.
+        if (e.mv === 'sup' && s.phase === 'fight' && s.stop > 20) { this.setShot('side', e.who); this.painter = e.who; this.painting = 0.7; this.inking = 0.1; this.flash = 0.3; this.hype = 1; this.wave(p, e.who, 1.3); }
         break;
       }
       case 'armor': fx.guard(at, dir.negate(), true); break;
@@ -289,7 +293,7 @@ export class World {
       return { x: p.x + (c.x - p.x) * k, y: p.y + (c.y - p.y) * k, z: p.z + (c.z - p.z) * k, fx: fx / l, fz: fz / l, t: p.st === c.st && p.mv === c.mv && p.t <= c.t ? p.t + (c.t - p.t) * a : Math.max(0, c.t - 1 + a) };
     });
     // Close-ups, cuts.
-    if (this.shot) { this.shot.t += dt; if (this.shot.kind === 'face' && s.stop === 0) this.setShot(null); }
+    if (this.shot) { this.shot.t += dt; if ((this.shot.kind === 'face' || this.shot.kind === 'side') && s.stop === 0) this.setShot(null); }
     if (s.phase === 'intro') { const who = s.t < 102 ? 1 - Math.max(0, me) : Math.max(0, me); if (this.shot?.kind !== 'show' || this.shot.who !== who) this.setShot('show', who); }
     else if (this.shot?.kind === 'show') { this.setShot(null); this.fade(); }
     // A knockout: the blow is held as one frame of ink, then seen from the side as they go down, then the one still standing.
@@ -313,7 +317,7 @@ export class World {
     } else { G.x = G.y = 0; for (const ac of actors) ac.astray = false; }
 
     actors.forEach((ac, i) => {
-      ac.mine = fp && i === me;
+      ac.mine = fp && i === me; ac.shy = fp && i !== me ? this.eyeP : null;
       if (ac.astray) { ac.update(s, i, at[i], B.set(0, 0, -4).applyQuaternion(this.lookQ).add(this.eyeP), (l) => actors[1 - i].mark(l, ac.chest, D), dt); return; }
       const o = actors[1 - i], see = o ? (this.shot?.kind === 'win' || this.shot?.kind === 'show' || this.shot?.kind === 'pose' ? this.cam.position : 1 - i === me && fp ? this.eyeP : o.eye) : this.cam.position;
       ac.update(s, i, at[i], B.copy(see), o ? (l) => o.mark(l, ac.chest, D) : null, dt);
@@ -459,17 +463,21 @@ export class World {
     const cut = fp && P[me].dark ? 0.9 - 0.1 * Math.sin(this.time * 31) * Math.sin(this.time * 7.3) : 0;
     this.blind = damp(this.blind, cut, cut ? 16 : 5, dt);
     // Paint: close-ups, knockouts, the select screen and the winner stand in front of their own colours instead of the yard.
-    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || sk === 'win' || sk === 'fall';
+    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || sk === 'win' || sk === 'fall' || sk === 'side';
+    // A super that's landing keeps the paint up until its last blow.
+    P.forEach((p, i) => { const o = P[1 - i]; if (o && p.st === 'atk' && p.mv === 'sup' && s.phase === 'fight' && (o.st === 'hit' || o.st === 'stagger' || o.st === 'crumple' || o.st === 'air')) { this.painter = i; this.painting = Math.max(this.painting, 0.22); } });
     if (posed && this.shot) this.painter = sk === 'fall' ? 1 - this.shot.who : this.shot.who;
     this.painting = Math.max(0, this.painting - dt); this.inking = Math.max(0, this.inking - dt);
     L.paint = damp(L.paint, posed || this.painting > 0 ? 1 : 0, posed || this.painting > 0 ? 9 : 4.5, dt); if (L.paint < 0.03 && !posed && !this.painting) L.paint = 0;
     L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
     L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
     // The letters come at you, land behind them, and creep closer.
-    this.signing = sk === 'fall' && st > 0.05;
+    this.signing = (sk === 'fall' || sk === 'side') && st > 0.05;
     if (this.signing) {
-      const t = st - 0.05, wide = Math.min(1, this.cam.aspect * 0.6);
-      L.sign = sign(s.how === 'finish' ? 'NO|MERCY' : 'K.O.');
+      const t = st - 0.05, wide = Math.min(sk === 'side' ? 0.95 : 1, this.cam.aspect * (sk === 'side' ? 0.54 : 0.6));
+      L.sign = sign(sk === 'side' ? shout(P[this.shot!.who].id) : s.how === 'finish' ? 'NO|MERCY' : 'K.O.');
+      // The two of them stand to the right of a super's name, so it can be read.
+      L.signX = sk === 'side' ? 0.415 : 0.5;
       L.signSize = wide * (1 + 0.05 * t + 1.1 * this.look.shake * Math.exp(-20 * t) * Math.cos(16 * t));
       if (t - dt < 0.1 && t >= 0.1) { this.shock = Math.max(this.shock, 0.7); this.bump(0.5, 0, 0.4); }
     } else L.signSize = 0;
@@ -563,10 +571,12 @@ export class World {
       return 56;
     }
     if (sh.kind === 'side') {
-      const a = 0.3 + t * 0.3;
-      cam.position.set(mx, 0, mz).addScaledVector(r, Math.cos(a) * 2.7).addScaledVector(f, -Math.sin(a) * 2.7).setY(0.85 + t * 0.12);
+      // From whichever side has more room, low, and still pushing in.
+      const sd = (sh.side ??= r.x * mx + r.z * mz > 0 ? -1 : 1), a = 0.3 + t * 0.3, d = 2.15 - t * 0.25;
+      cam.position.set(mx, 0, mz).addScaledVector(r, Math.cos(a) * d * sd).addScaledVector(f, -Math.sin(a) * d).setY(0.72 + t * 0.12);
       this.fence(cam.position, 4.42);
-      cam.lookAt(mx, 1.05, mz);
+      D.set(mx - cam.position.x, 0, mz - cam.position.z).normalize(); const left = 0.36 * Math.min(1.8, cam.aspect);
+      cam.lookAt(mx + D.z * left, 1.08, mz - D.x * left);
       return 58;
     }
     const a = t * 0.12;

@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 
-const W = 1280, H = 800;
+const W = 1024, H = 640;
 const made = new Map<string, THREE.CanvasTexture>();
 
 function draw(c: HTMLCanvasElement, lines: string[]) {
@@ -26,8 +26,12 @@ function draw(c: HTMLCanvasElement, lines: string[]) {
     g.beginPath(); g.moveTo(a, y); g.lineTo(b, y); g.lineTo(b + 14 + rnd() * 30, y + thick * 0.6); g.lineTo(b, y + thick + 0.8); g.lineTo(a, y + thick + 0.8); g.fill();
     y += thick;
   }
-  const size = (H * 0.86) / (lines.length === 1 ? 1 : 1.9);
-  g.font = `900 ${size}px "MR Display", Impact, "Arial Narrow", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const face = (n: number) => { g.font = `900 ${n}px "MR Display", Impact, "Arial Narrow", sans-serif`; };
+  let size = (H * 0.86) / (lines.length === 1 ? 1 : 1.9);
+  face(size);
+  size *= Math.min(1, ((W * 0.86) / Math.max(...lines.map((t) => g.measureText(t).width))) * 1.18);
+  face(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  // (A long word is squeezed a little, but never enough to look pinched.)
   lines.forEach((t, i) => {
     const y = (i - (lines.length - 1) / 2) * size * 0.84 + size * 0.04;
     g.lineWidth = size * 0.1; g.strokeStyle = g.fillStyle = '#0f0'; g.strokeText(t, 0, y, W * 0.86);
@@ -35,7 +39,7 @@ function draw(c: HTMLCanvasElement, lines: string[]) {
   });
 }
 
-/** Kept for good: there are only ever two of them. */
+/** Kept for good: there are only ever a handful. */
 export function sign(text: string): THREE.CanvasTexture {
   let t = made.get(text);
   if (t) return t;
