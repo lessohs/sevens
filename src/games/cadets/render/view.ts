@@ -213,6 +213,14 @@ export class View {
     if (!stage.group.children.length) return;
     const act = (this.nextAction = new Action(this.mats, this.shared, stage.def, this.tier, this.post.feel));
     await this.renderer.compileAsync(act.group, this.rig.cam, this.scene);
+    // A shader's first use waits for it to be finished. Browsers that can't say when that is would do all that waiting in
+    // one frozen frame, so each gets its first use here, a frame apart, while the tunnel is streaming.
+    for (const p of [...(this.renderer.info.programs ?? [])]) {
+      if (this.nextAction !== act) return;
+      const at = performance.now();
+      p.getUniforms();
+      if (performance.now() - at > 3) await new Promise((r) => setTimeout(r, 16));
+    }
   }
   /** One frame with every villain in it, drawn while the screen is white, so none of them hitches later. */
   prime(dt: number) {

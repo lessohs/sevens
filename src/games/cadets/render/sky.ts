@@ -278,6 +278,9 @@ void main(){
 
 const FRAG: Record<WorldId, string> = { halcyon: HALCYON, halo: HALO, abyss: ABYSS, ember: EMBER };
 
+/** One per renderer, kept: its shaders would otherwise be built again for every world. */
+const bakers = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
+
 export class Sky {
   readonly mesh: THREE.Mesh;
   readonly mat: THREE.ShaderMaterial;
@@ -298,13 +301,13 @@ export class Sky {
 
   /** Reflections for glossy things: this sky, seen from the middle, blurred for every roughness. */
   bake(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
-    const pm = new THREE.PMREMGenerator(renderer);
+    let pm = bakers.get(renderer);
+    if (!pm) bakers.set(renderer, (pm = new THREE.PMREMGenerator(renderer)));
     const sc = new THREE.Scene();
     const was = this.mesh.parent;
     sc.add(this.mesh);
     const rt = pm.fromScene(sc, 0, 0.1, 10, { size: 128 });
     was?.add(this.mesh);
-    pm.dispose();
     return rt;
   }
 
