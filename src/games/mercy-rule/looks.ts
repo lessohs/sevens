@@ -179,9 +179,12 @@ export function gearMaterial(maps: Maps, state?: SkinState, opts: Partial<THREE.
   if (state) {
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uHead: state.uHead, uRim: state.uRim, uWall: WALL, uKey: KEY, uPower: state.uPower, uGlowMap: { value: maps.e ?? null } });
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float aLimb; varying float vLimb;\nvoid main() {\n vLimb = aLimb;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', `${RIM_PARS}uniform float uGlow, uTime, uNear; uniform vec4 uHead;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( ! gl_FrontFacing && length( vViewPosition ) < .5 ) discard;\n if ( length( vViewPosition ) < uNear || distance( - vViewPosition, uHead.xyz ) < uHead.w || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
- if ( uNear > .35 && ( length( vViewPosition ) - uNear ) / .16 < fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ) ) discard;`);
+        .replace('void main() {', `${RIM_PARS}varying float vLimb; uniform float uGlow, uTime, uNear; uniform vec4 uHead;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {
+  // Your own clothes, seen from inside. Never your sleeves.
+  float mrD = length( vViewPosition );
+  if ( ! gl_FrontFacing && mrD < ( vLimb < .5 && uNear > 0. ? 1.1 : .5 ) || vLimb < .5 && ( mrD < uNear || distance( - vViewPosition, uHead.xyz ) < uHead.w ) ) discard;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', BOUNCE + HERO('texture2D( aoMap, vMapUv ).r'));
       if (maps.e) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'vec3 gl = texture2D( uGlowMap, vMapUv ).rgb; totalEmissiveRadiance += gl * gl * ( 1.6 + uGlow * ( 9. + 3. * sin( uTime * 31. ) ) );');
     };

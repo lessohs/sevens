@@ -14,6 +14,7 @@ import { armed, B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './s
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
 
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+const v0 = new THREE.Vector3();
 const v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), v6 = V(), q1 = Q(), q2 = Q(), q3 = Q(), q4 = Q();
 const UP = new THREE.Vector3(0, 1, 0), I = Q();
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -21,6 +22,9 @@ const ease = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 /** Moves `a` towards `b` at a rate that doesn't depend on the frame rate. */
 export const damp = (a: number, b: number, k: number, dt: number) => b + (a - b) * Math.exp(-k * dt);
 
+/** How thick an arm is, sleeve and all: above the elbow, below it, and the hand. */
+const ARM = [0.066, 0.052, 0.04];
+const LEG = [0.1, 0.07, 0.055];
 const LIMB: Record<string, [string, string, string]> = { h: ['upperarm_', 'lowerarm_', 'hand_'], f: ['thigh_', 'calf_', 'foot_'] };
 /** How fast one kind of movement blends into another, in seconds. */
 const FADE: Record<string, number> = { atk: 0.05, cast: 0.07, jump: 0.07, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
@@ -92,14 +96,14 @@ export class Actor {
   onStep(f: () => void) { this.stepped = f; }
 
   private near = 0;
-  /** Flips and high kicks can put your own hips right in front of your eyes: clothes nearer than that aren't drawn. */
-  clear(cam: THREE.Camera, on: boolean) {
-    const v = v1.setFromMatrixPosition(this.model.bones.pelvis.matrixWorld).applyMatrix4(cam.matrixWorldInverse), d = v.length(), front = clamp((-v.z / d - 0.55) / 0.27, 0, 1);
-    v2.copy(this.headAt).applyMatrix4(cam.matrixWorldInverse);
-    this.model.state.uHead.value.set(v2.x, v2.y, v2.z, this.near ? 0.19 : 0);
-    this.model.state.uNear.value = Math.max(this.near, on && this.near && front > 0 ? (d - 0.06) * Math.min(1, front * 4) + front * 0.1 : 0);
+  /** Whatever you wear on your own head isn't drawn, wherever your head is just now. */
+  clear(cam: THREE.Camera) {
+    const v = v1.copy(this.headAt).applyMatrix4(cam.matrixWorldInverse);
+    this.model.state.uHead.value.set(v.x, v.y, v.z, this.near ? 0.19 : 0);
   }
   private sunk = 0;
+  private shrug = new THREE.Vector2();
+  private dip = 0;
   private flail = 0;
   /** Off your feet your chest swings up between your eyes and them. So your body drops down out of the picture, and your hands fly out in
    * front of you: low while you're going up, over your head as you come down. Only for your own eyes: everything that's worked out from
@@ -118,6 +122,66 @@ export class Actor {
       this.bend(LIMB.h, k, v1.setFromMatrixPosition(B['hand_' + k].matrixWorld).clone().lerp(to, this.flail));
     }
     this.twists();
+  }
+  /** Nothing of your own arms ever comes so close to your eyes that the picture cuts through it (you'd see inside your own hand). */
+  room(cam: THREE.PerspectiveCamera, dt: number) {
+    const S = this.scale, B = this.model.bones, ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * cam.aspect;
+    // Nor do your shoulders: leaning into a blow slides your body back and down out of the picture, and your fists stay where they are.
+    let down = 0, back = 0;
+    for (const k of 'lr') {
+      const s = v1.setFromMatrixPosition(B['upperarm_' + k].matrixWorld).applyMatrix4(cam.matrixWorldInverse), R = 0.085 * S, cy = Math.hypot(1, ty), cx = Math.hypot(1, tx);
+      const under = (-s.z * ty + s.y) / cy + R, over = (-s.z * ty - s.y) / cy + R, side = (-s.z * tx - Math.abs(s.x)) / cx + R, front = -s.z + R;
+      const g = clamp(Math.min(under, over, side, front) / (0.05 * S), 0, 1);
+      if (g <= 0) continue;
+      const a = 1 / (under * cy + 0.02) ** 2, b = 1 / (front + 0.02) ** 2;
+      down = Math.max(down, g * under * cy * a / (a + b)); back = Math.max(back, g * front * b / (a + b));
+    }
+    // A flip or a high kick puts your hips there too: down they go, and the leg swings up from under the picture.
+    const p = v1.setFromMatrixPosition(B.pelvis.matrixWorld).applyMatrix4(cam.matrixWorldInverse), R = 0.19 * S, under = -p.z * ty + p.y + R, over = -p.z * ty - p.y + R, side = -p.z * tx - Math.abs(p.x) + R;
+    const g = clamp((Math.min(under, over, side) - 0.02) / (0.22 * S), 0, 1) * clamp((-p.z - 0.05) / 0.2, 0, 1), hips = under * g * g * (3 - 2 * g);
+    this.dip = damp(this.dip, hips, hips > this.dip ? 45 : 11, dt); down = Math.max(down, this.dip);
+    this.shrug.set(Math.max(down, damp(this.shrug.x, down, 11, dt)), Math.max(back, damp(this.shrug.y, back, 11, dt)));
+    if (this.shrug.x + this.shrug.y > 0.002) {
+      const hands = ['hand_l', 'hand_r'].map((n) => new THREE.Vector3().setFromMatrixPosition(B[n].matrixWorld));
+      const feet = this.dip > 0.01 ? ['foot_l', 'foot_r'].map((n) => new THREE.Vector3().setFromMatrixPosition(B[n].matrixWorld)) : null;
+      // Upside down, your hands swing out wide, so you see what you kicked.
+      const wide = clamp(this.dip / 0.3, 0, 1);
+      if (wide > 0.02) hands.forEach((h, i) => h.lerp(v1.set((i ? 0.44 : -0.44) * S, -0.2 * S, -0.5 * S).applyMatrix4(cam.matrixWorld), wide * 0.8));
+      this.group.position.addScaledVector(v1.set(0, -Math.min(0.75 * S, this.shrug.x), Math.min(0.3 * S, this.shrug.y)).applyQuaternion(cam.quaternion), 1);
+      this.group.updateMatrixWorld(true);
+      for (const k of 'lr') this.bend(LIMB.h, k, hands[k === 'l' ? 0 : 1]), feet && this.bend(LIMB.f, k, feet[k === 'l' ? 0 : 1]);
+    }
+    let moved = this.shrug.x + this.shrug.y > 0.002;
+    for (const k of 'lr') moved = this.part(cam, LIMB.h, 'middle_03_', k, ARM, 0.03, v0.set(k === 'l' ? -0.012 : 0.012, -0.02, -0.025)) || moved;
+    if (moved) this.twists();
+  }
+  /** The same courtesy to someone else's eyes: a fist or a foot stops just short of them, in one piece. The picture freezes there. */
+  spare(cam: THREE.PerspectiveCamera) {
+    let moved = false;
+    for (const k of 'lr') {
+      moved = this.part(cam, LIMB.h, 'middle_03_', k, ARM, 0.075, v0.set(0, -0.02, -0.06)) || moved;
+      this.part(cam, LIMB.f, 'ball_', k, LEG, 0.075, v0.set(0, -0.02, -0.06));
+    }
+    if (moved) this.twists();
+  }
+  /** Moves the end of a limb until none of it is within `room` of where the picture starts. `lean` is which way to go, all else being equal. */
+  private part(cam: THREE.PerspectiveCamera, limb: [string, string, string], tip: string, k: string, thick: number[], room: number, lean: THREE.Vector3): boolean {
+    const S = this.scale, B = this.model.bones, z = cam.near, h = z * Math.tan(cam.fov * Math.PI / 360), w = h * cam.aspect;
+    for (let pass = 0; pass < 3; pass++) {
+      const at = [...limb, tip].map((b) => new THREE.Vector3().setFromMatrixPosition(B[b + k].matrixWorld).applyMatrix4(cam.matrixWorldInverse));
+      let gap = 1, lever = 1;
+      for (let i = 0; i < 3; i++) {
+        const a = at[i], d = v2.copy(at[i + 1]).sub(a), l = d.lengthSq();
+        for (let x = -2; x <= 2; x++) for (let y = -1; y <= 1; y++) {
+          const p = v3.set(x * w / 2, y * h, -z), t = clamp(v4.copy(p).sub(a).dot(d) / l, 0, 1), c = v4.copy(a).addScaledVector(d, t).sub(p), g = c.length() - thick[i] * S;
+          if (g < gap) { gap = g; lever = i > 1 ? 1 : i ? 0.45 + t * 0.55 : 0.4; v5.copy(c); }
+        }
+      }
+      if (gap > room) return pass > 0;
+      v5.add(lean).normalize().multiplyScalar((room + 0.002 - gap) / lever);
+      this.bend(limb, k, at[2].add(v5).applyMatrix4(cam.matrixWorld));
+    }
+    return true;
   }
   /** First person: the head moves to its own layer, which your own eyes don't draw (its shadow and reflection stay). */
   headless(on: boolean) {

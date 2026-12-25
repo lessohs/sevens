@@ -25,6 +25,9 @@ First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
   hangs in the air while a blow lands, and it writes the fighters' mark, so it stays bright in ink mode.
 - `Actor.sink` is only for your own eyes: off your feet, your body drops out of the picture and your hands fly out in front of you. It runs after
   the camera is placed and after everything that's worked out from where the body is.
+- Nothing may be cut open by the camera. `Actor.room` keeps your own shoulders and hips out of the picture (hands and feet stay where they
+  were, so a kick swings up from below) and your arms off your eyes; `Actor.spare` stops the other fighter's fists and feet just short of
+  them. Both only move what's drawn. Sleeves (`aLimb`) are never hidden. If you add a move, play it and look at its frozen frame.
 - `sign.ts` paints the giant letters (a knockout, a super's name, who's walking in or has won, round calls, PARRY and BREAK: `cry` in `world.ts`); `post.ts` puts them behind the fighters, in
   their colours. A super that's landing keeps the paint up until that last blow, which is seen from the side (`shot` 'side').
 - `spirits.ts` is what abilities call up, painted: the bell, the church window, flames, wings, the count of cuts, the torn picture, feathers, ball lightning, the ship's door, the weapon they've drawn, and

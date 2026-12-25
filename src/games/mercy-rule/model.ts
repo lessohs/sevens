@@ -92,6 +92,11 @@ function thin(g: THREE.BufferGeometry, n: number): THREE.BufferAttribute {
   }
   return new THREE.BufferAttribute(count > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1);
 }
+/** 1 for whatever is worn on a forearm or hand (you should always see your own sleeves), 0 for the rest. */
+function limbs(o: THREE.SkinnedMesh): THREE.BufferAttribute {
+  const j = o.geometry.attributes.skinIndex, w = o.geometry.attributes.skinWeight, on = o.skeleton.bones.map((b) => +/^(lowerarm|hand|thumb|index|middle|ring|pinky)_/.test(b.name));
+  return new THREE.BufferAttribute(new Float32Array(j.count).map((_, i) => { let s = 0; for (let k = 0; k < 4; k++) s += on[j.getComponent(i, k)] * w.getComponent(i, k); return s > 0.5 ? 1 : 0; }), 1);
+}
 const SMALL = /^(eye_|teeth|tongue|lash|bead)|_edge$/;
 
 export async function loadModel(id: FighterId): Promise<Model> {
@@ -130,6 +135,7 @@ export async function loadModel(id: FighterId): Promise<Model> {
     if (o instanceof THREE.SkinnedMesh) {
       const n = (o.material as THREE.Material).name;
       o.material = mats[n] ??= marked(make(n));
+      if (n === 'gear') o.geometry.setAttribute('aLimb', limbs(o));
       o.castShadow = !SMALL.test(n) && !SMALL.test(o.name);
       o.receiveShadow = true;
       o.frustumCulled = false;
