@@ -270,3 +270,21 @@ test('you turn round to face someone who is directly behind you', () => {
     assert.ok(a.fz < -0.9, `${id} is still looking the wrong way (${a.fz.toFixed(2)})`);
   }
 });
+
+test('mashing light punches beats a beginner, not the hardest computer', () => {
+  const won = (level: number) => {
+    let n = 0;
+    for (const me of FIGHTERS) for (const foe of FIGHTERS) {
+      const s = newMatch(me, foe, NOINTRO), ai = new Brain(level, foe, 5);
+      for (let f = 0; f < 40000 && s.phase !== 'over'; f++) {
+        const far = Math.hypot(s.p[0].x - s.p[1].x, s.p[0].z - s.p[1].z) > 1.5;
+        step(s, [far ? B.F : f % 9 < 2 ? B.light : 0, ai.think(s, 1)], NOINTRO);
+      }
+      if (s.p[0].wins > s.p[1].wins) n++;
+    }
+    return n;
+  };
+  const easy = won(0), hard = won(4);
+  assert.ok(easy >= 14, `won only ${easy} of 16 on the easiest level`);
+  assert.ok(hard <= 4, `won ${hard} of 16 on the hardest level`);
+});

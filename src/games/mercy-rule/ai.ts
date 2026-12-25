@@ -2,7 +2,7 @@
 // person's reactions: the later, the easier. Each fighter has their own temper.
 
 import type { FighterId } from './roster.ts';
-import { B, moveOf, type P, type State, SUPER } from './sim.ts';
+import { B, moveLen, type MoveKey, moveOf, type P, type State, SUPER } from './sim.ts';
 
 export const LEVELS = ['Spectator', 'Brawler', 'Contender', 'Champion', 'No mercy'] as const;
 
@@ -10,22 +10,24 @@ interface Skill {
   /** Reaction time in frames; how often it attacks; and how often it answers an attack with a block, a parry or a sidestep. */
   see: number; push: number; block: number; parry: number; dodge: number;
   /** How far it gets through its combos, escapes throws, breaks combos. */
-  combo: number; tech: number; brk: number; hurt: number;
+  combo: number; tech: number; brk: number;
+  /** How well it learns your habits: covering up when it knows what's coming, and hitting back when you're open. */
+  read: number;
 }
 const SKILL: Skill[] = [
-  { see: 26, push: 0.012, block: 0.18, parry: 0, dodge: 0, combo: 0.25, tech: 0, brk: 0, hurt: 0 },
-  { see: 20, push: 0.024, block: 0.38, parry: 0.03, dodge: 0.04, combo: 0.5, tech: 0.12, brk: 0.05, hurt: 0 },
-  { see: 15, push: 0.040, block: 0.56, parry: 0.09, dodge: 0.08, combo: 0.72, tech: 0.3, brk: 0.2, hurt: 0 },
-  { see: 11, push: 0.060, block: 0.66, parry: 0.17, dodge: 0.1, combo: 0.88, tech: 0.5, brk: 0.45, hurt: 0 },
-  { see: 8, push: 0.085, block: 0.66, parry: 0.26, dodge: 0.08, combo: 0.98, tech: 0.7, brk: 0.8, hurt: 0 },
+  { see: 26, push: 0.012, block: 0.18, parry: 0, dodge: 0, combo: 0.25, tech: 0, brk: 0, read: 0 },
+  { see: 20, push: 0.024, block: 0.38, parry: 0.03, dodge: 0.04, combo: 0.5, tech: 0.12, brk: 0.05, read: 0.12 },
+  { see: 15, push: 0.040, block: 0.56, parry: 0.09, dodge: 0.08, combo: 0.72, tech: 0.3, brk: 0.2, read: 0.6 },
+  { see: 11, push: 0.060, block: 0.66, parry: 0.17, dodge: 0.1, combo: 0.88, tech: 0.5, brk: 0.45, read: 0.84 },
+  { see: 8, push: 0.085, block: 0.66, parry: 0.26, dodge: 0.08, combo: 0.98, tech: 0.7, brk: 0.8, read: 0.97 },
 ];
 
 /** Temper: how eager, how close they like to be, how often they throw, parry and circle; and their favourite strings. */
 const STYLE: Record<FighterId, { eager: number; near: number; grab: number; parry: number; circle: number; far: number; strings: string[] }> = {
-  cormac: { eager: 0.85, near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l', 'l l k', 'dl h', 'fh', 'k S', 'l S'] },
+  cormac: { eager: 0.7, near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l', 'l l k', 'dl h', 'fh', 'k S', 'l S'] },
   nightjar: { eager: 1.1, near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k', 'k S', 'l l h', 'l l l S', 'dk', 'dl k', 'fh', 'bS'] },
   anvil: { eager: 0.8, near: 1.7, grab: 1.7, parry: 0.6, circle: 0.4, far: 1.3, strings: ['l l h', 'l h', 'k', 'h', 'l l k', 'fh', 'dk', 'l bS'] },
-  blackout: { eager: 1.25, near: 1.65, grab: 0.6, parry: 0.8, circle: 1.8, far: 1.5, strings: ['l l k', 'k S', 'dk', 'l l l', 'h', 'l l h', 'fh', 'bS', 'l bS'] },
+  blackout: { eager: 1, near: 1.6, grab: 1, parry: 1.2, circle: 1.4, far: 0.8, strings: ['l l k', 'k S', 'dk', 'l l l', 'h', 'l l h', 'fh', 'bS', 'l bS'] },
 };
 const CODE: Record<string, number> = { l: B.light, h: B.heavy, k: B.kick, S: B.special, t: B.throw, U: B.super };
 const bitsOf = (w: string) => { let n = 0; for (const c of w) n |= c === 'd' ? B.duck : c === 'f' ? B.F : c === 'b' ? B.B : CODE[c]; return n; };
@@ -44,6 +46,16 @@ export class Brain {
   private walk = { f: 0, r: 0, until: 0 };
   private last = 0;
   private wake = 0;
+  private wakeLow = false;
+  private under = 0;
+  /** What they've been opening with lately (older ones fade), how often they come straight back in, and how often we've been thrown. */
+  private habit = { H: 0, M: 0, L: 0, O: 0, T: 0 };
+  private rush = 0.4;
+  private thrown = 0;
+  private free = 99;
+  private was = 'free';
+  private sawT = 99;
+  private sawMv = '';
 
   constructor(level: number, private id: FighterId, seed = 1) {
     this.skill = SKILL[Math.min(level, SKILL.length - 1)];
@@ -61,6 +73,7 @@ export class Brain {
     this.seen.push({ st: o.st, mv: o.mv, t: o.t, dist, y: o.y, gT: o.gT });
     if (this.seen.length > 40) this.seen.shift();
     const v = this.seen[Math.max(0, this.seen.length - 1 - k.see)];
+    this.learn(p, o, v);
     // A press lasts a couple of frames, then lets go, so the next one counts as new.
     if (this.hold > 0) { this.hold--; return this.held; }
     if (this.held) { this.held = 0; return (this.last = 0); }
@@ -69,7 +82,7 @@ export class Brain {
     if (s.phase === 'finish' && s.winner === me) return this.finish(s, p, o, dist, press);
     if (s.phase !== 'fight') { this.queue = []; this.plan = null; return 0; }
 
-    if (p.st === 'thrown') return p.t === 6 && this.rnd() < k.tech ? press(B.throw) : 0;
+    if (p.st === 'thrown') return p.t === 6 && this.rnd() < k.tech + (0.95 - k.tech) * k.read * Math.min(1, (this.thrown - 1) / 3) ? press(B.throw) : 0;
     if ((p.st === 'hit' || p.st === 'stagger') && p.combo >= 3 && p.meter >= 50 && p.t === 2 && this.rnd() < k.brk * 0.6) return press(B.guard);
     if (p.st === 'atk') return this.follow(p, o, press);
     this.queue = p.st === 'free' || p.st === 'duck' || p.st === 'blk' ? this.queue : [];
@@ -95,8 +108,32 @@ export class Brain {
     }
     if (p.st !== 'free' && p.st !== 'duck' && p.st !== 'blk') return 0;
     // Just been hit or got up: the better ones cover up for a moment.
-    if (this.wake > 0) { this.wake--; return (this.last = B.guard); }
-    if (p.st === 'free' && p.safe === 6 && this.rnd() < k.block) this.wake = 14 + Math.floor(this.rnd() * 12);
+    if (this.under > 0) {
+      // Waiting under the high punches: once the last one goes over, straight up into them. (After the first two there's another coming.)
+      this.under--;
+      const om = o.st === 'atk' && o.mv ? moveOf(o.id, o.mv) : null;
+      if (om && om.v !== 'H') this.under = 0;
+      else if (om && (o.mv === 'l1' || o.mv === 'l2')) this.under = 24;
+      else if (om && o.t >= om.s && dist < 1.6) { this.under = 0; return press(B.duck | B.heavy); }
+      return (this.last = B.duck);
+    }
+    if (this.wake > 0) { this.wake--; return (this.last = B.guard | (this.wakeLow ? B.duck : 0)); }
+    if (p.st === 'free' && p.safe === 6 && this.rnd() < k.block) return this.cover(14 + Math.floor(this.rnd() * 12));
+    if (this.free === 0 && dist < 2 && this.rnd() < k.read) {
+      // Blocked it, and they're still finishing the swing: our turn.
+      if (this.was === 'bstun' && o.st === 'atk' && o.mv) {
+        const om = moveOf(o.id, o.mv), left = moveLen(om) - o.t, spent = om.hits ? o.done === (1 << om.hits.length) - 1 : o.t >= om.s + om.a;
+        if (spent && left > 4 && dist < 1.74) return this.begin(left > 16 ? 'h S' : st.strings[Math.floor(this.rnd() * 2)], press);
+      }
+      const h = this.habit, all = h.H + h.M + h.L + h.O + h.T;
+      if (all > 1 && h.T / all > 0.5) return dist < 1.6 ? this.begin('l l h', press) : press(B.dash | B.B, 3);
+      if (this.rnd() < 0.3 + 0.7 * this.rush) {
+        if (all > 2 && h.H / all > 0.75 && this.rnd() < k.read * 0.4) { this.under = 34; return (this.last = B.duck); }
+        return this.cover(16 + Math.floor(this.rnd() * 8 + k.read * 14));
+      }
+    }
+    // Walking into range again, and we know how this goes.
+    if (o.st === 'free' && dist > 1.1 && dist < 1.9 && this.seen[0].dist - dist > 0.25 && this.rnd() < k.read * 0.09 * Math.min(1, (this.habit.H + this.habit.M + this.habit.L + this.habit.O) / 3)) return this.cover(12 + Math.floor(this.rnd() * 10));
 
     // An opening: they're reeling, airborne, or have just missed.
     const open = (v.st === 'stagger' || v.st === 'crumple') || (m && now > (m.hits ? m.hits[m.hits.length - 1] : m.s) + m.a + 1 && o.st === 'atk');
@@ -118,6 +155,34 @@ export class Brain {
       if (dist > 2.2 && this.rnd() < 0.35) return press(B.dash | B.F, 3);
     }
     return this.roam(s, dist, st.near, st.circle);
+  }
+
+  /** Keeps track of what they do. */
+  private learn(p: P, o: P, v: Seen) {
+    if (v.st === 'atk' && v.mv && (v.mv !== this.sawMv || v.t < this.sawT)) {
+      const m = moveOf(o.id, v.mv as MoveKey), h = this.habit;
+      if (v.mv !== 'l2' && v.mv !== 'l3' && v.mv !== 'e1' && v.mv !== 'e2') {
+        for (const k of Object.keys(h) as (keyof typeof h)[]) h[k] *= 0.8;
+        h[m.throw ? 'T' : m.v]++;
+        if (this.free < 32) this.rush += (1 - this.rush) * 0.35;
+      }
+    }
+    this.sawMv = v.st === 'atk' ? v.mv : ''; this.sawT = v.t;
+    if (p.st === 'thrown' && this.was !== 'thrown') this.thrown++;
+    // Just got our feet back?
+    const stuck = p.st === 'hit' || p.st === 'bstun' || p.st === 'stagger' || p.st === 'crumple';
+    if (stuck || p.st === 'thrown' || p.st === 'parry') this.wake = this.under = 0;
+    if (stuck || p.st === 'thrown') { this.was = p.st; this.free = -1; }
+    else if (this.free++ === 40) this.rush *= 0.75;
+    else if (this.free > 1) this.was = 'free';
+  }
+
+  /** Guard up, high or low depending on what they usually throw. */
+  private cover(n: number): number {
+    const h = this.habit, all = h.H + h.M + h.L + h.O;
+    this.wakeLow = this.rnd() < (all ? (h.L / all) * (0.4 + 0.6 * this.skill.read) : 0);
+    this.wake = n;
+    return (this.last = B.guard | (this.wakeLow ? B.duck : 0));
   }
 
   private begin(str: string, press: (b: number, n?: number) => number) {
