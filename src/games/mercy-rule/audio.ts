@@ -149,7 +149,10 @@ export class Audio {
     wet.gain.value = 0.34;
     this.sfx.connect(comp); this.sfx.connect(this.verb); this.verb.connect(wet).connect(comp);
     for (const g of [this.music, this.crowd, this.crowdHi, this.rain]) g.connect(comp);
-    comp.connect(this.master).connect(c.destination);
+    // The loudest blows bend gently against a ceiling instead of being cut off flat, which crackles. The curve covers up to 4 times full volume.
+    const room = c.createGain(), roof = c.createWaveShaper(); room.gain.value = 1 / 4;
+    roof.curve = Float32Array.from({ length: 8193 }, (_, i) => { const v = i / 1024 - 4, a = Math.abs(v); return Math.sign(v) * (a < 0.6 ? a : 0.6 + 0.36 * Math.tanh((a - 0.6) / 0.36)); });
+    comp.connect(this.master).connect(room).connect(roof).connect(c.destination);
     this.crowd.gain.value = 0; this.crowdHi.gain.value = 0; this.rain.gain.value = 0;
     this.apply();
     [this.crowd, this.crowdHi, this.rain].forEach((g, i) => this.loop(this.made!.beds[i], g));

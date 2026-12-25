@@ -716,7 +716,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     w.draw = draw;
     return i;
   };
-  const test = { get fight() { return fight; }, get world() { return world; }, get lesson() { return lesson; }, versus, pose, run, startLesson, settings: set, hold: false };
+  const test = { audio, get fight() { return fight; }, get world() { return world; }, get lesson() { return lesson; }, versus, pose, run, startLesson, settings: set, hold: false };
   (el as unknown as { __mercy: typeof test }).__mercy = test;
 
   return () => {
