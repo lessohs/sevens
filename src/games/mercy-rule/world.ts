@@ -294,7 +294,7 @@ export class World {
     cam.fov = this.fovNow;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    if (fp) actors[me].clear(cam, P[me].st === 'atk' || P[me].st === 'thr');
+    if (fp) actors[me].clear(cam, ['atk', 'thr', 'air', 'thrown'].includes(P[me].st));
 
     // ---- mood
     const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
