@@ -172,9 +172,9 @@ export function gearMaterial(maps: Maps, state?: SkinState, opts: Partial<THREE.
 
 const IRIS: Record<FighterId, [string, string, string]> = {
   anvil: ['#3a1d0c', '#6a3a18', '#1a0c05'],
-  nightjar: ['#2a1408', '#5b3216', '#120804'],
-  cormac: ['#4c5f6b', '#8397a0', '#1c262d'],
-  blackout: ['#2a3a34', '#5d7a6c', '#101a17'],
+  nightjar: ['#6a3210', '#c9762a', '#160804'],
+  cormac: ['#5f8299', '#b9d6e2', '#15222b'],
+  blackout: ['#2f8f8c', '#9ff0e4', '#07211f'],
 };
 
 /** An eyeball's texture: white with veins, iris fibres, pupil. `milky` is a blinded eye. */
@@ -196,7 +196,7 @@ export function eyeTexture(id: FighterId, milky = false): THREE.CanvasTexture {
     for (let k = 0; k < 9; k++) { r -= N * 0.022; t += (rnd() - 0.5) * 0.13; g.lineTo(N / 2 + Math.cos(t) * r, N / 2 + Math.sin(t) * r); }
     g.stroke();
   }
-  const R = N * 0.133;
+  const R = N * 0.146;
   const lim = g.createRadialGradient(N / 2, N / 2, R * 0.75, N / 2, N / 2, R * 1.12);
   lim.addColorStop(0, dark); lim.addColorStop(0.7, dark); lim.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = lim; g.beginPath(); g.arc(N / 2, N / 2, R * 1.12, 0, 7); g.fill();
@@ -218,7 +218,9 @@ export function eyeMaterial(id: FighterId, milky = false): THREE.MeshPhysicalMat
   const m = new THREE.MeshPhysicalMaterial({ map: eyeTexture(id, milky), roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.03, metalness: 0 });
   // The lids shade the top of the eyeball.
   m.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= ( 1. - .72 * smoothstep( .52, .72, 1. - vMapUv.y + abs( vMapUv.x - .5 ) * .25 ) ) * ( 1. - .5 * smoothstep( .1, .33, distance( vMapUv, vec2( .5 ) ) ) );');
+    // Light gathers in the lower half of the iris, and there's always one spark on the wet of it: that's what makes a stare.
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n vec2 iq = ( vMapUv - .5 ) / .146; diffuseColor.rgb *= 1. + 1.2 * smoothstep( 1., .75, length( iq ) ) * smoothstep( .3, .5, length( iq ) ) * smoothstep( -.3, .8, iq.y ); diffuseColor.rgb *= ( 1. - .58 * smoothstep( .52, .72, 1. - vMapUv.y + abs( vMapUv.x - .5 ) * .25 ) ) * ( 1. - .5 * smoothstep( .1, .33, distance( vMapUv, vec2( .5 ) ) ) );')
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n { vec3 sv = normalize( vViewPosition ), sh1 = normalize( normalize( vec3( -.42, .62, .8 ) ) + sv ), sh2 = normalize( normalize( vec3( .7, .1, .5 ) ) + sv ); reflectedLight.directSpecular += vec3( 3.2 ) * smoothstep( .9925, .9965, dot( normal, sh1 ) ) + vec3( .35, .42, .5 ) * smoothstep( .985, .999, dot( normal, sh2 ) ); }');
   };
   return m;
 }

@@ -30,10 +30,10 @@ u = 'expression/units/caucasian/'; T_ = base.target
 lr = lambda n: T_(u + n.replace('*', 'left')) + T_(u + n.replace('*', 'right'))
 FACE = {
  'blink': lr('eye-*-closure') * 1.0,
- 'pain': lr('eye-*-slit') * .9 + lr('eyebrows-*-down') * .8 + T_(u + 'mouth-upward-retraction') * .6 + T_(u + 'mouth-retraction') * .6 + T_(u + 'nose-compression') * .6 + T_(u + 'mouth-open') * .25 + T_(u + 'neck-platysma') * .5,
- 'rage': lr('eyebrows-*-down') * 1.0 + T_(u + 'mouth-open') * .55 + T_(u + 'mouth-upward-retraction') * .75 + T_(u + 'mouth-depression-retraction') * .5 + lr('nose-*-elevation') * .7 + T_(u + 'neck-platysma') * .8 + lr('eye-*-opened-up') * .3,
+ 'pain': lr('eye-*-slit') * .75 + lr('eye-*-closure') * .3 + lr('eyebrows-*-down') * 1.25 + lr('eyebrows-*-inner-up') * .35 + T_(u + 'mouth-upward-retraction') * .62 + T_(u + 'mouth-retraction') * .85 + T_(u + 'mouth-depression-retraction') * .35 + T_(u + 'nose-compression') * .7 + lr('nose-*-elevation') * .3 + T_(u + 'mouth-open') * .3 + T_(u + 'neck-platysma') * .9,
+ 'rage': lr('eyebrows-*-down') * 1.4 + T_(u + 'mouth-open') * .8 + T_(u + 'mouth-upward-retraction') * .6 + T_(u + 'mouth-depression-retraction') * .6 + T_(u + 'mouth-retraction') * .3 + lr('nose-*-elevation') * .5 + lr('nose-*-dilatation') * .7 + T_(u + 'neck-platysma') * 1.1 + lr('eye-*-opened-up') * .5,
  'open': T_(u + 'mouth-open') * 1.1 + lr('eyebrows-*-inner-up') * .4,
- 'glare': lr('eyebrows-*-down') * .95 + lr('eye-*-slit') * (.18 if who in ('cormac', 'anvil') else .45) + T_(u + 'mouth-compression') * .55 + T_(u + 'mouth-depression') * .35 + lr('nose-*-elevation') * .35 + lr('nose-*-dilatation') * .4 + T_(u + 'neck-platysma') * .35 - T_(u + 'mouth-parling') * .4,
+ 'glare': lr('eyebrows-*-down') * (.95 if who == 'anvil' else 1.25) + lr('eye-*-slit') * {'anvil': .18, 'cormac': .06, 'nightjar': .10, 'blackout': .08}[who] + T_(u + 'mouth-compression') * .55 + T_(u + 'mouth-depression') * .35 + lr('nose-*-elevation') * .35 + lr('nose-*-dilatation') * .4 + T_(u + 'neck-platysma') * .35 - T_(u + 'mouth-parling') * .4,
  'smirk': T_(u + 'mouth-corner-puller') * .55 + lr('eye-*-slit') * .35 + lr('eyebrows-*-extern-up') * .4,
 }
 B.FACE = FACE

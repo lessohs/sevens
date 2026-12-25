@@ -145,6 +145,34 @@ def veins(c, mask, col, amt=.0007, f=26, seed=60):
     v = np.maximum(ridge(c.P, f, seed, .10), .7 * ridge(c.P + .5, f * 1.7, seed + 1, .10)); v = smooth(0, 1, v) * mask; c.h += v * amt; c.tint(col, v * .35)
 
 
+def streak(px, py, a, b, r0, r1):
+    """How deep inside a tapering stroke from a to b each point is, seen from the front: 1 on the line, 0 at its edge."""
+    ab = np.subtract(b, a); t = np.clip(((px - a[0]) * ab[0] + (py - a[1]) * ab[1]) / (ab @ ab), 0, 1)
+    return np.clip(1 - np.hypot(px - a[0] - ab[0] * t, py - a[1] - ab[1] * t) / (r0 + (r1 - r0) * t), 0, 1)
+
+
+def sculpted(c, ax, y, z, eye, m, nt, de, face, who):
+    """What stage paint does for a face seen across a ring: eyes ringed dark, brows that hang over them, cheeks cut in."""
+    k = {'cormac': 1.15, 'nightjar': .8, 'blackout': 1.}[who]; ey = y - eye[1]; ex = ax - eye[0]; front = face
+    # the socket, deepest at the inner corner under the brow
+    c.tint((.42, .27, .24), smooth(.034, .015, de) * smooth(-.004, .012, ey) * .62 * k); c.tint((.45, .30, .27), np.clip(1 - np.hypot(ax - .0155, ey - .006) / .013, 0, 1) * front * .75 * k)
+    c.tint((.60, .42, .40), smooth(.027, .016, de) * smooth(.002, -.008, ey) * .45 * k)
+    # lash lines
+    c.mix((.012, .008, .008), smooth(.0205, .0150, de) * smooth(-.002, .004, ey + ex * .15) * {'nightjar': .95, 'cormac': .62, 'blackout': .85}[who])
+    c.mix((.018, .010, .010), smooth(.0185, .0155, de) * smooth(.000, -.005, ey) * {'nightjar': .7, 'cormac': .32, 'blackout': .55}[who])
+    # cut in under the cheekbone, with the bone itself catching light
+    ho = streak(ax, y, (.066, eye[1] - .034), (.036, m[1] + .010), .019, .012) * smooth(.028, .038, ax); ho = smooth(0, .95, ho); c.h -= ho * .0016 * k; c.tint((.60, .42, .38), ho * .62 * k)
+    bo = streak(ax, y, (.063, eye[1] - .017), (.034, eye[1] - .031), .013, .011); bo = smooth(0, 1, bo); c.h += bo * .0011 * k; c.tint((1.16, 1.08, 1.02), bo * .7)
+    # nose: a hard ridge, dark either side
+    side = smooth(.0045, .0085, ax) * smooth(.020, .012, ax) * smooth(nt[1] - .002, nt[1] + .012, y) * smooth(eye[1] + .016, eye[1] - .002, y) * front; c.tint((.62, .46, .42), side * .5 * k)
+    c.tint((1.14, 1.09, 1.04), smooth(.0045, .0015, ax) * smooth(nt[1] - .004, nt[1] + .004, y) * smooth(eye[1] + .014, eye[1], y) * front * .6)
+    # from the nostril down past the mouth, between the brows, and under the lip
+    fo = streak(ax, y, (.0165, nt[1] + .003), (.0300, m[1] - .003), .0060, .0040) * front; fo = smooth(0, 1, fo); c.h -= fo * .0009 * {'cormac': 1.5, 'nightjar': .35, 'blackout': .7}[who]; c.tint((.60, .42, .38), fo * .6 * {'cormac': 1.2, 'nightjar': .35, 'blackout': .7}[who])
+    fr = streak(ax, y, (.0062, eye[1] + .013), (.0088, eye[1] + .034), .0040, .0020) * front; fr = smooth(0, 1, fr); c.h -= fr * .00045 * k; c.tint((.55, .38, .34), fr * .7 * k)
+    c.tint((.55, .40, .37), np.clip(1 - np.hypot(ax / .017, (y - m[1] + .0165) / .0055), 0, 1) * front * .7 * k)
+    c.tint((.70, .54, .50), smooth(.054, .068, ax) * smooth(eye[1] + .012, eye[1] + .028, y) * smooth(eye[1] + .075, eye[1] + .05, y) * .55 * k)
+
+
 def head(B, who, N):
     c = B.canvas('head', N); P = c.P; old = {'cormac': 1.}.get(who, 0); base_skin(c, B, who, old); base = np.array(TONE[who][0]); blood = TONE[who][1]
     x, y, z = P.T; ax = np.abs(x); eye = (B.eyeL + B.eyeR * [-1, 1, 1]) / 2; m = B.mouth; nt = B.nosetip; chin_y = P[(z > m[2] - .03) & (ax < .02)][:, 1].min()
@@ -160,14 +188,14 @@ def head(B, who, N):
     inside = smooth(.012, .0, np.abs(y - m[1])) * smooth(m[2] - .006, m[2] - .014, z) * smooth(.021, .017, ax) * face; c.mix((.10, .02, .018), inside)
     # eyelids: darker, with a lash line
     de = np.linalg.norm((np.stack([ax, y, z], 1) - eye) * [1, 1.35, .6], axis=1); c.tint((.68, .5, .47), smooth(.030, .012, de) * (.75 if who != 'nightjar' else .9))
-    if who == 'nightjar': c.mix((.012, .008, .008), smooth(.0215, .0145, de) * smooth(-.004, .004, y - eye[1] + (ax - eye[0]) * .15) * .8)  # kohl
+    if who != 'anvil': sculpted(c, ax, y, z, eye, m, nt, de, face, who)
     # brows: fine strands along an arch
-    bx = (ax - eye[0]) / .023; arch = {'anvil': (.0205, .0045, .0062), 'nightjar': (.0215, .0055, .0040), 'cormac': (.0200, .0035, .0068), 'blackout': (.0195, .0050, .0052)}[who]
+    bx = (ax - eye[0]) / .023; arch = {'anvil': (.0205, .0045, .0062), 'nightjar': (.0205, .0066, .0056), 'cormac': (.0190, .0038, .0088), 'blackout': (.0185, .0058, .0074)}[who]
     by = eye[1] + arch[0] + arch[1] * (1 - (bx - .35) ** 2) - .003 * np.clip(bx, 0, 2); t = (y - by) / (arch[2] * (1.05 - .45 * np.clip(bx + .2, 0, 1)))
     env = smooth(-1.12, -.85, bx) * smooth(1.35, .85, bx) * smooth(1.05, .45, np.abs(t)) * (z > eye[2] - .02)
     ang = np.radians(np.interp(bx, [-1, -.5, .3, 1.2], [70, 35, 10, -18])); a, b = ax * np.cos(ang) + y * np.sin(ang), -ax * np.sin(ang) + y * np.cos(ang)
-    st = smooth(-.45, .45, vnoise(np.stack([a * .07, b, z * .0], 1), 850, 15)) * .62 + .3 * smooth(-.3, .6, vnoise(np.stack([a * .09, b, z * 0], 1), 1400, 16)) + .34
-    hc = {'anvil': (.008, .006, .005), 'nightjar': (.010, .007, .006), 'cormac': (.20, .17, .145), 'blackout': (.012, .009, .008)}[who]
+    st = smooth(-.45, .45, vnoise(np.stack([a * .07, b, z * .0], 1), 850, 15)) * .45 + .25 * smooth(-.3, .6, vnoise(np.stack([a * .09, b, z * 0], 1), 1400, 16)) + (.34 if who == 'anvil' else .70 * smooth(1.05, .55, np.abs(t)))
+    hc = {'anvil': (.008, .006, .005), 'nightjar': (.010, .007, .006), 'cormac': (.062, .044, .032), 'blackout': (.012, .009, .008)}[who]
     c.mix(hc, env * np.clip(st, 0, 1) * .97); c.h += env * st * .00035; c.rough += env * .15
     # stubble and shaved scalp
     jaw = smooth(m[1] + .028, m[1] + .006, y - np.clip(ax - .035, 0, 1) * 1.15) * smooth(chin_y - .045, chin_y - .012, y) * smooth(B.earL[2] - .022, B.earL[2] + .006, z) * (1 - smooth(.15, .4, lip))
@@ -188,7 +216,17 @@ def head(B, who, N):
         c.mix((.42, .10, .08), ridge(P, 240, 46, .10) * (c.a['nose'] + c.a['cheek']) * .28)
         ub = smooth(-.012, -.017, y - eye[1]) * smooth(-.028, -.021, y - eye[1]) * smooth(.024, .015, np.abs(ax - eye[0])); c.tint((.72, .5, .52), ub * .6); c.h -= smooth(.6, 1, np.sin(y * 2 * np.pi / .0042 + ax * 90)) * ub * .00025
         scar(c, [(.055, eye[1] + .035, eye[2] + .0), (.030, eye[1] + .046, eye[2] + .02)], .0032, (.62, .42, .35), .0008)
+    if who == 'cormac':
+        # ash, thumbed on in a hurry: he does his own
+        ash = lambda t: smooth(.0, .55, t) * (.45 + .75 * np.clip(vnoise(P * [1, .35, 1], 620, 91) + .35, 0, 1)); q = fbm(P, 210, 3, 92) * .0035
+        cx = np.maximum(ash(streak(x + q, y, (.001, eye[1] + .066), (-.002, eye[1] + .029), .0068, .0052)), ash(streak(x, y + q, (-.0165, eye[1] + .0535), (.0160, eye[1] + .0515), .0054, .0062)))
+        run = ash(streak(x + q, y, (.0135, eye[1] + .050), (.0165, eye[1] + .034), .0034, .0012)) * .5
+        c.mix((.030, .027, .027), np.clip(np.maximum(cx, run), 0, 1) * face * .86); c.rough += cx * face * .18
     if who == 'nightjar':
+        # a wing off each eye, and three feathers of red under it
+        front = z > eye[2] - .045; w = np.maximum(streak(ax, y, (eye[0] + .010, eye[1] + .0035), (eye[0] + .0345, eye[1] + .0145), .0050, .0006), streak(ax, y, (eye[0] + .013, eye[1] - .003), (eye[0] + .029, eye[1] + .001), .0026, .0005)); c.mix((.012, .008, .009), smooth(.0, .30, w) * .93 * front)
+        for i in range(3):
+            a0 = eye[0] - .004 + i * .0100; f1 = streak(ax, y, (a0, eye[1] - .0175 + i * .0022), (a0 + .0050, eye[1] - .0375 + i * .0045), .0036, .0009); e1 = np.clip(vnoise(P * [1, .3, 1], 800, 93 + i) + .5, 0, 1); c.mix((.50, .012, .016), smooth(.0, .28, f1) * (.72 + .28 * e1) * .95 * front); c.rough -= smooth(0, .3, f1) * .08
         c.mix((.020, .014, .012), scalp * .96); c.b -= scalp * .6
         scar(c, [(-.012, nt[1] + .016, nt[2]), (.013, nt[1] + .020, nt[2] - .004)], .0028, (.58, .33, .25), .0006)
         scar(c, [(.046, m[1] + .008, m[2] - .02), (.030, m[1] - .010, m[2])], .0024, (.60, .36, .27), .0006)

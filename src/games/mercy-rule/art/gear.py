@@ -45,7 +45,7 @@ class Kit:
             if h < g: P[i] = p + n * (g - h)
         return P
 
-    def garment(s, mask, gap=.004, smoothing=0, flare=None, pin=None, grow=.0, frames=0, name='cloth', mat='cloth', cover=True, stiff=8., hem=.006, wsmooth=6, tidy=4, taut=0):
+    def garment(s, mask, gap=.004, smoothing=0, flare=None, pin=None, grow=.0, frames=0, name='cloth', mat='cloth', cover=True, stiff=8., hem=.006, wsmooth=6, tidy=4, taut=0, bridge=0):
         """mask(P, N, kind) picks body quads (all four corners). flare(P) adds extra looseness, pin(P) 0..1 holds it."""
         B = s.B; ok = mask(B.P, B.N); q = ok[B.Q].all(1) & np.isin(B.kind, ['body', 'arml', 'armr'] + (['foot'] if s.who in ('cormac', 'blackout', 'anvil') else [])); Q = B.Q[q]
         ids, inv = np.unique(Q, return_inverse=True); Q = inv.reshape(-1, 4); P = B.P[ids].copy(); W = B.SW[ids].copy(); kind = B.kind[q]
@@ -62,6 +62,7 @@ class Kit:
         if frames: P = s.sim(P, Q, pin(B.P[ids]), grow, frames, stiff); P = s.push(P, .003)
         for _ in range(taut): P = np.where(border[:, None], P, P * .5 + (L @ P) * .5)    # stretched cloth bridges small shapes
         if taut: P = P + normals(P, Q) * .003
+        if bridge: B.sunk = np.zeros(len(B.P)); B.sunk[ids] = np.where(border, .001, .007); P = s.bridge(P, normals(P, Q), border, bridge)
         N = normals(P, Q)
         if cover: s.hide |= q & (np.isin(B.Q, ids[border]).sum(1) == 0)
         uv = B.uv[q].copy(); uv = (uv - [.02, GV[0]]) / [.66, GV[1] - GV[0]] * [1, .745]
@@ -75,6 +76,16 @@ class Kit:
                     if (min(i, j), max(i, j)) in have: nq.append([j, i, m[i], m[j]]); u, v = uv[f, a], uv[f, (a + 1) % 4]; nu.append([v, u, u, v])
             P = np.concatenate([P, inn]); W = np.concatenate([W, W[bi]]); Q = np.concatenate([Q, nq]); uv = np.concatenate([uv, nu]); N = np.concatenate([N, -N[bi] * .3 + N[bi]])
         s.parts.append(dict(name=name, P=P, Q=Q, uv=uv, W=W, mat=mat, st=None, border=np.r_[border, np.ones(len(P) - len(border), bool)])); return s.parts[-1]
+
+    def bridge(s, P, N, border, r):
+        """Tight cloth over the chest: one firm surface from side to side, not a second skin. r: how far in from the hem it takes hold."""
+        from scipy.spatial import cKDTree
+        from scipy.ndimage import gaussian_filter as blur, map_coordinates as at
+        g = .004; f = N[:, 2] > .05; lo = P.min(0)[:2] - .1; nx, ny = ((P.max(0)[:2] + .1 - lo) / g).astype(int) + 1; gx, gy = np.meshgrid(lo[0] + np.arange(nx) * g, lo[1] + np.arange(ny) * g, indexing='ij')
+        d, i = cKDTree(P[f][:, :2]).query(np.stack([gx, gy], -1)); z0 = P[f][:, 2][i] - np.maximum(d - g, 0) * 1.2; z = z0
+        for _ in range(60): z = np.maximum(z0, blur(z, 5))
+        z = blur(z, 7); w = smooth(0, r, cKDTree(P[border]).query(P)[0]) * smooth(.05, .45, N[:, 2])
+        P = P.copy(); P[:, 2] += np.maximum(at(z, ((P[:, :2] - lo) / g).T, order=3) - P[:, 2], -.03 * w ** 2) * w; return P
 
     def sim(s, P, Q, pin, grow, frames, stiff):
         import bpy
@@ -314,7 +325,7 @@ def puff(B, who):
     if who == 'nightjar':
         for k in 'lr':
             an, kn = J['foot_' + k][0], J['calf_' + k][0]; D = (kn - an) / np.linalg.norm(kn - an); sg = B.P[:, 0] > 0 if k == 'l' else B.P[:, 0] < 0; p += .002 * smooth(-.045, -.03, B.P[:, 1] - an[1]) * smooth(.13, .115, (B.P - an) @ D) * smooth(an[2] + .085, an[2] + .06, B.P[:, 2]) * sg
-    return p
+    return p - getattr(B, 'sunk', 0)    # skin under tight cloth sits a little lower, so it can't show through
 
 
 def boots(K, shaft, wide=1., toe=1., sole=.022, name='boot', mats=('leather', 'rubber')):
@@ -371,7 +382,7 @@ def build(B, who, g, out, N):
         hem = hipY - .20
         K.garment(lambda P, n: (P[:, 1] < waist - .028) & (P[:, 1] > hem + .035 * smooth(.09, .18, np.abs(P[:, 0]))) & (arm < .3), .005, 14, lambda P: .034 * smooth(hipY + .03, hem, P[:, 1]), lambda P: smooth(waist - .065, waist - .045, P[:, 1]), .05, 26, 'shorts', 'satin', stiff=3, tidy=16)
         lo = J['spine_02'][0][1] + .062; belt(K, waist - .036, .046, .0125, 'satin', 'band')
-        K.garment(lambda P, n: (P[:, 1] > lo) & (P[:, 1] < nk[1] + .012) & (arm < .35) & (np.linalg.norm((P - nk - [0, .0, .012]) * [1, 1.1, 1], axis=1) > .075) & (np.abs(P[:, 0]) < J['upperarm_l'][0][0] - .040 + .03 * smooth(cl[1] - .05, cl[1] - .14, P[:, 1])), .0035, 9, name='top', mat='rib', hem=.003, tidy=40, taut=26)
+        K.garment(lambda P, n: (P[:, 1] > lo) & (P[:, 1] < nk[1] + .012) & (arm < .35) & (np.linalg.norm((P - nk - [0, .0, .012]) * [1, 1.1, 1], axis=1) > .075) & (np.abs(P[:, 0]) < J['upperarm_l'][0][0] - .040 + .03 * smooth(cl[1] - .05, cl[1] - .14, P[:, 1])), .0035, 9, name='top', mat='rib', hem=.003, tidy=40, taut=26, bridge=.045)
         for k in 'lr':  # armbands
             sh, el, _ = limbs(B, k); D = (el - sh) / np.linalg.norm(el - sh); path = [around(K, sh, D, .105 + .0 * i, 40, .0045)[i % 40] + D * (.012 * i / 40) for i in range(81)]; K.tube(np.array(path), .0055, 'armband_' + k, 'cord', 7, tile=.03)
             tail = [path[0] + np.array([0, -.012 * i, .002 * i]) for i in range(8)]; K.tube(np.array(tail), .004, 'armband_tail_' + k, 'cord', 6, W=B.SW[K.nearest(path[0][None])[0]], tile=.03)

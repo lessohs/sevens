@@ -39,6 +39,8 @@ async function stand({ s, white }) {
   };
   w.shot = { kind: 'pose', who: 0, t: 0 };
   w.look.blur = false; w.black = 0;
+  // They look at whoever's looking: let the head come round before the first of the two pictures.
+  if (!white) for (let i = 0; i < 90; i++) w.frame(G.fight.prev, G.fight.state, 1, 1 / 60);
   w.draw = () => { const L = w.post.lens, k = white ? 1 : 0; L.paint = 1.4; L.black = L.lines = L.shock = 0; L.ca.setRGB(k, k, k); window.realDraw(0.0001); };
   w.frame(G.fight.prev, G.fight.state, 1, 0.0001);
   w.draw = () => {}; w.film = film;
@@ -65,7 +67,7 @@ if flips: cv2.imwrite(flips, p[:, ::-1], [cv2.IMWRITE_WEBP_QUALITY, 81])
   for (const id of names.length ? names : Object.keys(POSES)) for (const kind of ['full', 'face']) for (const side of ['r', 'l']) {
     const q = POSES[id], [clip, frame, ...cam] = q[kind], face = kind === 'face', flip = q.flip && !face;
     if (flip && side === 'l') continue;
-    const [far, angle, y, at, fov] = face ? [1.15, 0.42, -0.04, -0.07, 30] : cam, size = face ? 480 : 1100, file = (d) => path.join(tmp, `${id}_${kind}_${d}.webp`);
+    const [far, angle, y, at, fov] = face ? [1, 0.36, 0, -0.02, 27] : cam, size = face ? 480 : 1100, file = (d) => path.join(tmp, `${id}_${kind}_${d}.webp`);
     await page.setViewportSize({ width: size, height: size });
     const shots = [];
     for (const white of [false, true]) {

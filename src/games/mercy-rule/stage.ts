@@ -155,7 +155,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
     l.castShadow = !!k.s;
     l.shadow.mapSize.setScalar(q.shadow);
     l.shadow.camera.near = 2; l.shadow.camera.far = 13;
-    l.shadow.bias = -0.00025; l.shadow.normalBias = 0.014; l.shadow.radius = 2.2;
+    l.shadow.bias = -0.00025; l.shadow.normalBias = 0.014; l.shadow.radius = 2.2; l.shadow.intensity = 0.72;
     l.userData.i = k.i;
     scene.add(l, l.target);
     return l;
