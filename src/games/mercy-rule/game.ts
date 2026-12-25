@@ -43,7 +43,8 @@ const LESSONS: Lesson[] = [
   { title: 'Let the rage out', how: (k, id) => `Your bar is full. Press ${k.super} up close: ${moveOf(id, 'sup').name}.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'sup' },
 ];
 
-export function mount(root: HTMLElement, api: GameApi): () => void {
+/** `onEscape` is told what Escape (or B on a controller) should do. */
+export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void) => void): () => void {
   const el = h('div', 'mercy-rule'), canvas = h('canvas', 'mr-view'), hud = new Hud(), audio = new Audio();
   const set = load<Settings>('settings', { quality: -1, master: 0.8, sfx: 1, music: 0.55, shake: 1, blur: true, gore: true, fov: 64, level: 1 });
   const save = load<Save>('save', { crowns: {}, trained: false, last: 'cormac' });
@@ -587,12 +588,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   function lobbyQuit() { paired = false; token++; pending?.loader.done(); pending = null; offs.forEach((f) => f()); offs = []; party?.leave(); party = null; paused = false; fight = null; title(); }
 
   // ------------------------------------------------------------------ Escape
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (input.active) pause(); else if (back) back(); else api.exit();
-  };
-  window.addEventListener('keydown', onKey, true);
+  onEscape(() => { if (input.active) pause(); else if (back) back(); else api.exit(); });
 
   // For checking the game by script: hold the loop, then play many steps and draw only the last.
   const run = (n: number, bits?: number | ((i: number) => number), until?: string) => {
@@ -619,7 +615,6 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   return () => {
     dead = true; token++;
     cancelAnimationFrame(raf);
-    window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('visibilitychange', onHide);
     ro.disconnect(); input.dispose(); audio.dispose();
     offs.forEach((f) => f()); party?.leave();

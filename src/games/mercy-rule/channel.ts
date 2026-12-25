@@ -13,8 +13,13 @@ const channel: GameChannel = {
   banner,
   mount(root, api) {
     let stop: (() => void) | null = null, gone = false;
-    void import('./game.ts').then((m) => { if (!gone) stop = m.mount(root, api); }).catch(() => { if (gone) return; const p = document.createElement('p'); p.textContent = 'Mercy Rule could not load. Check your connection and try again.'; p.style.cssText = 'color:#efe7d8;font:18px system-ui;padding:40px'; root.append(p); });
-    return () => { gone = true; stop?.(); };
+    // Listening starts now, before the game has arrived: a controller's B is sent straight to the window, where whoever listened first
+    // hears it first, and the site's own "Escape leaves the game" must come second.
+    let escape: (() => void) | null = null;
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape' || !escape) return; e.preventDefault(); e.stopImmediatePropagation(); escape(); };
+    window.addEventListener('keydown', onKey, true);
+    void import('./game.ts').then((m) => { if (!gone) stop = m.mount(root, api, (f) => (escape = f)); }).catch(() => { if (gone) return; const p = document.createElement('p'); p.textContent = 'Mercy Rule could not load. Check your connection and try again.'; p.style.cssText = 'color:#efe7d8;font:18px system-ui;padding:40px'; root.append(p); });
+    return () => { gone = true; window.removeEventListener('keydown', onKey, true); stop?.(); };
   },
 };
 
