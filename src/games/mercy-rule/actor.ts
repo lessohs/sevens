@@ -7,7 +7,7 @@ import { loadModel, type Model } from './model.ts';
 import { GRIP } from './movedata.ts';
 import { file } from './retry.ts';
 import { type FighterId, STATS } from './roster.ts';
-import { CAGE, moveLen, moveOf, type P, type State } from './sim.ts';
+import { B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './sim.ts';
 
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
 
@@ -21,7 +21,7 @@ export const damp = (a: number, b: number, k: number, dt: number) => b + (a - b)
 
 const LIMB: Record<string, [string, string, string]> = { h: ['upperarm_', 'lowerarm_', 'hand_'], f: ['thigh_', 'calf_', 'foot_'] };
 /** How fast one kind of movement blends into another, in seconds. */
-const FADE: Record<string, number> = { atk: 0.05, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
+const FADE: Record<string, number> = { atk: 0.05, jump: 0.07, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
 
 export class Actor {
   readonly group = new THREE.Group();
@@ -109,6 +109,9 @@ export class Actor {
     });
   }
 
+  /** Looking away from the opponent (only ever you, in first person): the body stays turned the way you're looking. */
+  astray = false;
+
   /** Which clip, how far in (seconds), and whether it loops. */
   private clip(p: P, o: P, t: number): [string, number, boolean] {
     const s = t / 60, len = (c: string) => (this.set.clips[c].n - 1) / CLIP_FPS;
@@ -116,7 +119,7 @@ export class Actor {
       case 'atk': return [p.mv || 'idle', s, false];
       case 'thr': return ['thr', s, false];
       case 'thrown': return ['v_' + o.id, s, false];
-      case 'blk': return ['blk', 0, false];
+      case 'blk': return p.gd & B.B || p.prev & B.duck ? ['duck', this.clock, true] : ['blk', 0, false];
       case 'bstun': return ['bh', Math.min(s, 0.33), false];
       case 'parry': return ['par', s, false];
       case 'tech': return ['bh', s, false];
@@ -133,6 +136,7 @@ export class Actor {
       case 'ko': return t >= 200 ? ['kd', len('kd'), false] : ['ko', s, false];
       case 'win': return ['win', s, false];
       case 'intro': return ['intro', s, false];
+      case 'jump': return [t < 5 || t >= LANDED ? 'duck' : 'idle', this.clock, true];
       case 'duck': return ['duck', this.clock, true];
       default: return ['idle', this.clock, true];
     }
@@ -163,7 +167,7 @@ export class Actor {
     let want = Math.atan2(at.fx, at.fz);
     // Someone suddenly behind you: the body is seen to come round quicker than the rules turn it, so a parry is never made facing away.
     const foe = s.p[1 - i];
-    if (foe && ROUND.has(p.st)) { const off = wrap(Math.atan2(foe.x - at.x, foe.z - at.z) - want); if (Math.abs(off) > 0.6) want += off - Math.sign(off) * 0.6; }
+    if (foe && !this.astray && ROUND.has(p.st)) { const off = wrap(Math.atan2(foe.x - at.x, foe.z - at.z) - want); if (Math.abs(off) > 0.6) want += off - Math.sign(off) * 0.6; }
     // Knocked round from behind: the body whips round quickly instead of being suddenly back to front.
     const turned = wrap(want - this.yaw);
     if (Math.hypot(at.x - this.last.x, at.z - this.last.z) > 0.7) this.twist = 0; else if (Math.abs(turned) > 0.5) this.twist = wrap(this.twist - turned);
@@ -192,6 +196,19 @@ export class Actor {
 
     this.contain(!walking);
     this.walk(walking && at.y < 0.02, dt);
+    this.tuck = damp(this.tuck, p.st === 'jump' && at.y > 0.1 ? Math.min(1, at.y * 1.6) : 0, 14, dt);
+    // An aimed guard: both forearms go up, or across to one side.
+    const aim2 = p.st === 'blk' || p.st === 'bstun' ? p.gd : 0;
+    this.shield.x = damp(this.shield.x, aim2 & B.L ? 1 : aim2 & B.R ? -1 : 0, 22, dt); this.shield.y = damp(this.shield.y, aim2 & B.F ? 1 : 0, 22, dt);
+    if (Math.abs(this.shield.x) > 0.02 || this.shield.y > 0.02) for (const k of 'lr') {
+      const hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld), X = this.shield.x * 0.17, Y = this.shield.y;
+      this.bend(LIMB.h, k, new THREE.Vector3(hand.x + at.fz * X + at.fx * 0.07 * Y, hand.y + 0.17 * Y, hand.z - at.fx * X + at.fz * 0.07 * Y));
+    }
+    if (this.tuck > 0.02) for (const k of [0, 1]) {
+      // Knees up in the air, one higher than the other.
+      const foot = v1.setFromMatrixPosition(bones[k ? 'foot_r' : 'foot_l'].matrixWorld);
+      this.bend(LIMB.f, k ? 'r' : 'l', new THREE.Vector3(foot.x - at.fx * 0.08 * this.tuck, foot.y + (k ? 0.2 : 0.32) * this.tuck, foot.z - at.fz * 0.08 * this.tuck));
+    }
     if (mark && p.st === 'atk' && p.mv) this.reach(p, at.t, mark);
     this.gaze(p, aim, dt);
     this.hands(name, dt);
@@ -245,6 +262,8 @@ export class Actor {
   }
 
   private yaw = 0;
+  private tuck = 0;
+  private shield = { x: 0, y: 0 };
   private twist = 0;
   /** Which way the body is turned right now. */
   get facing() { return this.yaw + this.twist; }

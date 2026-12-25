@@ -1,8 +1,8 @@
-// What's drawn over the fight: health, rage, the clock, combo counts, big words, and the phone's buttons.
+// What's drawn over the fight: health, rage, the clock, combo counts and big words.
 
 import type { Device } from './input.ts';
 import { BIOS, type FighterId, STATS } from './roster.ts';
-import { B, type Ev, moveOf, type State, SUPER } from './sim.ts';
+import { type Ev, guarding, moveOf, type State, SUPER } from './sim.ts';
 
 /** Makes an element. Text always goes in as text, never as markup. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -20,16 +20,14 @@ export function button(text: string, on: () => void, cls = ''): HTMLButtonElemen
 
 /** What each action is called on what you're holding. */
 export const LABEL: Record<Device, Record<string, string>> = {
-  keys: { light: 'J', heavy: 'K', kick: 'F', throw: 'E', guard: 'Q', special: 'R', super: 'X', dash: 'Space', duck: 'C', F: 'W', B: 'S', L: 'A', R: 'D', fwd: 'W', back: 'S' },
-  pad: { light: 'X', heavy: 'Y', kick: 'A', throw: 'B', guard: 'LT', special: 'RB', super: 'RT', dash: 'L3', duck: 'LB', F: 'Up', B: 'Down', L: 'Left', R: 'Right', fwd: 'the left stick', back: 'the stick down' },
-  touch: { light: 'Jab', heavy: 'Heavy', kick: 'Kick', throw: 'Throw', guard: 'Guard', special: 'Special', super: 'Rage', dash: 'Flick the stick twice', duck: 'Duck', F: 'Up', B: 'Down', L: 'Left', R: 'Right', fwd: 'the stick', back: 'the stick down' },
+  keys: { light: 'M1', heavy: 'M2', kick: 'F', throw: 'E', guard: 'Shift', special: 'R', super: 'X', dash: 'Q', duck: 'C', jump: 'Space', look: 'the mouse', F: 'W', B: 'S', L: 'A', R: 'D', fwd: 'W', back: 'S' },
+  pad: { light: 'X', heavy: 'Y', kick: 'B', throw: 'RB', guard: 'LT', special: 'RT', super: 'R3', dash: 'L3', duck: 'LB', jump: 'A', look: 'the right stick', F: 'Up', B: 'Down', L: 'Left', R: 'Right', fwd: 'the left stick', back: 'the stick down' },
 };
 
 interface Side { root: HTMLElement; bar: HTMLElement; ghost: HTMLElement; meter: HTMLElement; meterBox: HTMLElement; pips: HTMLElement; name: HTMLElement; shown: number; ghostAt: number; wait: number }
 
 export class Hud {
   readonly root = h('div', 'mr-hud');
-  readonly touch: HTMLElement;
   private sides: [Side, Side];
   private clock = h('div', 'mr-clock', '90');
   private round = h('div', 'mr-roundn');
@@ -41,9 +39,13 @@ export class Hud {
   private calls = h('div', 'mr-calls');
   private prompt = h('div', 'mr-prompt');
   private net = h('div', 'mr-net');
+  /** Where your guard is aimed. */
+  private aim = h('div', 'mr-aim', h('i', 'high'), h('i', 'left'), h('i', 'right'), h('i', 'low'));
   private bigT = 0;
   private comboT0 = 0;
   private device: Device = 'keys';
+  /** The mouse hasn't been handed over yet, so looking around stops at the edge of the screen. */
+  loose = false;
 
   constructor() {
     const side = (k: string): Side => {
@@ -54,17 +56,11 @@ export class Hud {
     this.sides = [side('left'), side('right')];
     this.combo.append(this.comboN, this.comboT);
     this.big.setAttribute('aria-live', 'polite');
-    this.touch = this.makeTouch();
-    this.root.append(h('div', 'mr-top', this.sides[0].root, h('div', 'mr-mid', this.clock, this.round), this.sides[1].root), this.sides[0].meterBox, this.sides[1].meterBox, this.combo, this.calls, h('div', 'mr-center', this.big, this.sub), this.prompt, this.net, this.touch);
+    this.root.append(h('div', 'mr-top', this.sides[0].root, h('div', 'mr-mid', this.clock, this.round), this.sides[1].root), this.sides[0].meterBox, this.sides[1].meterBox, this.combo, this.calls, h('div', 'mr-center', this.big, this.sub), this.prompt, this.net, this.aim);
     this.sides[0].meterBox.classList.add('left'); this.sides[1].meterBox.classList.add('right');
   }
 
-  private makeTouch() {
-    const b = (k: 'light' | 'heavy' | 'kick' | 'throw' | 'guard' | 'special' | 'super' | 'duck') => { const e = h('div', `mr-tb ${k}`, LABEL.touch[k]); e.dataset.b = String(B[k]); e.setAttribute('role', 'button'); return e; };
-    return h('div', 'mr-touch', h('div', 'mr-stick', h('div', 'mr-knob')), h('div', 'mr-tbs', b('guard'), b('light'), b('heavy'), b('kick'), b('throw'), b('special'), b('super'), b('duck')));
-  }
-
-  setDevice(d: Device) { this.device = d; this.root.classList.toggle('touching', d === 'touch'); }
+  setDevice(d: Device) { this.device = d; }
 
   begin(ids: [FighterId, FighterId], names: [string, string], me: number) {
     // You're always on the left.
@@ -101,6 +97,7 @@ export class Hud {
     if (e.k === 'parry') this.call(e.n ? 'Turned' : 'Parry', mine ? 'good' : 'bad');
     if (e.k === 'counter') this.call('Counter hit', mine ? 'good' : 'bad');
     if (e.k === 'tech') this.call('Throw escaped', mine ? 'good' : 'bad');
+    if (e.k === 'block' && e.n) this.call('Solid block', e.who === me ? 'bad' : 'good');
     if (e.k === 'break') this.call('Breaker', mine ? 'good' : 'bad');
     if (e.k === 'armor') this.call(mine ? 'They shrug it off' : 'You shrug it off', mine ? 'bad' : 'good');
     if ((e.k === 'hit' || e.k === 'counter' || e.k === 'slam') && (e.n ?? 0) >= 2) {
@@ -142,13 +139,15 @@ export class Hud {
     if (this.comboT0 > 0 && (this.comboT0 -= dt) <= 0) this.combo.classList.remove('on');
     // One hint at a time, only when it matters.
     const p = me >= 0 ? s.p[me] : null, L = LABEL[this.device];
-    let hint = '';
+    let hint = this.loose && this.device === 'keys' ? 'Click to look around' : '';
     if (p && s.phase === 'fight') {
       if (p.st === 'thrown' && p.t < 11) hint = `${L.throw}: break free`;
       else if ((p.st === 'hit' || p.st === 'stagger') && p.combo >= 2 && p.meter >= 50) hint = `${L.guard}: breaker`;
       else if (p.meter >= SUPER && p.st === 'free') hint = `${L.super}: ${moveOf(p.id, 'sup').name}`;
     }
     if (this.prompt.textContent !== hint) this.prompt.textContent = hint;
+    const way = p && (p.st === 'blk' || p.st === 'bstun') ? guarding(p, p.prev) : '';
+    if (this.aim.dataset.at !== way) this.aim.dataset.at = way;
     this.root.classList.toggle('film', s.phase === 'intro' || s.phase === 'over');
   }
 }

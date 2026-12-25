@@ -7,12 +7,13 @@ First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
 - `channel.ts` is the menu card. It loads `game.ts` (menus, ladder, training, online, main loop) only when someone plays.
 - `sim.ts` is the whole fight: 60 steps a second, no DOM, no `Math.random`, no clock. **Both players online run it and must
   get the same answer**, so keep it that way: use the state's own random numbers, and only the rounded maths already there.
+- Changed anything in `sim.ts`, `roster.ts` or `movedata.ts`? Raise `RULES_VERSION`, so two different versions never meet online.
 - `movedata.ts` is written by `art/moves.py` (when each hit lands comes from the animation). `roster.ts` holds stats and stories.
 - `ai.ts` is the computer opponent. It sees the fight late, like a person does; difficulty changes how late.
 - `rollback.ts` is online play: your own buttons act at once, the other player's are guessed and corrected.
 - `world.ts` draws a fight from two states: `stage.ts` (arena), `actor.ts` (a fighter's body), `fx.ts` (sparks, rain
   splashes), `post.ts` (camera look), `looks.ts` (skin, hair, cloth), `quality.ts` (Low to Ultra).
-- `hud.ts` is what's over the fight, `input.ts` keyboard, mouse, controller and touch, `audio.ts` every sound (all made in code).
+- `hud.ts` is what's over the fight, `input.ts` keyboard, mouse and controller (no touch: the game asks for one of those), `audio.ts` every sound (all made in code).
 
 ## Changing the art
 

@@ -2,7 +2,7 @@
 // person's reactions: the later, the easier. Each fighter has their own temper.
 
 import type { FighterId } from './roster.ts';
-import { B, moveLen, type MoveKey, moveOf, type P, type State, SUPER } from './sim.ts';
+import { type Aim, aimed, B, LANDED, moveLen, type MoveKey, moveOf, type P, type State, SUPER } from './sim.ts';
 
 export const LEVELS = ['Spectator', 'Brawler', 'Contender', 'Champion', 'No mercy'] as const;
 
@@ -24,13 +24,15 @@ const SKILL: Skill[] = [
 
 /** Temper: how eager on each level (tuned so all four are a fair match), how close they like to be, how often they throw, parry and circle; and their favourite strings. */
 const STYLE: Record<FighterId, { eager: number[]; near: number; grab: number; parry: number; circle: number; far: number; strings: string[] }> = {
-  cormac: { eager: [1.54, 1.5, 1.5, 1.04, 1.2], near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l', 'l l k', 'dl h', 'fh', 'k S', 'l S'] },
-  nightjar: { eager: [1, 1, 0.8, 1.06, 1.1], near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k', 'k S', 'l l h', 'l l l S', 'dk', 'dl k', 'fh', 'bS'] },
-  anvil: { eager: [0.66, 0.67, 1.1, 0.69, 0.26], near: 1.6, grab: 2.4, parry: 1.3, circle: 0.4, far: 0.7, strings: ['l l h', 'l l k', 'k', 'fh', 'l h', 'dl', 'l bS'] },
-  blackout: { eager: [0.8, 0.81, 0.7, 0.92, 1.4], near: 1.6, grab: 1, parry: 1.2, circle: 1.4, far: 0.8, strings: ['l l k', 'k S', 'dk', 'l l l', 'h', 'l l h', 'fh', 'bS', 'l bS'] },
+  cormac: { eager: [1.54, 1.5, 1.5, 1.04, 1.2], near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l k h', 'l l k fh S', 'dl l l h', 'fh l l', 'k h S', 'l dl k dh J l l h'] },
+  nightjar: { eager: [1, 1, 0.8, 1.06, 1.1], near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k h', 'k l l S', 'l l h', 'l l l dk h S', 'dk k h', 'dl k dh J l k h', 'fh k', 'bS'] },
+  anvil: { eager: [0.66, 0.67, 1.1, 0.69, 0.26], near: 1.6, grab: 2.4, parry: 1.3, circle: 0.4, far: 0.7, strings: ['l l h', 'l l k h', 'k h', 'fh k', 'l h fh', 'dl l k', 'l bS l k'] },
+  blackout: { eager: [0.8, 0.81, 0.7, 0.92, 1.4], near: 1.6, grab: 1, parry: 1.2, circle: 1.4, far: 0.8, strings: ['l l k h', 'k l l S', 'dk l k', 'l l l k dh J l l k', 'h bS', 'l l h', 'fh l l k', 'bS l l', 'l bS k h'] },
 };
-const CODE: Record<string, number> = { l: B.light, h: B.heavy, k: B.kick, S: B.special, t: B.throw, U: B.super };
+const CODE: Record<string, number> = { l: B.light, h: B.heavy, k: B.kick, S: B.special, t: B.throw, U: B.super, J: B.jump };
 const bitsOf = (w: string) => { let n = 0; for (const c of w) n |= c === 'd' ? B.duck : c === 'f' ? B.F : c === 'b' ? B.B : CODE[c]; return n; };
+
+const WAY: Record<Aim, number> = { mid: 0, low: 0, high: B.F, left: B.L, right: B.R };
 
 interface Seen { st: string; mv: string; t: number; dist: number; y: number; gT: number }
 
@@ -39,10 +41,12 @@ export class Brain {
   private seed: number;
   private skill: Skill;
   private queue: string[] = [];
+  /** Jumping in: when to swing. */
+  private leap = 0;
   private hold = 0;
   private held = 0;
   private answered = -1;
-  private plan: { kind: 'block' | 'parry' | 'step'; at: number; until: number; low: boolean } | null = null;
+  private plan: { kind: 'block' | 'parry' | 'step' | 'jump'; at: number; until: number; low: boolean; way?: number } | null = null;
   private walk = { f: 0, r: 0, until: 0 };
   private last = 0;
   private wake = 0;
@@ -97,6 +101,12 @@ export class Brain {
     if (p.st === 'thrown') return p.t === 6 && this.rnd() < k.tech + (0.95 - k.tech) * k.read * Math.min(1, (this.thrown - 1) / 3) ? press(B.throw) : 0;
     if ((p.st === 'hit' || p.st === 'stagger') && p.combo >= 3 && p.meter >= 50 && p.t === 2 && this.rnd() < k.brk * 0.6) return press(B.guard);
     if (p.st === 'atk') return this.follow(p, o, press);
+    if (p.st === 'jump') {
+      if (this.leap && p.t >= this.leap) { this.leap = 0; return press(B.heavy); }
+      return !this.leap && this.queue.length && o.combo > 0 && p.t > 8 && p.t < LANDED ? press(bitsOf(this.queue.shift()!)) : 0;
+    }
+    // Just landed from hitting them in the air: carry straight on.
+    if (p.st === 'free' && o.combo > 0 && p.str > 0 && this.queue.length && dist < 1.9) return press(bitsOf(this.queue.shift()!));
     this.queue = p.st === 'free' || p.st === 'duck' || p.st === 'blk' ? this.queue : [];
 
     // Someone's swinging: decide once per swing what to do about it.
@@ -107,16 +117,17 @@ export class Brain {
       if (near && !m.counter) {
         const pr = k.parry * st.parry * (m.throw ? 0 : 1);
         if (r < pr && start - now > 1) this.plan = { kind: 'parry', at: s.f + Math.max(0, start - now - 2 - Math.floor(this.rnd() * 4)), until: s.f + len - now, low: false };
-        else if (r < pr + k.dodge) this.plan = { kind: 'step', at: s.f, until: s.f + 4, low: m.v === 'H' || !!m.throw };
-        else if (r < pr + k.dodge + k.block + (1 - pr - k.dodge - k.block) * k.read * Math.min(1, this.same / 4) && !m.throw) this.plan = { kind: 'block', at: s.f, until: s.f + len - now + 3, low: m.v === 'L' ? this.rnd() < 0.35 + k.see * -0.01 + k.block * 0.7 : false };
+        else if (r < pr + k.dodge) this.plan = { kind: m.v === 'L' || m.throw ? 'jump' : 'step', at: s.f, until: s.f + 4, low: m.v === 'H' };
+        else if (r < pr + k.dodge + k.block + (1 - pr - k.dodge - k.block) * k.read * Math.min(1, this.same / 4) && !m.throw) this.plan = { kind: 'block', at: s.f, until: s.f + len - now + 3, low: m.v === 'L' ? this.rnd() < 0.35 + k.see * -0.01 + k.block * 0.7 : false, way: this.rnd() < k.read * 0.4 ? WAY[aimed(o.id, v.mv as MoveKey)] : 0 };
       }
     }
     if (this.plan) {
       const q = this.plan;
-      if (s.f > q.until || (q.kind !== 'step' && o.st !== 'atk' && s.f > q.at + 6)) this.plan = null;
+      if (s.f > q.until || (q.kind !== 'step' && q.kind !== 'jump' && o.st !== 'atk' && s.f > q.at + 6)) this.plan = null;
       else if (s.f < q.at) return 0;
+      else if (q.kind === 'jump') { this.plan = null; this.leap = dist < 1.8 && this.rnd() < k.combo * 0.6 ? 14 : 0; return press(B.jump, 3); }
       else if (q.kind === 'step') { this.plan = null; return q.low && this.rnd() < 0.5 ? press(B.duck, 14) : press(B.dash | (this.rnd() < 0.5 ? B.L : B.R), 3); }
-      else return (this.last = B.guard | (q.low ? B.duck : 0));
+      else return (this.last = B.guard | (q.low ? B.duck : p.st === 'blk' ? q.way ?? 0 : 0));
     }
     if (p.st !== 'free' && p.st !== 'duck' && p.st !== 'blk') return 0;
     // Just been hit or got up: the better ones cover up for a moment.
@@ -147,6 +158,8 @@ export class Brain {
     // Walking into range again, and we know how this goes.
     if (o.st === 'free' && dist > 1.1 && dist < 1.9 && this.seen[0].dist - dist > 0.25 && this.rnd() < k.read * 0.09 * Math.min(1, (this.habit.H + this.habit.M + this.habit.L + this.habit.O) / 3)) return this.cover(12 + Math.floor(this.rnd() * 10));
 
+    // Coming down on us: meet them on the way with an uppercut.
+    if (o.st === 'jump' && v.st === 'jump' && v.t < LANDED && o.t < LANDED && o.y > 0.3 && dist < 1.6 && this.rnd() < k.combo * 0.07) return this.begin('dh', press);
     // An opening: they're reeling, airborne, or have just missed.
     const open = (v.st === 'stagger' || v.st === 'crumple') || (m && now > (m.hits ? m.hits[m.hits.length - 1] : m.s) + m.a + 1 && o.st === 'atk');
     if (o.st === 'air' && v.st === 'air' && dist < 1.7 && o.y < 1.25 && o.vy < 1.4 && o.jug < 4 && this.rnd() < k.combo * 0.5) return this.begin(o.y > 0.5 ? 'l l k' : 'l l l', press);
@@ -164,6 +177,7 @@ export class Brain {
         return this.begin(st.strings[Math.floor(this.rnd() * st.strings.length)], press);
       }
       if (dist > 2.1 && dist < 4.2 && this.rnd() < 0.3 * st.far) return press(this.id === 'anvil' && this.rnd() < 0.6 ? B.special | B.B : this.id === 'blackout' && this.rnd() < 0.35 ? B.special | B.B : B.special);
+      if (dist > 1.9 && dist < 3 && this.rnd() < 0.12) { this.leap = 12; return press(B.jump | B.F, 3); }
       if (dist > 2.2 && this.rnd() < 0.35) return press(B.dash | B.F, 3);
     }
     return this.roam(s, dist, st.near, st.circle);
