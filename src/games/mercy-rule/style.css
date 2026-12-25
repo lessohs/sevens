@@ -148,6 +148,8 @@
   .mercy-rule .mr-set { grid-template-columns: 110px 1fr; } .mercy-rule table { font-size: 16px; } .mercy-rule td, .mercy-rule th { padding-right: 7px; } .mercy-rule td:nth-child(5), .mercy-rule th:nth-child(5) { display: none; }
 }
 @media (max-height: 460px) {
+  /* Between the stick and the buttons: higher up it lies across the other fighter's face. */
+  .mercy-rule .mr-prompt { top: auto; bottom: 14px; }
   .mercy-rule .mr-title { gap: 8px; } .mercy-rule .mr-title h1 { font-size: 76px; } .mercy-rule .mr-title h1 span { display: inline; } .mercy-rule .mr-title .mr-list { display: grid; grid-template-columns: auto auto; column-gap: 40px; justify-content: start; }
   .mercy-rule .mr-tbs { transform: scale(.88); transform-origin: right bottom; bottom: 8px; } .mercy-rule .mr-stick { bottom: 14px; width: 128px; height: 128px; } .mercy-rule .mr-card { width: 58px; } .mercy-rule .mr-card img { aspect-ratio: 1; } .mercy-rule .mr-card span { font-size: 14px; left: 4px; }
   /* Choosing a fighter: the faces and the button stay on screen, the reading scrolls behind them. */
