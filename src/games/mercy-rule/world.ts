@@ -11,13 +11,13 @@ import { Post } from './post.ts';
 import type { Quality } from './quality.ts';
 import { POWERS } from './powers.ts';
 import { Relics } from './relics.ts';
-import { type FighterId, STATS } from './roster.ts';
+import { BIOS, type FighterId, STATS } from './roster.ts';
 import { type Ev, moveOf, type State, TECH } from './sim.ts';
-import { sign } from './sign.ts';
+import { only, sign } from './sign.ts';
 import { loadStage, type Stage } from './stage.ts';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion();
+const TINT = new THREE.Color(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 
 /** How much the eyes ride along with the recorded head (position, then turning) in each state. */
@@ -34,6 +34,9 @@ const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0]
 export interface Look { fov: number; shake: number; blur: boolean; gore: boolean; bright: number }
 /** How far into a knockout the picture turns to the winner, in steps. */
 export const WINNER = 80;
+/** While these last, words can be painted across the cage. */
+const LIVE = new Set<State['phase']>(['ready', 'fight', 'finish']);
+const called = (id: FighterId) => BIOS[id].alias.replace(' ', '|');
 type Shot = { kind: 'face' | 'side' | 'grab' | 'fall' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number; side?: number };
 
 export class World {
@@ -70,6 +73,14 @@ export class World {
   private swell = 0;
   /** Seconds of paint left behind an ability that's just gone off. */
   private surge = 0;
+  /** How much of the picture that paint takes, and a word across it, for the moments that deserve one. */
+  private loud = 0.62;
+  private word = '';
+  private said = 9;
+  private long = 0.5;
+  private cry(word: string, who: number, long = 0.54, ink = 0.09) { this.word = word; this.said = 0; this.long = long; this.painter = who; this.surge = long - 0.08; this.loud = 1; this.inking = ink; }
+  /** Are the round calls painted into the cage? (Otherwise the display has to say them.) */
+  get calls() { return this.me >= 0 && this.actors.length === 2; }
   private lines = 0;
   private punch = 0;
   private black = 1;
@@ -151,7 +162,9 @@ export class World {
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
     if (my !== this.casting) return;
     // Weapons and shadows are only prepared by being drawn, so draw them all once where nobody sees.
-    for (const t of ['K.O.', 'NO|MERCY', ...list.map((a) => shout(a.model.id))]) this.renderer.initTexture(sign(t));
+    const words = ['K.O.', 'NO|MERCY', 'PARRY', 'BREAK', 'FIGHT', 'ROUND 1', 'ROUND 2', 'FINAL|ROUND', 'FINISH IT', ...list.flatMap((a) => [shout(a.model.id), called(a.model.id)])];
+    only(words);
+    for (const t of words) this.renderer.initTexture(sign(t));
     const r = this.renderer, to = new THREE.WebGLRenderTarget(4, 4), put = this.relics.show(list);
     r.setRenderTarget(to); r.shadowMap.autoUpdate = true;
     r.render(this.stage.scene, this.cam);
@@ -184,7 +197,10 @@ export class World {
   /** What happened in the rules this step: sparks, shakes, cuts. */
   event(e: Ev, s: State) {
     const { fx, me } = this, p = s.p, a = this.actors[e.who], o = this.actors[1 - e.who];
-    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.ink.clear(); this.stage.live.clear(); this.fade(); this.shot = null; this.lastSt = ''; } return; }
+    if (this.calls && s.need <= 5) {
+      if (e.k === 'fight') { this.cry('FIGHT', me, 0.6, 0); this.lines = 1; this.shock = 0.6; this.wave(p, me, 1); }
+    }
+    if (!a || !o) { if (e.k === 'round') { this.said = 9; this.surge = 0; this.fx.clear(); this.ink.clear(); this.stage.live.clear(); this.fade(); this.shot = null; this.lastSt = ''; if (this.calls && s.need <= 5) this.cry(p.every((q) => q.wins === s.need - 1) ? 'FINAL|ROUND' : `ROUND ${e.n}`, 1 - me, 0.95, 0); } return; }
     const mine = e.who === me, dir = A.set(p[e.who].fx, 0.12, p[e.who].fz).clone();
     const m = e.mv ? moveOf(p[e.who].id, e.mv) : null, at = o.mark(m?.v ?? 'H', a.chest, new THREE.Vector3());
     switch (e.k) {
@@ -219,12 +235,14 @@ export class World {
       case 'parry': {
         const mid = C.copy(a.chest).lerp(o.chest, 0.42).setY((a.eye.y + o.eye.y) / 2 - 0.1);
         fx.parry(mid, dir); this.wave(p, e.who, 0.9);
-        this.ink.put('ring', mid, 0.95, 0.95, 0, 0.55, p[e.who].id); this.ink.put('star', mid, 0.4, 0.4, 0, 0.16, p[e.who].id); this.ink.put('rays', mid, 1.7, 1.7, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = Math.max(this.lines, 0.7); this.punch = 1;
-        this.shock = Math.max(this.shock, 0.5); this.flash = 0.05; this.hype = Math.min(1, this.hype + 0.3);
+        // Two hands meeting: one hard star between you, and everything else gives way to it.
+        if (!e.n) this.cry('PARRY', e.who);
+        this.ink.put('ring', mid, 0.95, 0.95, 0, 0.55, p[e.who].id); this.ink.put('star', mid, 0.3, 0.3, 0, 0.12, p[e.who].id); this.ink.put('rays', mid, 1.7, 1.7, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = Math.max(this.lines, 0.7); this.punch = 1;
+        this.shock = Math.max(this.shock, 0.5); this.hype = Math.min(1, this.hype + 0.3);
         this.bump(1.4, 0, mine ? 3 : -3);
         break;
       }
-      case 'break': this.wave(p, e.who, 1); this.ink.put('ring', a.chest, 1.9, 1.9, 0, 0.6, p[e.who].id); this.ink.put('splash', a.chest, 1.5, 1.5, 0, 0.7, p[e.who].id, true); this.painter = e.who; this.lines = 1; fx.ring(a.chest, 1.8, 0.4, 0xff5030); fx.light(a.chest, 0xff6030, 60, 0.35); fx.spray(a.chest, UP, 40, 0xff7040); this.flash = 0.35; this.shock = 0.9; this.drama = 0.6; break;
+      case 'break': this.cry('BREAK', e.who); this.wave(p, e.who, 1); this.ink.put('ring', a.chest, 1.9, 1.9, 0, 0.6, p[e.who].id); this.ink.put('splash', a.chest, 1.5, 1.5, 0, 0.7, p[e.who].id, true); this.painter = e.who; this.lines = 1; fx.spray(a.chest, UP, 10, 0xff7040); this.punch = 1; this.shock = 0.9; break;
       case 'tech': fx.guard(C.copy(a.chest).lerp(o.chest, 0.5), UP, true); this.bump(-2, 0, 2); break;
       case 'slam': case 'land': {
         const b = p[e.k === 'slam' ? 1 - e.who : e.who];
@@ -247,7 +265,7 @@ export class World {
       case 'power': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1], c = a.chest;
         this.wave(p, e.who, 0.6);
-        this.painter = e.who; this.surge = 0.42; if (!mine) this.ink.put('splash', C.copy(c).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), -0.4), 1.1, 1.1, 0, 0.45, p[e.who].id, true);
+        this.painter = e.who; this.surge = 0.42; this.loud = 0.62; if (!mine) this.ink.put('splash', C.copy(c).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), -0.4), 1.1, 1.1, 0, 0.45, p[e.who].id, true);
         if (w.kind === 'arm') { fx.light(c, p[e.who].id === 'blackout' ? 0x46c8ff : 0xffa050, 26, 0.3); this.hype = Math.min(1, this.hype + 0.15); }
         else if (w.kind === 'ring') { fx.light(c, 0xffc060, 40, 0.4); fx.ring(c, 1.3, 0.35, 0xffc870); this.shock = Math.max(this.shock, 0.5); this.bump(-1.5, 0, 0); }
         else if (w.kind === 'fast') { fx.light(c, 0x46c8ff, 26, 0.3); fx.spray(c, UP, 30, 0x60d0ff); if (mine) this.flash = 0.1; }
@@ -259,7 +277,7 @@ export class World {
         break;
       }
       case 'drain': if (!mine && this.fp) { this.bump((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2); this.hurt = Math.min(0.7, this.hurt + 0.14); } fx.light(C.copy(a.tip.rh).lerp(o.chest, 0.5), 0xb8ffd0, 1.6, 0.12); break;
-      case 'burst': C.set(e.x!, e.y!, e.z!); this.painter = e.who; this.surge = 0.55; this.lines = 1; for (let n = 0; n < Math.min(6, 1 + (e.n ?? 1)); n++) this.ink.put('stroke', B.copy(C).add(D.set((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.3)), 0.9, 0.14, 0.7 + n * 1.1 + Math.random() * 0.5, 0.42, p[e.who].id, n % 2 > 0); this.ink.put('rays', C, 2, 2, 0, 0.3, p[e.who].id); fx.ring(C.set(e.x!, e.y!, e.z!), 1.5, 0.4, 0xff3038); fx.light(C, 0xff3038, 60, 0.35); fx.burst('spark', C, UP, 12 * Math.min(8, e.n ?? 1), 4.5, 1.3, 0.008, 0.6, 0xff4048, 4, 0.05); this.shock = Math.max(this.shock, 0.8); this.drama = 0.35; break;
+      case 'burst': C.set(e.x!, e.y!, e.z!); this.painter = e.who; this.surge = 0.55; this.loud = 0.8; this.lines = 1; for (let n = 0; n < Math.min(6, 1 + (e.n ?? 1)); n++) this.ink.put('stroke', B.copy(C).add(D.set((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.3)), 0.9, 0.14, 0.7 + n * 1.1 + Math.random() * 0.5, 0.42, p[e.who].id, n % 2 > 0); this.ink.put('rays', C, 2, 2, 0, 0.3, p[e.who].id); fx.ring(C.set(e.x!, e.y!, e.z!), 1.5, 0.4, 0xff3038); fx.light(C, 0xff3038, 60, 0.35); fx.burst('spark', C, UP, 12 * Math.min(8, e.n ?? 1), 4.5, 1.3, 0.008, 0.6, 0xff4048, 4, 0.05); this.shock = Math.max(this.shock, 0.8); this.drama = 0.35; break;
       case 'fizz': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1];
         if (w.kind === 'drop') {
@@ -278,7 +296,7 @@ export class World {
       }
       case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); this.lastSt = ''; } break;
       case 'super': this.wave(p, e.who, 1.2); this.painter = e.who; this.painting = 0.4; this.drama = 0.4; this.hype = 1; this.setShot('face', e.who); break;
-      case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
+      case 'finish': if (mine && this.calls) this.cry('FINISH IT', me, 1.15, 0.12); this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
       case 'finished': case 'ko': this.wave(p, e.who, 1.4); this.hype = 1; this.shock = 1; this.drama = 0.35; this.painter = e.who; this.painting = 1.15; this.inking = 0.85; this.punch = 1; break;
       case 'mercy': this.hype = 0.6; break;
       case 'over': break;
@@ -477,7 +495,7 @@ export class World {
     const cut = fp && P[me].dark ? 0.9 - 0.1 * Math.sin(this.time * 31) * Math.sin(this.time * 7.3) : 0;
     this.blind = damp(this.blind, cut, cut ? 16 : 5, dt);
     // Paint: close-ups, knockouts, the select screen and the winner stand in front of their own colours instead of the yard.
-    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || sk === 'win' || sk === 'fall' || sk === 'side';
+    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.4) || sk === 'win' || sk === 'fall' || sk === 'side';
     // A super that's landing keeps the paint up until its last blow.
     P.forEach((p, i) => { const o = P[1 - i]; if (o && p.st === 'atk' && p.mv === 'sup' && s.phase === 'fight' && REELING.has(o.st)) { this.painter = i; this.painting = Math.max(this.painting, 0.22); } });
     P.forEach((p, i) => { if (p.st === 'thr' && p.t > TECH && (s.phase === 'fight' || s.phase === 'finish')) { this.painter = i; this.painting = Math.max(this.painting, 0.1); } });
@@ -487,8 +505,8 @@ export class World {
     const full = posed || this.painting > 0, prey = s.phase === 'fight' && !full && P.length > 1 ? P.findIndex((p) => p.combo > 2 && REELING.has(p.st)) : -1;
     if (prey >= 0) this.painter = 1 - prey;
     this.swell = damp(this.swell, 0, 7, dt);
-    const combo = prey < 0 ? 0 : Math.min(0.7, 0.3 + 0.06 * (P[prey].combo - 3)) + this.swell, called = s.phase === 'fight' && this.surge > 0 ? 0.62 : 0; this.surge = Math.max(0, this.surge - dt);
-    const roused = Math.max(combo, called);
+    const combo = prey < 0 ? 0 : Math.min(0.7, 0.3 + 0.06 * (P[prey].combo - 3)) + this.swell, roar = LIVE.has(s.phase) && this.surge > 0 ? this.loud : 0; this.surge = Math.max(0, this.surge - dt);
+    const roused = Math.max(combo, roar);
     L.paint = damp(L.paint, full ? 1 : roused, full ? 9 : roused > L.paint ? 14 : 4.5, dt); if (L.paint < 0.03 && !full && !roused) L.paint = 0;
     L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
     L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
@@ -498,10 +516,22 @@ export class World {
       const t = st - 0.05, wide = Math.min(sk === 'side' ? 0.95 : 1, this.cam.aspect * (sk === 'side' ? 0.54 : 0.6));
       L.sign = sign(sk === 'side' ? shout(P[this.shot!.who].id) : s.how === 'finish' ? 'NO|MERCY' : 'K.O.');
       // The two of them stand to the right of a super's name, so it can be read.
-      L.signX = sk === 'side' ? 0.415 : 0.5;
+      L.signAt.set(sk === 'side' ? 0.415 : 0.5, 0.575);
       L.signSize = wide * (1 + 0.05 * t + 1.1 * this.look.shake * Math.exp(-20 * t) * Math.cos(16 * t));
       if (t - dt < 0.1 && t >= 0.1) { this.shock = Math.max(this.shock, 0.7); this.bump(0.5, 0, 0.4); }
+    } else if (sk === 'show' || sk === 'win') {
+      // Who this is, behind them, while they show off.
+      const t = Math.max(0, st - (sk === 'win' ? 0.25 : 0.12)), name = called(P[this.shot!.who].id);
+      L.sign = sign(name); if (this.cam.aspect > 1.2) L.signAt.set(0.4, 0.575); else L.signAt.set(0.5, 0.86);
+      L.signSize = t ? Math.min(0.86, this.cam.aspect * (name.includes('|') ? 0.5 : 0.47)) * (1 + 0.05 * t + 1.1 * this.look.shake * Math.exp(-20 * t) * Math.cos(16 * t)) : 0;
+    } else if ((this.said += dt) < this.long && fp && LIVE.has(s.phase)) {
+      const t = this.said, wide = Math.min(1, this.cam.aspect * 0.6);
+      L.sign = sign(this.word); L.signAt.set(0.5, this.word === 'FINISH IT' ? 0.6 : 0.575);
+      L.signSize = wide * (this.word.includes('|') ? 0.8 : this.word === 'FINISH IT' ? 0.86 : 1) * (1.02 + 0.08 * t + 0.9 * this.look.shake * Math.exp(-24 * t) * Math.cos(18 * t));
     } else L.signSize = 0;
+    // They can't defend themselves: the yard goes quiet, and they light up in your colour.
+    const open = fp && P[1 - me] && (s.phase === 'finish' ? s.winner === me : s.phase === 'fight' && (P[1 - me].st === 'stagger' || P[1 - me].st === 'crumple'));
+    L.hush = damp(L.hush, open ? 1 : 0, open ? 9 : 6, dt); if (L.hush < 0.01) L.hush = 0;
     const who = actors[Math.min(this.painter, actors.length - 1)]?.model.id;
     if (who) { const [c1, c2, c3] = PAINT[who]; L.ca.setHex(c1, THREE.LinearSRGBColorSpace); L.cb.setHex(c2, THREE.LinearSRGBColorSpace); L.cd.setHex(c3, THREE.LinearSRGBColorSpace); }
     // "Behind" starts just past whoever's furthest from the eye, if they're in the picture at all.
@@ -519,7 +549,7 @@ export class World {
     const mid = actors[sk ? Math.min(this.shot!.who, actors.length - 1) : fp ? 1 - me : 0];
     if (mid) { B.copy(mid.chest).lerp(mid.headAt, sk === 'face' ? 1 : 0.35).project(this.cam); L.burst.set(clamp(B.x * 0.5 + 0.5, 0.05, 0.95), clamp(B.y * 0.5 + 0.5, 0.1, 0.95)); }
     const show = sk === 'pose' ? 1.15 : 1;
-    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); rm.multiplyScalar((fp ? (i === me ? 0.35 : 1.2) : 1) * show * (0.35 + 0.65 * this.dark)); });
+    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); if (fp && i !== me && L.hush) rm.lerp(TINT.setHex(PAINT[P[me].id][0]).multiplyScalar(1.9), L.hush * 0.8); rm.multiplyScalar((fp ? (i === me ? 0.35 : 1.2) : 1) * show * (0.35 + 0.65 * this.dark)); });
     L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
     this.draw(dt);
   }
@@ -575,7 +605,10 @@ export class World {
       const win = sh.kind === 'win', a = (win ? 0.62 : i ? -0.95 : 0.95) + t * (win ? -0.16 : i ? 0.2 : -0.2), d = (win ? 1.5 + 1.3 * Math.exp(-t * 5) : 1.75 - t * 0.22) * h, y = win ? 0.92 + t * 0.06 : 0.62 + t * 0.36;
       cam.position.set(q.x, 0, q.z).addScaledVector(f, Math.cos(a) * d).addScaledVector(r, Math.sin(a) * d).setY(y * h);
       this.fence(cam.position, 4.42);
-      cam.lookAt(D.copy(ac.chest).lerp(ac.headAt, win ? 0.62 : 0.35));
+      // They stand to the right of their own name, so it can be read (on a tall screen there's no room for that).
+      D.copy(ac.chest).lerp(ac.headAt, win ? 0.62 : 0.35);
+      if (cam.aspect > 1.2) D.addScaledVector(C.set(cam.position.z - D.z, 0, -(cam.position.x - D.x)).normalize(), -0.31 * d);
+      cam.lookAt(D);
       L.focus = 0.85; L.focusAt = cam.position.distanceTo(ac.headAt);
       return win ? 46 : 44;
     }

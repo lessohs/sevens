@@ -237,7 +237,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     const s = f.state;
     world!.event(e, s);
     if (f.mode === 'attract') return;
-    hud.event(e, s, f.me);
+    hud.event(e, s, f.me, world!.calls);
     sounds(f, e);
     const mine = e.who === f.me;
     if (e.k === 'hit' || e.k === 'counter') { if (mine) api.rumble(0, e.heavy ? 0.6 : 0.3, 70); else api.rumble(e.heavy ? 1 : 0.6, 0.5, e.heavy ? 220 : 120); }

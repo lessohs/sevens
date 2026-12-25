@@ -131,8 +131,8 @@ export class Fx {
   }
 
   parry(at: THREE.Vector3, toward: THREE.Vector3) {
-    this.burst('spark', at, toward, 60, 5, 0.9, 0.007, 0.45, 0xffe08a, 5, 0.045);
-    this.ring(at, 0.75, 0.3, 0xffd070); this.glow(at, 0.7, 0.2, 0xffe6b0); this.light(at, 0xffd890, 40, 0.22);
+    // Only a few, thrown wide: a glare here would white out the drawing that the picture turns into.
+    this.burst('spark', at, toward, 12, 7, 1.6, 0.004, 0.4, 0xffe08a, 5, 0.03);
   }
 
   splash(x: number, z: number, k: number) {

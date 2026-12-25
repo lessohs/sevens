@@ -39,6 +39,9 @@ function draw(c: HTMLCanvasElement, lines: string[]) {
   });
 }
 
+/** Lets go of the graphics card's copies of all but these; the drawings themselves are kept, and go back up if they're wanted. */
+export function only(words: string[]) { for (const [k, t] of made) if (!words.includes(k)) t.dispose(); }
+
 /** Kept for good: there are only ever a handful. */
 export function sign(text: string): THREE.CanvasTexture {
   let t = made.get(text);

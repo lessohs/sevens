@@ -66,6 +66,7 @@ export class Hud {
   private aim = h('div', 'mr-aim', h('i', 'high'), h('i', 'left'), h('i', 'right'), h('i', 'low'));
   private words = h('div', 'mr-center', this.big, this.sub);
   private closeup = 0;
+  private painted = false;
   private koed = 0;
   private bigT = 0;
   private comboT0 = 0;
@@ -111,7 +112,7 @@ export class Hud {
     this.big.className = `mr-big ${cls}`;
     // Results go low on the screen, so they don't cover a face.
     this.words.classList.toggle('ko', cls.startsWith('ko'));
-    this.words.classList.toggle('low', cls === 'who' || cls === 'blood' || cls === 'calm' || cls === 'super');
+    this.words.classList.toggle('low', cls.startsWith('who') || cls === 'blood' || cls === 'calm' || cls === 'super');
     void this.big.offsetWidth;
     if (text) this.big.classList.add('on');
     this.bigT = secs;
@@ -127,16 +128,18 @@ export class Hud {
   }
   notice(t: string) { if (this.net.textContent !== t) this.net.textContent = t; }
 
-  event(e: Ev, s: State, me: number) {
+  /** `painted`: round calls, parries and breakers are up in the cage in letters of their own (`cry` in world.ts). */
+  event(e: Ev, s: State, me: number, painted = false) {
+    this.painted = painted;
     if (s.need > 5 && (e.k === 'round' || e.k === 'fight')) return; // training
     const mine = e.who === me || me < 0;
-    if (e.k === 'round') { const last = s.p[0].wins === s.need - 1 && s.p[1].wins === s.need - 1; this.say(last ? 'Final round' : `Round ${e.n}`, '', 1.1); }
-    if (e.k === 'fight') this.say('Fight', '', 0.62, 'hot');
-    if (e.k === 'parry') this.call(e.n ? 'Turned' : 'Parry', mine ? 'good' : 'bad');
+    if (e.k === 'round') { const text = s.p.every((p) => p.wins === s.need - 1) ? 'Final round' : `Round ${e.n}`; if (painted) this.big.setAttribute('aria-label', text); else this.say(text, '', 1.1); }
+    if (e.k === 'fight') { if (painted) this.big.setAttribute('aria-label', 'Fight'); else this.say('Fight', '', 0.62, 'hot'); }
+    if (e.k === 'parry' && (e.n || !painted)) this.call(e.n ? 'Turned' : 'Parry', mine ? 'good' : 'bad');
+    if (e.k === 'break' && !painted) this.call('Breaker', mine ? 'good' : 'bad');
     if (e.k === 'counter') this.call('Counter hit', mine ? 'good' : 'bad');
     if (e.k === 'tech') this.call('Throw escaped', mine ? 'good' : 'bad');
     if (e.k === 'block' && e.n) this.call('Solid block', e.who === me ? 'bad' : 'good');
-    if (e.k === 'break') this.call('Breaker', mine ? 'good' : 'bad');
     if (e.k === 'armor') this.call(mine ? 'They shrug it off' : 'You shrug it off', mine ? 'bad' : 'good');
     if ((e.k === 'hit' || e.k === 'counter' || e.k === 'slam') && (e.n ?? 0) >= 2) {
       this.combo.className = `mr-combo on ${mine ? 'good' : 'bad'}`;
@@ -148,8 +151,9 @@ export class Hud {
     if (e.k === 'cast') this.call(POWERS[s.p[e.who].id][+e.mv![1] - 1].name, mine ? '' : 'bad');
     if (e.k === 'burst') this.call(`${e.n} ${e.n === 1 ? 'name' : 'names'} called`, mine ? 'good' : 'bad');
     if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 0.86, 'super', s.p[e.who].id), this.closeup = 0.8;
-    if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) this.say('Finish it', 'or show mercy: hold still', 1.25, 'blood', s.p[e.who].id); else this.say('Out on your feet', `${loser} can’t lift a hand`, 1.5, 'blood', s.p[e.who].id); }
+    if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) { this.say(painted ? '' : 'Finish it', 'or show mercy: hold still', painted ? 2.2 : 1.25, 'blood', s.p[e.who].id); if (painted) this.big.setAttribute('aria-label', 'Finish it'); } else this.say('Out on your feet', `${loser} can’t lift a hand`, 1.5, 'blood', s.p[e.who].id); }
     if (e.k === 'ko' || e.k === 'finished') { this.big.classList.remove('on'); this.koed = 1; }
+    if (e.k === 'break') this.comboT0 = Math.min(this.comboT0, 0.01);
     if (e.k === 'finish' || s.phase === 'ko') this.comboT0 = Math.min(this.comboT0, 0.25);
     if (e.k === 'mercy') this.say('Mercy', '', 2.2, 'calm');
     if (e.k === 'time') this.say('Time', e.who < 0 ? 'Dead even' : `${BIOS[s.p[e.who].id].alias} takes it`, 1.8);
@@ -161,7 +165,7 @@ export class Hud {
     if (s.phase !== 'ko') this.koed = 0;
     else if (this.koed === 1 && signed) { this.koed = 2; this.big.setAttribute('aria-label', s.how === 'finish' ? 'No mercy' : 'K.O.'); }
     else if (this.koed === 1 && !s.stop && s.t >= 30) { this.koed = 2; this.say(s.how === 'finish' ? 'No mercy' : 'K.O.', '', 1.2, s.how === 'finish' ? 'ko long' : 'ko', s.winner >= 0 ? s.p[s.winner].id : undefined); }
-    else if (this.koed === 2 && s.t > WINNER + 8 && s.winner >= 0) { this.koed = 3; const w = s.p[s.winner]; this.say(BIOS[w.id].alias, w.wins >= s.need ? 'wins the fight' : `takes round ${s.round}`, 1.3, 'who', w.id); }
+    else if (this.koed === 2 && s.t > WINNER + 8 && s.winner >= 0) { this.koed = 3; const w = s.p[s.winner]; const won = w.wins >= s.need ? 'wins the fight' : `takes round ${s.round}`; if (this.painted) this.say(won, '', 1.3, 'who line', w.id); else this.say(BIOS[w.id].alias, won, 1.3, 'who', w.id); }
     const order = me === 1 ? [1, 0] : [0, 1];
     order.forEach((p, i) => {
       const P = s.p[p], S = this.sides[i], v = P.hp / STATS[P.id].hp;

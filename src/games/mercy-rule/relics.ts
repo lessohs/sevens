@@ -3,11 +3,12 @@
 
 import * as THREE from 'three';
 import type { Actor } from './actor.ts';
-import { FORGE, HANDS, HEAT, join, type Loose, ORB, rimOf, stuff, TIP } from './forge.ts';
+import { FORGE, HANDS, HEAT, join, type Loose, rimOf, stuff, TIP } from './forge.ts';
 import type { Fx } from './fx.ts';
 import { LIGHT, PAINT } from './ink.ts';
 import { marked } from './looks.ts';
 import { POWERS } from './powers.ts';
+import type { FighterId } from './roster.ts';
 import { armed, moveOf, type Prop, type State } from './sim.ts';
 import { Ghost, Spirits } from './spirits.ts';
 
@@ -17,8 +18,6 @@ const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
 const iron = new THREE.MeshStandardMaterial({ color: 0x4d4a47, metalness: 0.9, roughness: 0.56 });
-const lit = (r: number, g: number, b: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), fog: false });
-const ember = lit(5, 0.7, 0.5);
 
 /** Pieces of one material, joined so they draw together. */
 function mesh(mat: THREE.Material, ...parts: [THREE.BufferGeometry, number[]?, number[]?][]): THREE.Mesh {
@@ -57,7 +56,7 @@ const FLOOR = `uniform float kind, k, t; uniform vec3 tint; varying vec2 vUv;
     else { float w = 1. - t; v = smoothstep( .05, 0., abs( r - .95 ) ) + smoothstep( .07, 0., abs( r - .95 * w ) ) * 1.4 + step( r, .95 ) * .10 + smoothstep( .03, .01, abs( abs( p.x ) - abs( p.y ) ) ) * step( r, .3 ) * .8; }
     gl_FragColor = vec4( tint * v * k, 0. ); }`;
 
-interface Slot { q: Prop | null; key: string; disc: THREE.Mesh; mat: THREE.ShaderMaterial; beam: THREE.Mesh; anchor: THREE.Object3D; ball: THREE.Mesh; blade: THREE.Object3D; t: number; was: THREE.Vector3; spin: number }
+interface Slot { q: Prop | null; key: string; disc: THREE.Mesh; mat: THREE.ShaderMaterial; beam: THREE.Mesh; anchor: THREE.Object3D; /** Something thrown: where it is, where its trail begins, what's left of that once it's gone, and what it was. */ at: THREE.Vector3; lag: THREE.Vector3; left: number; ball: boolean; id: FighterId; spin: number }
 
 export class Relics {
   readonly group = new THREE.Group();
@@ -72,7 +71,7 @@ export class Relics {
   private owed = 0;
   private spirits = new Spirits();
   /** For each fighter: their bell (t: seconds since it struck, 9 for never), wings, window, and the count against them. */
-  private calls = [0, 1].map(() => ({ bell: 9, at: V(), face: 0, wing: 0, rose: 0, n: 0, since: 0, tally: 0 }));
+  private calls = [0, 1].map(() => ({ bell: 9, at: V(), face: 0, wing: 0, rose: 0, door: 0, n: 0, since: 0, tally: 0 }));
 
   constructor(private fx: Fx) {
     const flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), tube = new THREE.CylinderGeometry(1, 1, 2.6, 48, 8, true).translate(0, 1.3, 0), col: number[] = [];
@@ -83,19 +82,15 @@ export class Relics {
     const links: [THREE.BufferGeometry, number[], number[]][] = [];
     for (let i = 0; i < 16; i++) links.push([new THREE.TorusGeometry(0.06, 0.018, 6, 10), [0, 1.74 + i * 0.105, 0], [0, i % 2 ? Math.PI / 2 : 0, 0]]);
     const chain = mesh(iron, ...links);
-    const core = new THREE.PlaneGeometry(2, 2);
-    const quill = new THREE.Shape(); quill.moveTo(0, -0.24); quill.quadraticCurveTo(0.075, -0.02, 0, 0.24); quill.quadraticCurveTo(-0.055, 0, 0, -0.24);
-    const vane = new THREE.ShapeGeometry(quill).rotateX(Math.PI / 2);
     for (let i = 0; i < 8; i++) {
       const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: { kind: { value: 0 }, k: { value: 0 }, t: { value: 0 }, tint: { value: new THREE.Color() } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }', fragmentShader: FLOOR });
-      const disc = new THREE.Mesh(flat, mat), beam = new THREE.Mesh(tube, glow()), a = new THREE.Group(), ball = new THREE.Mesh(core, ORB), blade = new THREE.Group(), v = new THREE.Mesh(vane, new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.4, metalness: 0.5, side: THREE.DoubleSide })), edge = new THREE.Mesh(vane, ember);
-      edge.scale.set(1.25, 1, 1.12); edge.position.y = -0.003;
+      const disc = new THREE.Mesh(flat, mat), beam = new THREE.Mesh(tube, glow()), a = new THREE.Group();
       const a1 = new THREE.Mesh(anchor.geometry, stuff('rust', 'anvil')), a2 = new THREE.Mesh(chain.geometry, stuff('rust', 'anvil')); a1.castShadow = true; a.scale.setScalar(1.75);
-      a.add(a1, a2); blade.add(v, edge);
-      disc.position.y = 0.012; disc.renderOrder = 2; beam.renderOrder = 5; ball.renderOrder = 6; ball.frustumCulled = false;
-      const s: Slot = { q: null, key: '', disc, mat, beam, anchor: a, ball, blade, t: 0, was: V(), spin: 0 };
+      a.add(a1, a2);
+      disc.position.y = 0.012; disc.renderOrder = 2; beam.renderOrder = 5;
+      const s: Slot = { q: null, key: '', disc, mat, beam, anchor: a, at: V(), lag: V(), left: 0, ball: false, id: 'cormac', spin: 0 };
       this.hide(s);
-      this.group.add(disc, beam, a, ball, blade);
+      this.group.add(disc, beam, a);
       this.slots.push(s);
     }
     // Three strands of someone's soul.
@@ -117,7 +112,7 @@ export class Relics {
     this.group.add(this.flock, this.spirits.group);
   }
 
-  private hide(s: Slot) { s.q = null; s.key = ''; s.disc.visible = s.beam.visible = s.anchor.visible = s.ball.visible = s.blade.visible = false; }
+  private hide(s: Slot) { s.q = null; s.key = ''; s.disc.visible = s.beam.visible = s.anchor.visible = false; }
   /** Birds, all at once, from where someone was standing. */
   scatter(x: number, z: number) { this.nest.set(x, 0, z); this.flown = 0; }
   private fly(dt: number, eye: THREE.Vector3) {
@@ -132,7 +127,7 @@ export class Relics {
     }
     P.needsUpdate = true;
   }
-  clear() { this.spirits.begin(); this.spirits.end(); for (const c of this.calls) { c.bell = 9; c.wing = c.rose = c.n = c.tally = 0; } this.flown = 9; this.flock.visible = false; this.slots.forEach((s) => this.hide(s)); this.soul.visible = false; this.soulAt = 0; }
+  clear() { this.spirits.begin(); this.spirits.end(); for (const c of this.calls) { c.bell = 9; c.wing = c.rose = c.door = c.n = c.tally = 0; } this.flown = 9; this.flock.visible = false; this.slots.forEach((s) => { this.hide(s); s.left = 0; }); this.soul.visible = false; this.soulAt = 0; }
 
   /** Puts a fighter's weapons in their hands, out of sight until they're called for. */
   equip(ac: Actor) {
@@ -171,7 +166,7 @@ export class Relics {
     const was: [THREE.Object3D, boolean, boolean][] = [], on = (o: THREE.Object3D) => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.traverse((c) => { if (c !== o) was.push([c, c.visible, c.frustumCulled]); c.frustumCulled = false; }); };
     for (const a of actors) { const k = this.kits.get(a)!; for (const h of k.arms) on(h.root); if (k.plate) on(k.plate); for (const g of k.ghosts) g.meshes.forEach(on); }
     this.spirits.group.children.forEach(on);
-    for (const s of this.slots) for (const o of [s.disc, s.beam, s.anchor, s.ball, s.blade]) on(o);
+    for (const s of this.slots) for (const o of [s.disc, s.beam, s.anchor]) on(o);
     on(this.soul); on(this.flock);
     return () => { for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } };
   }
@@ -253,7 +248,7 @@ export class Relics {
     for (const x of this.slots) if (x.q && !keys.includes(x.key)) this.hide(x);
     s.props.forEach((q, n) => {
       let x = this.slots.find((y) => y.key === keys[n]);
-      if (!x) { x = this.slots.find((y) => !y.q); if (!x) return; x.key = keys[n]; x.was.set(q.x, 1.3, q.z); x.spin = Math.random() * 6; }
+      if (!x) { x = this.slots.find((y) => !y.q); if (!x) return; x.key = keys[n]; x.lag.set(q.x, 1.32, q.z); x.left = 0; x.spin = Math.random() * 6; }
       x.q = q;
       const w = POWERS[s.p[q.from].id][q.n - 1], back = prev.props.find((y) => y.from === q.from && y.n === q.n && y.t === q.t - 1), px = back ? back.x + (q.x - back.x) * a : q.x, pz = back ? back.z + (q.z - back.z) * a : q.z, t = q.t - 1 + a, U = x.mat.uniforms, end = clamp((w.n - t) / 24, 0, 1), born = clamp(t / 14, 0, 1);
       const floor = (kind: number, size: number, k: number, r: number, g: number, b: number, time = this.clock) => { x.disc.visible = true; x.disc.position.set(px, 0.012, pz); x.disc.scale.setScalar(size); U.kind.value = kind; U.k.value = k; U.t.value = time; U.tint.value.setRGB(r, g, b); };
@@ -281,19 +276,25 @@ export class Relics {
         x.anchor.position.set(px, y - 0.12, pz); x.anchor.rotation.set(0.07, x.spin, 0.12);
         if (left < 26) this.spirits.lay('streak', q.from, s.p[q.from].id, A.set(px, 0, pz).sub(cam.position).setY(0).normalize().multiplyScalar(0.4).add(B.set(px, Math.max(0, y) + 0.4, pz)), 0.7, 5.2, 1 - clamp(-left / 9, 0, 1), this.clock);
       } else if (w.kind === 'shot') {
-        const y = 1.32;
-        A.set(px, y, pz);
+        A.set(px, 1.32, pz);
+        x.at.copy(A); x.left = 1; x.ball = !!w.home; x.id = s.p[q.from].id;
         if (w.home) {
-          x.ball.visible = true; x.ball.position.copy(A); x.ball.scale.setScalar((0.85 + Math.random() * 0.3) * born);
-          if (some(60)) fx.burst('glow', A, UP, 1, 0, 0, 0.26, 0.07, 0x1c78b0, 0, 0);
-          if (some(24)) { const b = V(px + (Math.random() - 0.5) * 1.3, Math.random() < 0.6 ? 0.02 : y + (Math.random() - 0.5), pz + (Math.random() - 0.5) * 1.3), at = x.ball.position; fx.bolt(() => at, () => b, 0.1, 0.007); }
+          if (some(24)) { const b = V(px + (Math.random() - 0.5) * 1.3, Math.random() < 0.6 ? 0.02 : 1.32 + (Math.random() - 0.5), pz + (Math.random() - 0.5) * 1.3), at = x.at; fx.bolt(() => at, () => b, 0.1, 0.007); }
           if (some(30)) fx.burst('spark', A, UP, 1, 1.8, 1.3, 0.005, 0.3, 0x60d0ff, 3, 0.03);
-        } else {
-          x.blade.visible = true; x.blade.position.copy(A); x.blade.rotation.set(0, Math.atan2(q.vx, q.vz), 0); x.blade.rotateZ(x.spin + this.clock * 17);
-          if (some(90)) fx.burst('glow', A, UP, 1, 0, 0, 0.026, 0.13, 0xc02830, 0, 0);
         }
-        x.was.copy(A);
       }
+    });
+    // Things thrown, and the paint they leave in the air for a moment after they've landed.
+    this.slots.forEach((x, n) => {
+      if (!x.left) return;
+      if (!x.q) x.left = Math.max(0, x.left - dt * 5);
+      const near = clamp((x.at.distanceTo(cam.position) - 0.25) / 1.1, 0.25, 1);
+      x.lag.lerp(x.at, 1 - Math.exp(-(x.ball ? 3.2 : 8) * dt));
+      // (it stops short of the thing itself, or from behind it would be drawn across it)
+      if (x.lag.distanceTo(cam.position) > x.at.distanceTo(cam.position)) this.spirits.lay('tail', n, x.id, x.q ? A.copy(x.at).lerp(x.lag, x.ball ? 0.45 : 0.3) : x.at, x.ball ? 0.24 : 0.13, 1, x.left, this.clock + n, 0, 1, x.lag);
+      if (!x.q) return;
+      if (x.ball) this.spirits.lay('ball', n, x.id, x.at, 0.54 * near, 0.54 * near, 1, this.clock);
+      else this.spirits.lay('plume', n, x.id, x.at, 0.19 * near, 0.4 * near, 1, this.clock, 0, x.spin - this.clock * 15);
     });
     this.spirits.end();
   }
@@ -310,6 +311,9 @@ export class Relics {
     if (c.bell < 1.7) { const b = Math.max(0, c.bell), a = c.bell < 0 ? -0.9 * ease(k) : -0.9 * Math.cos(b * 7) * Math.exp(-1.1 * b); sp.bell(i, p.id, c.at, 1.75, c.face, a, -a * 0.9 - 0.5 * Math.sin(b * 7) * Math.exp(-b), c.bell < 0 ? ease(k * 1.6) : 1 - ease((b - 0.75) / 0.8), t); }
     c.rose = w?.kind === 'light' ? 1.5 * Math.max(k, c.rose / 1.5) : Math.max(0, c.rose - dt);
     if (c.rose) { const mine = i === own, r = mine ? 2 : 1.3; sp.lay('rose', i, p.id, past(seen, mine ? 2.8 : 0.5).setY((mine ? 2.15 : 1.72) - r), r, r * 2, w ? k : ease(c.rose / 0.6), t); }
+    // A ship's door slams shut behind them, and holds for a breath.
+    c.door = w?.kind === 'steel' && p.t <= w.s ? 1.15 : Math.max(0, c.door - dt);
+    if (c.door) { const big = i === own ? 1.75 : 1.4; sp.lay('door', i, p.id, past(seen, i === own ? 2.2 : 0.55).setY(i === own ? -0.35 : -0.3), big, big * 1.85, w && p.t <= w.s ? 1 : ease(c.door / 0.4), t, 0, w && p.t <= w.s ? k ** 2.4 : 1); }
     c.wing = w?.kind === 'rise' ? 0.75 : Math.max(0, c.wing - dt);
     if (c.wing && i !== own) { const at = past(ac, 0.32); at.y -= 0.72; sp.lay('wings', i, p.id, at, 1.75, 1.9, ease(c.wing / 0.35), t, 0, w ? ease(p.t / 9) : 1); }
     // The count hangs behind whoever's in front of you, whichever of you is being counted.

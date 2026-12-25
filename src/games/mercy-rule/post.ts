@@ -15,12 +15,14 @@ export interface Lens {
   burst: THREE.Vector2;
   /** 0..1: fighters lifted out of the yard behind them: they're brighter and richer, it's darker. */
   pop: number;
+  /** The yard goes dark and quiet, so all there is to look at is the one in front of you. */
+  hush: number;
   /** Huge letters behind the fighters (`sign.ts`), and how big: 0 for none, 1 as tall as the picture. Only shown on paint. */
   sign: THREE.Texture | null; signSize: number;
   /** What's over the floor: where, and how dark a shadow it throws on the paint (x, z, 0 to 1). */
   under: THREE.Vector3[];
   /** Where the middle of them is across the screen, 0 to 1. */
-  signX: number;
+  signAt: THREE.Vector2;
   /** 0..1: the fighters turned to ink on paper. */
   ink: number;
   /** 0..1: speed lines closing in from the edges. */
@@ -47,7 +49,7 @@ export interface Lens {
 }
 
 export class Post {
-  readonly lens: Lens = { paint: 0, paintAt: 3, burst: new THREE.Vector2(0.5, 0.5), sign: null, signSize: 0, under: Array.from({ length: 6 }, () => new THREE.Vector3()), signX: 0.5, pop: 0, ink: 0, lines: 0, ca: new THREE.Color(1, 0, 0), cb: new THREE.Color(1, 1, 0), cd: new THREE.Color(0, 0, 0), shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
+  readonly lens: Lens = { paint: 0, paintAt: 3, burst: new THREE.Vector2(0.5, 0.5), sign: null, signSize: 0, under: Array.from({ length: 6 }, () => new THREE.Vector3()), signAt: new THREE.Vector2(0.5, 0.575), pop: 0, hush: 0, ink: 0, lines: 0, ca: new THREE.Color(1, 0, 0), cb: new THREE.Color(1, 1, 0), cd: new THREE.Color(0, 0, 0), shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
   private rt!: THREE.WebGLRenderTarget;
   private ao!: THREE.WebGLRenderTarget;
   private aoB!: THREE.WebGLRenderTarget;
@@ -75,7 +77,7 @@ export class Post {
       gl_FragColor = vec4( pow( clamp( 1. - o * .36, 0., 1. ), 1.35 ), -c.z / 30., 0., 1. ); }`);
   private aoS = pass({ t: { value: null }, dir: { value: new THREE.Vector2() } }, `varying vec2 vUv; uniform sampler2D t; uniform vec2 dir;
     void main() { vec4 c = texture2D( t, vUv ); float s = c.r, w = 1.; for ( int i = -3; i <= 3; i ++ ) if ( i != 0 ) { vec4 q = texture2D( t, vUv + dir * float( i ) ); float k = exp( - abs( q.g - c.g ) * 400. ); s += q.r * k; w += k; } gl_FragColor = vec4( s / w, c.g, 0., 1. ); }`);
-  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) }, iv: { value: new THREE.Matrix4() }, paint: { value: 0 }, paintAt: { value: 3 }, ink: { value: 0 }, lines: { value: 0 }, burst: { value: this.lens.burst }, pA: { value: this.lens.ca }, pB: { value: this.lens.cb }, pD: { value: this.lens.cd }, letters: { value: null }, signSize: { value: 0 }, signX: { value: 0.5 }, under: { value: this.lens.under }, pop: { value: 0 } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt; uniform mat4 iv; uniform float paint, paintAt, ink, lines; uniform vec3 pA, pB, pD; uniform vec2 burst; uniform sampler2D letters; uniform float signSize, signX, pop; uniform vec3 under[ 6 ]; ${NOISE}
+  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) }, iv: { value: new THREE.Matrix4() }, paint: { value: 0 }, paintAt: { value: 3 }, ink: { value: 0 }, lines: { value: 0 }, burst: { value: this.lens.burst }, pA: { value: this.lens.ca }, pB: { value: this.lens.cb }, pD: { value: this.lens.cd }, letters: { value: null }, signSize: { value: 0 }, signAt: { value: this.lens.signAt }, hush: { value: 0 }, under: { value: this.lens.under }, pop: { value: 0 } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt; uniform mat4 iv; uniform float paint, paintAt, ink, lines; uniform vec3 pA, pB, pD; uniform vec2 burst; uniform sampler2D letters; uniform float signSize, pop, hush; uniform vec2 signAt; uniform vec3 under[ 6 ]; ${NOISE}
     float ramp( float a, float x ) { float w = max( fwidth( x ), .004 ); return smoothstep( a - w, a + w, x ); }
     float n1( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * .1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
     vec3 agx( vec3 c ) { const mat3 A = mat3( .842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104 ); c = A * max( c, 0. ); c = clamp( ( log2( max( c, 1e-10 ) ) + 12.47393 ) / 16.5, 0., 1. );
@@ -99,9 +101,9 @@ export class Post {
       if ( useAo > .5 ) col *= mix( 1., texture2D( ao, vUv ).r, .85 );
       if ( useBloom > .5 ) { vec3 b = texture2D( bloom, vUv ).rgb; col += b * ( .085 + drama * .05 ); }
       col *= expo * mix( 1.06, .66, smoothstep( 4.6, 9., lin( vUv ) ) ); col = mix( col, tint * 1.6, flash * .85 );
-      col *= mix( 1., mix( .84, 1.16, hero ), pop );
+      col *= mix( 1., mix( .84 - .56 * hush, 1.16, hero ), pop );
       float l = dot( col, vec3( .2126, .7152, .0722 ) );
-      col = mix( vec3( l ), col, 1.08 + pop * ( hero * .08 - .06 ) - hurt * .45 - drama * .22 ); col *= mix( vec3( 1. ), vec3( .80, .95, 1.20 ), drama * .6 );
+      col = mix( vec3( l ), col, 1.08 + pop * ( hero * .08 - .06 ) - hurt * .45 - drama * .22 - hush * ( 1. - hero ) * .75 ); col *= mix( vec3( 1. ), vec3( .80, .95, 1.20 ), drama * .6 );
       float v = smoothstep( .95, .18, sqrt( r2 ) * ( 1. + drama * .35 ) ); col *= mix( .42, 1., v );
       float e = smoothstep( .10, .42, r2 + ( n1( floor( vUv * 6. ) ) - .5 ) * .01 ); col = mix( col, vec3( .16, .003, .002 ) * ( .5 + l ), e * hurt * ( .62 + .16 * sin( time * 5.2 ) ) );
       col = agx( col );
@@ -112,7 +114,7 @@ export class Post {
         if ( paint > .001 ) { float s1 = vn( vec3( u3.xy * 3.1, R * 1.5 - time * 1.5 ) ), s2 = vn( vec3( u3.xy * 10.5, R * 2.4 - time * 2.6 ) ), s3 = vn( vec3( u3.xy * 34., R * 3.2 - time * 3.2 ) ), v3 = s1 * .52 + s2 * .33 + s3 * .15;
         vec4 wp = iv * vec4( vec3( vUv, z ) * 2. - 1., 1. ); vec2 o1 = 1.3 / res; float zl = min( lin( vUv ), min( min( lin( vUv + vec2( o1.x, 0. ) ), lin( vUv - vec2( o1.x, 0. ) ) ), min( lin( vUv + vec2( 0., o1.y ) ), lin( vUv - vec2( 0., o1.y ) ) ) ) ), far = max( smoothstep( paintAt - .06, paintAt + .06, zl ), 1. - smoothstep( .012, .03, wp.y / wp.w ) );
         vec3 bg = mix( pD, pD * 2.2 + pB * .10, ramp( .36, v3 ) ); bg = mix( bg, pB, ramp( .47, v3 ) ); bg = mix( bg, pA, ramp( .555, v3 ) ); bg = mix( bg, vec3( 1., .97, .90 ), ramp( .715, v3 ) ); bg *= mix( 1.08, .52, smoothstep( .2, 1.15, R ) );
-        if ( signSize > .001 ) { vec2 su = ( vUv - vec2( signX, .575 ) ) * vec2( res.x / res.y, 1. ) / ( signSize * vec2( 1.6, 1. ) ), sh = su + vec2( -.012, .022 ); vec3 g = texture2D( letters, su + .5 ).rgb * step( max( abs( su.x ), abs( su.y ) ), .5 );
+        if ( signSize > .001 ) { vec2 su = ( vUv - signAt ) * vec2( res.x / res.y, 1. ) / ( signSize * vec2( 1.6, 1. ) ), sh = su + vec2( -.012, .022 ); vec3 g = texture2D( letters, su + .5 ).rgb * step( max( abs( su.x ), abs( su.y ) ), .5 );
           float under = texture2D( letters, vec2( .5 - sh.x, sh.y + .5 ) ).b * step( max( abs( sh.x ), abs( sh.y ) ), .5 );
           bg = mix( bg, pD, max( under, smoothstep( .75, .2, length( su ) ) * .5 ) ); bg = mix( bg, pA * ( .92 + .16 * s2 ), g.b ); bg = mix( bg, pD * .4, max( g.g, g.r ) ); bg = mix( bg, vec3( 1., .98, .94 ), g.r ); }
         float ground = 1. - smoothstep( .012, .03, wp.y / wp.w );
@@ -178,7 +180,7 @@ export class Post {
     f.blur.value = Math.min(1, 0.5 / 60 / Math.max(dt, 0.004)) * L.blur;
     f.shock.value = L.shock; f.hurt.value = L.hurt; f.drama.value = L.drama; f.flash.value = L.flash; f.black.value = L.black; f.focus.value = L.focus; f.focusAt.value = L.focusAt;
     f.nf.value.set(cam.near, cam.far);
-    f.iv.value.copy(M2); f.paint.value = L.paint; f.paintAt.value = L.paintAt; f.ink.value = L.ink; f.lines.value = L.lines; f.letters.value = L.sign; f.signSize.value = L.sign ? L.signSize : 0; f.signX.value = L.signX; f.pop.value = L.pop;
+    f.iv.value.copy(M2); f.paint.value = L.paint; f.paintAt.value = L.paintAt; f.ink.value = L.ink; f.lines.value = L.lines; f.letters.value = L.sign; f.signSize.value = L.sign ? L.signSize : 0; f.pop.value = L.pop; f.hush.value = L.hush;
     this.draw(this.final, null);
   }
 

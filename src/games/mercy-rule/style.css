@@ -49,7 +49,7 @@
 /* Big words */
 .mercy-rule .mr-center { --c: var(--yellow); --d: var(--red); --k: #0b0c0f; position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; padding-bottom: 14vh; }
 .mercy-rule .mr-center.ko { place-content: start center; padding-top: 5vh; }
-.mercy-rule .mr-center.low { place-content: end center; padding-bottom: 15vh; }
+.mercy-rule .mr-center.low { place-content: end center; padding-bottom: max(15vh, 118px); }
 .mercy-rule .mr-big { position: relative; isolation: isolate; font: 900 clamp(60px, 15vw, 210px)/.84 'MR Display', Impact, sans-serif; letter-spacing: -.012em; text-transform: uppercase; opacity: 0; transition: opacity .2s; transform: rotate(-4deg) skewX(-9deg); color: #fff; -webkit-text-stroke: .055em #08090b; paint-order: stroke fill; padding: 0 .25em; }
 .mercy-rule .mr-word { display: inline-block; white-space: nowrap; } .mercy-rule .mr-word + .mr-word { margin-left: .22em; } .mercy-rule .mr-big i { display: inline-block; font-style: normal; }
 .mercy-rule .mr-big::before, .mercy-rule .mr-big::after { content: ''; position: absolute; z-index: -1; -webkit-mask: var(--stroke) center / 100% 100% no-repeat; mask: var(--stroke) center / 100% 100% no-repeat; }
@@ -58,7 +58,7 @@
 .mercy-rule .mr-big.on { opacity: 1; } .mercy-rule .mr-big.on i { animation: mr-slam .2s cubic-bezier(.2, 1.5, .4, 1) both; } .mercy-rule .mr-big.on::after { animation: mr-wipe .16s ease-out both; } .mercy-rule .mr-big.on::before { animation: mr-wipe .22s .05s ease-out both; }
 @keyframes mr-slam { from { transform: scale(2.3) translateY(-.18em); opacity: 0; } }
 @keyframes mr-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-.mercy-rule .mr-big.hot { font-size: clamp(80px, 20vw, 290px); } .mercy-rule .mr-big.ko { font-size: clamp(110px, min(26vw, 46vh), 420px); } .mercy-rule .mr-big.ko.long { font-size: clamp(64px, min(17vw, 34vh), 280px); } .mercy-rule .mr-big.who { font-size: clamp(56px, 11vw, 170px); } .mercy-rule .mr-big.calm { --c: #cfe2ea; --d: #5d8ba0; } .mercy-rule .mr-big.super { font-size: clamp(44px, 9.6vw, 140px); margin-bottom: -7vh; }
+.mercy-rule .mr-big.hot { font-size: clamp(80px, 20vw, 290px); } .mercy-rule .mr-big.ko { font-size: clamp(110px, min(26vw, 46vh), 420px); } .mercy-rule .mr-big.ko.long { font-size: clamp(64px, min(17vw, 34vh), 280px); } .mercy-rule .mr-big.who { font-size: clamp(56px, 11vw, 170px); } .mercy-rule .mr-big.who.line { font-size: clamp(34px, 5.6vw, 88px); transform: translateY(9vh); } @media (min-aspect-ratio: 6/5) { .mercy-rule .mr-big.who.line { transform: translate(-17vw, 9vh); } } .mercy-rule .mr-big.calm { --c: #cfe2ea; --d: #5d8ba0; } .mercy-rule .mr-big.super { font-size: clamp(44px, 9.6vw, 140px); margin-bottom: -7vh; }
 .mercy-rule .mr-sub { font-size: clamp(18px, 2vw, 27px); font-weight: 600; min-height: 1.4em; margin-top: .5em; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
 /* Combos */
 .mercy-rule .mr-combo { position: absolute; isolation: isolate; left: max(40px, 5vw); top: 30%; padding: 6px 60px 12px 26px; opacity: 0; transform: translateX(-40px) rotate(-5deg); transition: opacity .16s, transform .16s; }

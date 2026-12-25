@@ -21,9 +21,9 @@ First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
   sash, scarf, apron), `post.ts` (camera look), `looks.ts` (skin, hair, cloth), `quality.ts` (Low to Ultra).
 - Everything a fighter is made of goes through `marked()` (`looks.ts`), so the last pass knows which spots are fighters: they stay
   sharp and outlined while the cage behind them smears. A new material on a fighter needs it too.
-- `sign.ts` paints the giant letters (a knockout, or the name of a super on its last blow); `post.ts` puts them behind the fighters, in
+- `sign.ts` paints the giant letters (a knockout, a super's name, who's walking in or has won, round calls, PARRY and BREAK: `cry` in `world.ts`); `post.ts` puts them behind the fighters, in
   their colours. A super that's landing keeps the paint up until that last blow, which is seen from the side (`shot` 'side').
-- `spirits.ts` is what abilities call up, painted: the bell, the church window, flames, wings, the count of cuts, the torn picture, and
+- `spirits.ts` is what abilities call up, painted: the bell, the church window, flames, wings, the count of cuts, the torn picture, feathers, ball lightning, the ship's door, and
   `Ghost` (a second, simpler body that steps out of somebody: a soul, or an afterimage). `Relics.call()` decides who sees what where.
   They're cut out (not see-through) and marked like fighters, so they stay on top of the paint. They must never hide a face for long.
 - Anything that glows uses `LIGHT` (`ink.ts`), never three's `AdditiveBlending`: that one also adds to the channel that says what's a fighter.

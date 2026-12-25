@@ -1,5 +1,5 @@
-// What an ability calls up, painted: a bell, a church window, flames, wings, a count of cuts, a torn picture, somebody's
-// soul. Flat colour with hard edges and a dark line round it, the same hand as the brush strokes in ink.ts. They're cut out
+// What an ability calls up, painted: a bell, a church window, flames, wings, a count of cuts, a torn picture, feathers,
+// lightning in a ball, a ship's door, somebody's soul. Flat colour with hard edges and a dark line round it, the same hand as the brush strokes in ink.ts. They're cut out
 // rather than see-through, so they stand in the cage properly: things pass in front of them and behind them.
 
 import * as THREE from 'three';
@@ -9,20 +9,25 @@ import type { FighterId } from './roster.ts';
 const V = () => new THREE.Vector3();
 const A = V(), M = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0), Q = new THREE.Quaternion();
 
-export type Card = 'fire' | 'rose' | 'arch' | 'tally' | 'static' | 'streak' | 'wings';
-const KIND: Record<Card, number> = { fire: 0, rose: 1, arch: 2, tally: 3, static: 4, streak: 5, wings: 6 };
+export type Card = 'fire' | 'rose' | 'arch' | 'tally' | 'static' | 'streak' | 'wings' | 'ball' | 'plume' | 'tail' | 'door';
+const KIND: Record<Card, number> = { fire: 0, rose: 1, arch: 2, tally: 3, static: 4, streak: 5, wings: 6, ball: 7, plume: 8, tail: 9, door: 10 };
+/** How many of each there can be at once (one for each fighter, unless it says otherwise). */
+const MANY: Partial<Record<Card, number>> = { fire: 4, ball: 8, plume: 8, tail: 8 };
 
 /** Turns "how far inside the shape" (d) into paint: dark at the very edge, then colour. */
 const OUT = /* glsl */ `
   void ink_( float d, vec3 c, float line ) { float w = max( fwidth( d ), .0015 ) * 1.1, al = smoothstep( -w, w, d ); if ( al < .02 ) discard;
     c = mix( vec3( .012, .008, .016 ), c, smoothstep( line - w, line + w, d ) ); gl_FragColor = vec4( c, al > .97 ? 4. : al ); }`;
 
-const VERT = /* glsl */ `uniform float kind; varying vec2 vP; varying float vS;
+const VERT = /* glsl */ `uniform float kind, go; uniform vec3 from; varying vec2 vP; varying float vS;
   void main() { mat4 m = modelMatrix; vS = 0.; vP = position.xy;
     #ifdef USE_INSTANCING
       m = modelMatrix * instanceMatrix; vS = float( gl_InstanceID ) * 1.37 + 1.;
     #endif
     vec4 w; if ( kind > 1.5 && kind < 2.5 ) { vP = uv; w = m * vec4( position, 1. ); }
+    else if ( kind > 6.5 && kind < 8.5 ) { vP.y = vP.y * 2. - 1.; vec3 r = vec3( viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0] ), u = vec3( viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1] ); vec2 q = vP * vec2( length( m[0].xyz ), length( m[1].xyz ) ); float c = cos( go ), s = sin( go );
+      w = vec4( m[3].xyz + r * ( c * q.x - s * q.y ) + u * ( s * q.x + c * q.y ), 1. ); } // flat to the picture, and turning
+    else if ( kind > 8.5 && kind < 9.5 ) { vec3 b = m[3].xyz, o = mix( from, b, vP.y ), side = normalize( cross( b - from + vec3( 0., 1e-4, 0. ), cameraPosition - o ) ); w = vec4( o + side * position.x * length( m[0].xyz ) * min( 1., distance( o, cameraPosition ) / 1.1 ), 1. ); } // drawn out behind something thrown
     else { vec3 o = m[3].xyz, f = cameraPosition - o; f.y = 0.; f /= max( length( f ), 1e-3 ); w = vec4( o + vec3( f.z, 0., -f.x ) * position.x * length( m[0].xyz ) + vec3( 0., 1., 0. ) * position.y * length( m[1].xyz ), 1. ); } // always square on to the eye
     gl_Position = projectionMatrix * viewMatrix * w; }`;
 
@@ -50,6 +55,22 @@ const FRAG = /* glsl */ `uniform float kind, t, k, n, go; uniform vec3 cA, cB, c
       float d = min( .62 + b * .36 - abs( p.x + ( a - .5 ) * .3 ), .5 - abs( fract( p.y * rows ) - .5 ) + .04 ); if ( b < .16 || cell < .10 ) discard; vec3 c = cell > .80 ? white : cell > .58 ? cA : cell > .38 ? cB : cell > .24 ? vec3( .30, .32, .36 ) : cD * .6; ink_( d - gone, c, .02 ); }
     else if ( kind < 5.5 ) { // something heavy came down here
       float y = p.y, h = vn( vec3( p.x * 6. + y * .8, y * 3. + t * 3., 1. ) ) * .6 + vn( vec3( p.x * 19. - y, y * 6. + t * 5., 4. ) ) * .4, d = .95 * pow( 1. - y, .55 ) - abs( p.x ) - ( h - .34 ) * ( .5 + 1.5 * y ) - gone * ( .3 + h ); ink_( d, h > .66 ? white : h > .46 ? cA : cB, .05 ); }
+    else if ( kind > 9.5 ) { // a watertight door, in two halves
+      vec2 q = vec2( abs( p.x ) - ( 1. - go ) * .95, p.y * 2. - 1. ); if ( q.x < 0. ) discard; float h = vn( vec3( p * vec2( 5., 26. ), 5. ) ), d = min( min( .80 - q.x, .94 - abs( q.y ) ), ( 1.52 - q.x - abs( q.y ) ) * .7 ), e = min( d, q.x + .02 ), r = length( q );
+      vec3 c = mix( cD * 1.1, cD * 1.1 + cB * .13, step( .50, h ) ); if ( abs( abs( q.y ) - .12 - q.x * .82 ) < .05 && e > .15 ) c = h > .46 ? cB : cB * .7; if ( d < .15 ) { vec2 g = fract( q * vec2( 5., 5.32 ) ) - .5; c = h > .42 ? cB : cB * .7; if ( length( g ) < .20 ) c = vec3( .012, .008, .016 ); if ( length( g + vec2( .02, -.03 ) ) < .13 ) c = cA; } if ( abs( d - .15 ) < .013 ) c = vec3( .012, .008, .016 );
+      if ( q.x < .12 ) c = fract( ( q.y + q.x ) * 4.5 ) < .5 ? white * vec3( 1., .82, .35 ) : cD * .5; if ( abs( q.x - .12 ) < .010 ) c = vec3( .012, .008, .016 );
+      float wl = min( abs( r - .30 ) - .045, max( min( q.x, abs( q.y ) ) - .028, r - .30 ) ); if ( r < .37 && wl > .0 && wl < .016 ) c = vec3( .012, .008, .016 ); if ( wl < 0. ) c = h > .5 ? white : cA; if ( r < .09 ) c = white;
+      ink_( min( d, q.x + .012 ) - smoothstep( 0., 1., gone ) * ( .2 + 1.1 * vn( vec3( p * vec2( 4., 3. ), 7. ) ) ), c, .018 ); }
+    else if ( kind > 8.5 ) { // paint drawn out behind something thrown
+      float y = p.y, h = vn( vec3( p.x * 5., y * 3. - t * 4., vS ) ) * .55 + vn( vec3( p.x * 15., y * 5. - t * 7., 4. ) ) * .45, d = .78 * pow( y, .7 ) - abs( p.x ) - ( h - .34 ) * ( 1.5 - y ) - gone * .8; ink_( d, h > .64 ? white : h > .44 ? cA : cB, .07 ); }
+    else if ( kind > 7.5 ) { // a feather, thrown like a knife
+      float y = p.y, x = p.x - .34 * y * y + .12, ax = abs( x ), h = vn( vec3( x * 3., y * 7., 2. ) ), b = y * 4.6 - ax * 2.6 + ( x > 0. ? .37 : 0. ), row = floor( b ), f = fract( b ), split = step( .42, ih( vec3( row, x > 0. ? 1. : 2., 3. ) ) );
+      float wd = .60 * ( 1. - pow( abs( y ), 4. ) ) * smoothstep( -.80, -.25, y ) * ( .86 + .14 * h ) - split * .42 * smoothstep( .70, .98, f ), d = wd - ax; if ( y < 0. ) d = max( d, .06 + .02 * y - ax );
+      vec3 c = b * .22 + h * .35 > .72 ? cB : cA; if ( f < .13 && ax > .10 && y > -.7 ) c = cA * vec3( .42, .25, .3 ); if ( ax < .05 ) c = white; ink_( d - gone, c, .05 ); }
+    else if ( kind > 6.5 ) { // lightning, rolled into a ball
+      float f = floor( t * 20. ), r = length( p ), a = atan( p.y, p.x ) / 6.2832 + .5, u = a * 13., i = floor( u ), s1 = ih( vec3( i, f, 1. ) ), s2 = ih( vec3( mod( i + 1., 13. ), f, 1. ) ), d = .33 + .20 * mix( s1, s2, fract( u ) ) - r, core = d; 
+      for ( int j = 0; j < 6; j ++ ) { float s = float( j ), b = 6.2832 * ( ( s + ih( vec3( s, f, 5. ) ) ) / 6. ), q = r * 7. + s * 3.1, zig = ( mix( ih( vec3( floor( q ), s, f ) ), ih( vec3( floor( q ) + 1., s, f ) ), fract( q ) ) - .5 ) * .30 * smoothstep( .2, .6, r ); vec2 v = vec2( cos( b ), sin( b ) ); if ( dot( p, v ) > 0. ) d = max( d, .062 * ( 1.02 - r ) + .010 - abs( dot( p, vec2( -v.y, v.x ) ) - zig ) - step( .99, r ) ); }
+      ink_( d - gone * .4, core > .15 ? ( vn( vec3( p * 7. + f * 3.1, 2. ) ) > .64 ? mix( cA, white, .35 ) : white ) : core > .065 ? cA : core > .0 ? cB : d > .028 ? white : cA, .017 ); }
     else { // wings
       vec2 u = vec2( abs( p.x ), p.y * 1.15 - .42 ); float d = -1., e, id = 0., al = 0.;
       for ( int i = 0; i < 9; i ++ ) { float f = float( i ) / 8., a = mix( 1.12, -.62, f ) * ( .35 + .65 * go ) + .1 * sin( t * 9. ) * ( 1. - f ), l = mix( .98, .42, f * f ) * ( .45 + .55 * go ); vec2 v = vec2( cos( a ), sin( a ) ), r = vec2( .05, .05 - f * .13 ); float q = seg( u, r, r + v * l, e ), m = ( .085 * smoothstep( 1.02, .72, e ) + .02 ) * ( .55 + .45 * smoothstep( 0., .3, e ) ) - q; if ( m > .0 || m > d && d < 0. ) { d = m; id = f; al = e; } } // each feather lies over the last
@@ -95,8 +116,8 @@ export class Spirits {
 
   constructor() {
     const quad = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0), drum = new THREE.CylinderGeometry(1, 1, 1, 56, 1, true).translate(0, 0.5, 0);
-    for (const c of Object.keys(KIND) as Card[]) for (const who of c === 'fire' ? [0, 1, 2, 3] : [0, 1]) {
-      const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, alphaToCoverage: true, blending: THREE.NoBlending, vertexShader: VERT, fragmentShader: FRAG, uniforms: { kind: { value: KIND[c] }, t: { value: 0 }, k: { value: 0 }, n: { value: 0 }, go: { value: 1 }, cA: { value: new THREE.Color() }, cB: { value: new THREE.Color() }, cD: { value: new THREE.Color() } } });
+    for (const c of Object.keys(KIND) as Card[]) for (const who of Array(MANY[c] ?? 2).keys()) {
+      const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, alphaToCoverage: true, blending: THREE.NoBlending, vertexShader: VERT, fragmentShader: FRAG, uniforms: { kind: { value: KIND[c] }, t: { value: 0 }, k: { value: 0 }, n: { value: 0 }, go: { value: 1 }, from: { value: V() }, cA: { value: new THREE.Color() }, cB: { value: new THREE.Color() }, cD: { value: new THREE.Color() } } });
       const m = c === 'fire' ? new THREE.InstancedMesh(quad, mat, FLAMES) : new THREE.Mesh(c === 'arch' ? drum : quad, mat);
       m.frustumCulled = false; m.visible = false;
       this.group.add(m); this.cards.set(c + who, { m, u: mat.uniforms, used: false });
@@ -125,11 +146,11 @@ export class Spirits {
   private tint(u: Record<string, THREE.IUniform>, id: FighterId) { const [a, b, d] = PAINT[id]; u.cA.value.copy(colour(a, 1.35)); u.cB.value.copy(colour(b, 1.35)); u.cD.value.setHex(d); }
 
   /** `k`: how much of it is there, 0 to 1. `n` and `go`: a count, and how far its last stroke (or a wing's spread) has got. */
-  lay(c: Card, who: number, id: FighterId, at: THREE.Vector3, wide: number, tall: number, k: number, t: number, n = 0, go = 1) {
+  lay(c: Card, who: number, id: FighterId, at: THREE.Vector3, wide: number, tall: number, k: number, t: number, n = 0, go = 1, from?: THREE.Vector3) {
     const x = this.cards.get(c + who)!;
     if (k < 0.02) return;
     x.used = true; this.tint(x.u, id);
-    x.u.k.value = Math.min(1, k); x.u.t.value = t; x.u.n.value = n; x.u.go.value = go;
+    x.u.k.value = Math.min(1, k); x.u.t.value = t; x.u.n.value = n; x.u.go.value = go; if (from) x.u.from.value.copy(from);
     x.m.position.copy(at); x.m.scale.set(wide, tall, c === 'arch' ? wide : 1);
   }
 

@@ -147,13 +147,6 @@ const SILK = loose(
    p = at + ( fall * t * .30 + side * ( sin( w ) * wave + position.x * .013 * ( 1. - .3 * t ) * ( .45 + .55 * abs( cos( w * .5 + t * 2. ) ) ) ) + away * cos( w * 1.3 ) * wave ) * big; vL = .42 + .58 * abs( cos( w * .5 + t * 2.4 ) );`,
   `float e = smoothstep( 1., .82, abs( vP.x ) ) , gold = smoothstep( .60, .66, abs( vP.x ) ) * .8 + smoothstep( .90, .92, vP.y ); if ( vP.y > .97 - .05 * abs( vP.x ) ) discard; vec3 c = mix( vec3( .62, .012, .03 ), vec3( .80, .42, .05 ), min( 1., gold ) ); gl_FragColor = vec4( c * vL * ( .55 + .45 * e ), 1. );`,
   { transparent: false, depthWrite: true, blending: THREE.NoBlending });
-// A ball of lightning: a white heart, and threads of it feeling their way outwards.
-export const ORB = loose(
-  `p = at + ( vec3( viewMatrix[0].x, viewMatrix[1].x, viewMatrix[2].x ) * position.x + vec3( viewMatrix[0].y, viewMatrix[1].y, viewMatrix[2].y ) * position.y ) * .40 * big;`,
-  `float r = length( vP ), a = atan( vP.y, vP.x ), tick = floor( uTime * 18. ), v = 0.; vec2 u = vP / max( r, 1e-3 ); if ( r > 1. ) discard;
-   for ( int i = 0; i < 9; i ++ ) { float k = float( i ), b = ( k + ih( vec3( k, floor( uTime * 6. + k * .37 ), 2. ) ) ) * .698, reach = .45 + .55 * ih( vec3( k, tick, 5. ) ), bend = ( vn( vec3( r * 6., tick * 1.3, k ) ) - .5 ) * 1.5 * r, d = abs( mod( a - b - bend + 9.42478, 6.28319 ) - 3.14159 ) * r; v += ( smoothstep( .030, .0, d ) * 2.6 + .012 / ( .015 + d ) * .5 ) * smoothstep( reach, reach * .7, r ) * smoothstep( .08, .2, r ); }
-   float skin = vn( vec3( u * 3., uTime * 5. ) ), core = smoothstep( .30 + .05 * skin, .12, r ), halo = exp( -r * 4.2 ) * smoothstep( 1., .6, r );
-   gl_FragColor = vec4( vec3( .30, 1.35, 3.1 ) * ( v + halo * 2.6 ) + vec3( 5., 7.5, 9. ) * core * ( .8 + .4 * skin ), core * .6 );`);
 const strip = (n: number) => new THREE.PlaneGeometry(2, 1, 1, n).translate(0, 0.5, 0);
 function hung(mat: THREE.ShaderMaterial, y: number, l: Loose, seed: number, n = 1, z = 0): THREE.Mesh {
   const m = new THREE.Mesh(strip(n), mat);
