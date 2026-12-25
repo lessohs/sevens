@@ -160,11 +160,15 @@ export class Actor {
     mixPose(this.pose, this.tmp, w);
 
     // ---- where the body is
+    let want = Math.atan2(at.fx, at.fz);
+    // Someone suddenly behind you: the body is seen to come round quicker than the rules turn it, so a parry is never made facing away.
+    const foe = s.p[1 - i];
+    if (foe && ROUND.has(p.st)) { const off = wrap(Math.atan2(foe.x - at.x, foe.z - at.z) - want); if (Math.abs(off) > 0.6) want += off - Math.sign(off) * 0.6; }
     // Knocked round from behind: the body whips round quickly instead of being suddenly back to front.
-    const want = Math.atan2(at.fx, at.fz), turned = wrap(want - this.yaw);
+    const turned = wrap(want - this.yaw);
     if (Math.hypot(at.x - this.last.x, at.z - this.last.z) > 0.7) this.twist = 0; else if (Math.abs(turned) > 0.5) this.twist = wrap(this.twist - turned);
     this.yaw = want;
-    if (!frozen) this.twist *= Math.exp(-15 * dt);
+    if (!frozen || p.st === 'parry') this.twist *= Math.exp(-15 * dt);
     const g = this.group, yaw = want + this.twist, shake = frozen && (p.st === 'hit' || p.st === 'stagger' || p.st === 'air' || p.st === 'crumple' || p.st === 'bstun') ? Math.sin(s.stop * 2.6) * 0.012 : 0;
     g.position.set(at.x + shake, at.y * 0.8, at.z - shake);
     g.quaternion.setFromAxisAngle(UP, yaw);
@@ -427,6 +431,7 @@ const EDGE: [string, number, number][] = [['head', 0.14, 0.08], ['pelvis', 0.12,
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const HEAD = /^(head(_\d+)?$|eye_|teeth|tongue|lashes|hair|braid_|beard|moustache|tie_|studs)/;
 
+const ROUND = new Set(['free', 'blk', 'duck', 'parry']);
 function twistOf(q: THREE.Quaternion, axis: THREE.Vector3, out: THREE.Quaternion) {
   const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
   out.set(axis.x * d, axis.y * d, axis.z * d, q.w);
