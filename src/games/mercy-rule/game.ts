@@ -58,7 +58,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   hud.root.classList.add('mr-hide');
 
   let world: World | null = null, dead = false, raf = 0, last = 0, acc = 0, fight: Fight | null = null, paused = false, screen: HTMLElement | null = null, back: (() => void) | null = null;
-  let auto = 2, slowFrames = 0, frames = 0, beat = 0, party: Party | null = null, lesson = -1, lessonN = 0, lessonWait = 0, dummy = 'stand', dummyT = 0, stuck = 0, ladder: { id: FighterId; at: number; foes: FighterId[] } | null = null, token = 0;
+  let auto = 2, slowFrames = 0, slowRun = 0, frames = 0, beat = 0, party: Party | null = null, lesson = -1, lessonN = 0, lessonWait = 0, dummy = 'stand', dummyT = 0, stuck = 0, ladder: { id: FighterId; at: number; foes: FighterId[] } | null = null, token = 0;
   // A sensible start; it steps down by itself if the machine can't keep up.
   if (matchMedia('(pointer: coarse)').matches) auto = 0; else if ((navigator.hardwareConcurrency ?? 4) <= 4) auto = 1;
   const quality = (): Quality => LEVELS[set.quality < 0 ? auto : set.quality];
@@ -266,8 +266,10 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
     // Can't keep up? Draw a little less.
     if (set.quality < 0 && auto > 0 && !document.hidden && now - was < 600) {
       // Counted in time, not frames, so the slowest machines don't wait the longest for help.
-      frames += Math.max(1, (now - was) / 17); if (now - was > 24) slowFrames += Math.max(1, (now - was) / 17);
-      if (frames >= 150) { if (slowFrames > 75) { auto--; w.setQuality(quality()); size(); } frames = slowFrames = 0; }
+      const t = (now - was) / 17;
+      frames += Math.max(1, t); if (t > 1.4) { slowFrames += t; slowRun++; }
+      // One long pause (loading a fighter) is not a slow machine: it takes a good few slow frames.
+      if (frames >= 150 && (slowRun >= 16 || slowFrames <= frames / 2 || frames > 900)) { if (slowRun >= 16 && slowFrames > frames / 2) { auto--; w.setQuality(quality()); size(); } frames = slowFrames = slowRun = 0; }
     }
   }
   const onHide = () => { audio.suspend(document.hidden); last = performance.now(); if (document.hidden && fight && fight.mode !== 'attract' && !fight.roll && input.active && !paused) pause(); };

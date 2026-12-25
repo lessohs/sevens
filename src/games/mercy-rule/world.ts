@@ -264,6 +264,9 @@ export class World {
       // Turning the head takes a moment, even when they're suddenly behind you.
       const to = B.copy(this.aim).sub(eye), yaw = Math.atan2(-to.x, -to.z), pitch = Math.atan2(to.y, Math.hypot(to.x, to.z)), most = 15 * dt, off = Math.atan2(Math.sin(yaw - this.head.y), Math.cos(yaw - this.head.y));
       this.head.y = cut ? yaw : this.head.y + clamp(off, -most, most);
+      // A neck only goes so far: past that you'd be looking at your own back.
+      const front = ac.facing + Math.PI, neck = Math.atan2(Math.sin(this.head.y - front), Math.cos(this.head.y - front));
+      this.head.y = front + clamp(neck, -1.05, 1.05);
       this.head.x = cut ? pitch : this.head.x + clamp(pitch - this.head.x, -most, most);
       // Looking down bends the neck: the eyes come forward over the chest, and nobody stares straight at their own collar.
       this.head.x = Math.max(this.head.x, -0.82);
@@ -372,6 +375,14 @@ export class World {
   }
 
   dispose() {
+    // Pictures shared by every visit (three.js keeps one of its own) remember who drew them, which would keep this whole game in memory.
+    this.stage.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const x of Array.isArray(m) ? m : m ? [m] : []) {
+        const u = (this.renderer.properties.get(x) as { uniforms?: Record<string, { value: unknown }> }).uniforms;
+        for (const v of Object.values(u ?? {})) if (v?.value instanceof THREE.Texture) v.value.dispose();
+      }
+    });
     for (const a of this.cache.values()) void a.then((x) => x.dispose()).catch(() => {});
     this.fx.dispose();
     this.post.dispose();

@@ -238,6 +238,8 @@ export class Actor {
 
   private yaw = 0;
   private twist = 0;
+  /** Which way the body is turned right now. */
+  get facing() { return this.yaw + this.twist; }
   hitFlash(k = 1) { this.flash = k; }
 
   /** Turns a bone in the world by q, keeping its children attached. */
