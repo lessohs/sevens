@@ -1,6 +1,8 @@
 // The heads-up display. Numbers sit in the corners where your eyes can find them without leaving the road; anything
 // about a target is drawn on the target; anything you did well arrives in the middle for half a second and goes.
 
+import { gapAt, type Gap } from '../core/assist.ts';
+import { TUTORIAL } from '../core/course.ts';
 import * as THREE from 'three';
 import { BOSSES, foeDef, type BossId } from '../core/foes.ts';
 import { clamp, damp, fmtDelta, fmtInt, fmtTime } from '../core/math.ts';
@@ -36,6 +38,9 @@ const LESSONS: Lesson[] = [
   { at: 2700, until: 3500, act: 'roll', text: 'ROLL TO DEFLECT', done: (r) => r.rollT > 0 },
   { at: 4500, until: 5600, act: 'missile', text: 'MISSILES', done: (r) => r.rack < r.kit.rack },
 ];
+
+/** Seconds of warning for an ordinary obstacle. */
+const SAY = { ahead: 0.95 } as const;
 
 export class Hud {
   readonly root = el('div', 'cx-hud');
@@ -888,6 +893,9 @@ export class Hud {
   }
 
   /** "HOP", "DIVE" and the like, when a villain's attack needs it. */
+  /** Say what's coming (the road signs' setting). */
+  signs = true;
+  private gap: Gap = { x: 0, w: 0 };
   private hazard(run: Run): [string, string, string] | null {
     const g = GLYPH[this.controls.device];
     if (run.state !== 'go' || run.overT > 0) return null;
@@ -905,6 +913,23 @@ export class Hud {
         if (it.kind === 'pillar' && Math.abs(it.x) > 3) {
           if (run.items[i + 1]?.s === it.s) return ['gap', 'THE GAP', '▶ ◀'];
           return it.x > 0 ? ['l', 'GO LEFT', '◀◀'] : ['r', 'GO RIGHT', '▶▶'];
+        }
+      }
+    // Everything else on the road, with about a second to do it in: which move, and which way round a wall. (Set pieces,
+    // above, and villains, below, always say; this goes with the road signs, once a first run's own lessons are over.)
+    if (this.signs && !(run.tutorial && run.s < TUTORIAL.end))
+      for (let i = run.cursor; i < run.items.length; i++) {
+        const it = run.items[i];
+        const d = it.s - run.s;
+        if (d < 5 || run.gone[i]) continue;
+        if (d > run.v * SAY.ahead) break;
+        const over = Math.abs(it.x - run.x) < it.w + 1.8;
+        // Already doing it: nothing to say.
+        if (it.kind === 'low' && over && !run.air) return ['hop', 'HOP', g.hop];
+        if (it.kind === 'beam' && over && !run.diving) return ['dive', 'DIVE', g.dive];
+        if ((it.kind === 'pillar' || it.kind === 'laser') && over && gapAt(run, i, 0, run.x, 0, this.gap)) {
+          const to = Math.min(this.gap.x + this.gap.w, Math.max(this.gap.x - this.gap.w, run.x));
+          if (Math.abs(to - run.x) > 1) return to < run.x ? ['l', 'GO LEFT', '◀◀'] : ['r', 'GO RIGHT', '▶▶'];
         }
       }
     for (const b of run.bodies) {

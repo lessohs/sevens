@@ -3,6 +3,7 @@
 // what's near.
 
 import * as THREE from 'three';
+import { gapAt, SIGN_Y, signOf, type Gap } from '../core/assist.ts';
 import { BEAM_Y, LOW_H } from '../core/course.ts';
 import type { Run } from '../core/run.ts';
 import { drop, FALL, type Scenes } from './scenes.ts';
@@ -68,6 +69,19 @@ const SKINS: Record<WorldId, Skin> = {
 };
 const LIT = (c: string, g: number): Look => ({ c, glow: g, rough: 0.4 });
 
+/** One colour, one meaning, in every world: yellow is hop it, blue is get under it, green is the way through. */
+const HOP = '#ffcf1a';
+const DIVE = '#2f7bff';
+const GO = '#3dff6e';
+export const SIGNS = {
+  /** Seconds ahead they appear, and metres from the obstacle they've gone. */
+  ahead: 2.6, gone: 9,
+  /** A strip of road is laid in pieces this long, so it follows a bend. */
+  piece: 15, lane: 11, mark: 9,
+  /** They grow with distance, so they read the same size from far off. */
+  grow: 0.027, most: 6.2,
+} as const;
+
 /** Glowing see-through things share a shader; `kind` picks the drawing. */
 function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.AdditiveBlending) {
   return skyMaterial(shared, {
@@ -128,6 +142,12 @@ function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.A
           // Gone by the time it's in the lens: a ring you're inside is just a white screen.
           al *= smoothstep(9., 34., length(vP - cameraPosition));
           c = vI.rgb * (smoothstep(w, 0., abs(r - .95)) * 2.6 + smoothstep(.5, .95, r) * step(r, .95) * .22 * vn2(vec2(an * 24., r * 9. - uTime * 8.))) * al;
+        #elif KIND == 10
+          // A strip painted in light: a bright line down each side and arrows running along it.
+          vec2 q = vec2(abs(uv.x - .5) * 2., uv.y); float wide = vS.x, ed = (1. - q.x) * wide * .5;
+          float cell = min(3.4, wide * .5), cx = abs(fract(m.x / cell) - .5) * 2.; if (wide < 9.) cx = q.x * 1.1;
+          float k = fract(m.y / 5. - cx * .32 - uTime * 2.6), ch = smoothstep(.5, .56, k) * smoothstep(.96, .9, k) * smoothstep(1.02, .9, cx);
+          c = vI.rgb * (ch * 2.1 + .13 + smoothstep(.34, .2, abs(ed - .3)) * 3.) * al;
         #endif
         #if KIND == 5
           gl_FragColor = vec4(c, a);
@@ -154,7 +174,13 @@ export class Props {
   private f = newFrame();
   private warn = new THREE.Color();
   private safe = new THREE.Color();
-  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'hoop' | 'bubble' | 'sparrow' | 'chunk', Pool>;
+  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'hoop' | 'bubble' | 'sparrow' | 'chunk' | 'up' | 'down' | 'strip', Pool>;
+  /** Show the way past things (Settings, and never in a replay). */
+  signs = true;
+  private gap: Gap = { x: 0, w: 0 };
+  private hop = new THREE.Color(HOP);
+  private dive = new THREE.Color(DIVE);
+  private go = new THREE.Color(GO);
   readonly mat: THREE.MeshStandardMaterial;
 
   constructor(mats: Materials, shared: Shared, world: WorldId) {
@@ -190,17 +216,17 @@ export class Props {
       // Four metres of hurdle: a wedge of armour with a burning top edge.
       low: P(mk((k) => {
         k.box(3.96, LOW_H - 0.35, 1.5, S.body, 0, (LOW_H - 0.35) / 2, 0, { b: 0.16, tz: 0.45 });
-        k.box(4, 0.32, 0.55, LIT(S.warn, 4.5), 0, LOW_H - 0.2, 0, { b: 0.1 });
-        for (const x of [-1.3, 0, 1.3]) k.box(0.55, 1.1, 0.12, LIT(S.warn, 1.8), x, 0.95, 0.72, { b: 0.03, rz: 0.55, rx: -0.2 });
+        k.box(4, 0.32, 0.55, LIT(HOP, 4.5), 0, LOW_H - 0.2, 0, { b: 0.1 });
+        for (const x of [-1.3, 0, 1.3]) k.box(0.55, 1.1, 0.12, LIT(HOP, 1.8), x, 0.95, 0.72, { b: 0.03, rz: 0.55, rx: -0.2 });
         k.both(() => k.box(0.3, LOW_H + 0.1, 1.7, S.trim, 1.86, LOW_H / 2, 0, { b: 0.08, tz: 0.5 }));
       }), 60),
       // Four metres of overhead gantry, its belly lit as a line to get under.
       beam: P(mk((k) => {
         k.box(3.98, 3.4, 3, S.body, 0, BEAM_Y + 2.1, 0, { b: 0.35 });
-        k.box(4, 0.3, 2.2, LIT(S.warn, 5), 0, BEAM_Y + 0.22, 0, { b: 0.08 });
+        k.box(4, 0.3, 2.2, LIT(DIVE, 5), 0, BEAM_Y + 0.22, 0, { b: 0.08 });
         k.box(4, 0.7, 3.5, S.trim, 0, BEAM_Y + 3.9, 0, { b: 0.15 });
         k.box(3.4, 1.5, 0.4, S.dark, 0, BEAM_Y + 2.1, 1.5, { b: 0.1 });
-        for (const x of [-1.1, 0, 1.1]) k.box(0.5, 1.0, 0.1, LIT(S.warn, 2.4), x, BEAM_Y + 2.1, 1.74, { b: 0.03, rz: -0.55 });
+        for (const x of [-1.1, 0, 1.1]) k.box(0.5, 1.0, 0.1, LIT(DIVE, 2.4), x, BEAM_Y + 2.1, 1.74, { b: 0.03, rz: -0.55 });
         k.both(() => k.box(0.35, 5, 0.5, S.trim, 1.6, BEAM_Y + 6.4, 0, { b: 0.08, rz: 0.24 }));
         k.box(3.98, 0.6, 1.4, S.dark, 0, BEAM_Y + 9, 0, { b: 0.15 });
       }), 60),
@@ -334,6 +360,10 @@ export class Props {
         });
       }), 2),
       bubble: E(new THREE.SphereGeometry(1, 28, 20), 7, 14),
+      // Up over it, or down under it: two fat chevrons on a dark backing, so they read against any sky.
+      up: P(mk((k) => arrows(k, HOP, 1)), 8, mat, false),
+      down: P(mk((k) => arrows(k, DIVE, -1)), 8, mat, false),
+      strip: E(plane(), 10, 150),
     };
   }
 
@@ -402,6 +432,7 @@ export class Props {
           break;
       }
     }
+    if (this.signs && (run.state === 'go' || run.state === 'intro')) this.point(run, far);
     for (const b of run.bodies) {
       if (!b.alive || b.s < run.s - 25) continue;
       const live = b.t >= b.arm;
@@ -441,15 +472,50 @@ export class Props {
           break;
         }
         case 'shock':
-          if (b.t > b.arm - 0.25) for (let j = 0; j < 2; j++) p.shock.add(this.place(run, b.s + j * 1.4, 0, 1.7 + j * 0.6, b.w * 2, 3.4 + j * 1.2, 1), w.r, w.g, w.b, live ? 1 - j * 0.45 : 0.3);
+          if (b.t > b.arm - 0.25) for (let j = 0; j < 2; j++) p.shock.add(this.place(run, b.s + j * 1.4, 0, 1.7 + j * 0.6, b.w * 2, 3.4 + j * 1.2, 1), this.hop.r, this.hop.g * 0.85, this.hop.b, live ? 1 - j * 0.45 : 0.3);
           break;
         case 'sweep':
-          p.blade.add(this.place(run, b.s, 0, BEAM_Y + 6, b.w * 2.4, 12, 1), 1, 0.35, 0.3, live ? 1 : grow * 0.35);
+          p.blade.add(this.place(run, b.s, 0, BEAM_Y + 6, b.w * 2.4, 12, 1), 0.25, 0.5, 1, live ? 1 : grow * 0.35);
           break;
         default:
       }
     }
     for (const q of this.pools) q.end();
+  }
+
+  /** The signs: an arrow over each barrier and a strip of road that says when, and a lit lane through each wall. */
+  private point(run: Run, far: number) {
+    const p = this.p;
+    const see = Math.min(far, Math.max(300, run.v * SIGNS.ahead));
+    let from = run.x;
+    let last = -1e9;
+    for (let i = run.cursor; i < run.items.length; i++) {
+      const it = run.items[i];
+      const ds = it.s - run.s;
+      if (ds > see) break;
+      // A set piece marks its own road.
+      if (ds < SIGNS.gone || run.gone[i] || it.scene >= 0) continue;
+      const come = Math.min(1, (see - ds) / 50);
+      const kind = signOf(it.kind);
+      if (kind) {
+        const up = kind === 1;
+        const reach = Math.max(0, it.w - 3);
+        const x = Math.min(it.x + reach, Math.max(it.x - reach, run.x));
+        const k = Math.min(SIGNS.most, Math.max(1, ds * SIGNS.grow)) * come;
+        (up ? p.up : p.down).add(this.place(run, it.s - (up ? 0 : 4), x, (up ? SIGN_Y.low : SIGN_Y.beam) + (k - 1) * 3.1, k));
+        const c = up ? this.hop : this.dive;
+        for (let j = 0; j < SIGNS.mark; j++) this.lay(run, it.s - 12 - SIGNS.piece * (j + 0.5), it.x, it.w * 2 - 3, c, come * 0.75);
+      } else if ((it.kind === 'pillar' || it.kind === 'laser') && it.s - last >= 4) {
+        last = it.s;
+        if (!gapAt(run, i, 0, from, 0, this.gap)) continue;
+        const g = this.gap;
+        from = Math.min(g.x + g.w, Math.max(g.x - g.w, from));
+        for (let j = 0; j < SIGNS.lane; j++) this.lay(run, it.s + SIGNS.piece * (0.5 - j), from, 5.4, this.go, come);
+      }
+    }
+  }
+  private lay(run: Run, s: number, x: number, w: number, c: THREE.Color, a: number) {
+    if (s > run.s + 4) this.p.strip.add(this.place(run, s, x, 0.12, w, SIGNS.piece, 1, -Math.PI / 2, 0, 0), c.r, c.g, c.b, a);
   }
 
   /** One of a set piece's obstacles: falling into place, or down. */
@@ -489,6 +555,17 @@ export class Props {
     for (const q of this.pools) q.dispose();
     for (const m of this.own) m.dispose();
     this.group.removeFromParent();
+  }
+}
+
+function arrows(k: Kit, c: string, way: 1 | -1) {
+  const chev = (w: number, t: number, y: number): [number, number][] => {
+    const pts: [number, number][] = [[-w, y - w * 0.62], [0, y + w * 0.38], [w, y - w * 0.62], [w, y - w * 0.62 + t], [0, y + w * 0.38 + t], [-w, y - w * 0.62 + t]];
+    return way > 0 ? pts : pts.map(([a, b]) => [a, -b] as [number, number]).reverse();
+  };
+  for (const y of [-0.75, 0.75]) {
+    k.plate(chev(2.05, 1.12, y - 0.16), 0.2, { c: '#07090f', rough: 0.9 }, 0, 0, -0.14);
+    k.plate(chev(1.8, 0.78, y), 0.16, LIT(c, 3.4), 0, 0, 0.06);
   }
 }
 

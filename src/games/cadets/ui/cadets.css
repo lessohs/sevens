@@ -117,6 +117,8 @@
 .cadets .cx-pips i{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;background:var(--ink)}.cadets .cx-pips .gone{opacity:0}
 .cadets .cx-warn{position:absolute;left:50%;top:auto;bottom:13%;transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .1s;padding:10px 26px;background:linear-gradient(90deg,#ff5a2600,#c8300ad8 18% 82%,#ff5a2600)}
 .cadets .cx-warn.on{opacity:1}
+.cadets .cx-warn[data-k=hop]{background:linear-gradient(90deg,#ffcf1a00,#ffcf1aee 18% 82%,#ffcf1a00);color:#14100a;text-shadow:none}.cadets .cx-warn[data-k=dive]{background:linear-gradient(90deg,#2f7bff00,#1f63eaee 18% 82%,#2f7bff00)}
+.cadets .cx-warn[data-k=l],.cadets .cx-warn[data-k=r],.cadets .cx-warn[data-k=gap]{background:linear-gradient(90deg,#18b84800,#0f8f38ee 18% 82%,#18b84800)}
 .cadets .cx-warn b{display:block;font-size:clamp(28px,4.4vw,54px)}.cadets .cx-warn span{font:700 13px/1.2 var(--read);letter-spacing:.06em}
 .cadets .cx-warn[data-k=flip]{top:14%;background:linear-gradient(90deg,#8a3df000,#6a22c8d8 18% 82%,#8a3df000)}
 .cadets .cx-teach{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;padding:12px 24px;background:var(--glass);opacity:0;transition:opacity .2s;white-space:nowrap}
