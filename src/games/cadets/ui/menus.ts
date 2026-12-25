@@ -538,7 +538,8 @@ export class Menus {
     const h = this.host;
     const s = h.save;
     const tall = innerHeight > innerWidth;
-    h.viewAt('craft', tall ? 0 : 0.17, tall ? -0.24 : 0);
+    // Clear of the list: on a phone held sideways that takes up more of the screen.
+    h.viewAt('craft', tall ? 0 : innerHeight < 480 ? 0.235 : 0.17, tall ? -0.24 : 0);
     const list = el('div', 'cx-list');
     const tabs = el('div', 'cx-tabs');
     const draw = () => {
