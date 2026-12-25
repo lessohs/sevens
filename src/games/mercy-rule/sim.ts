@@ -120,7 +120,7 @@ export const SUPER = 100;
 const PUSH = 4, LEAP = 4.5, FALL = 12.5, SPENT = 60, FEET = 7;
 export const LANDED = 200;
 /** Which rules a player's copy of the game has. Two different ones can't fight each other online: raise it whenever anything here changes. */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 const rootLen = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
@@ -224,7 +224,7 @@ function startMove(s: State, i: number, k: MoveKey, ev: Ev[]) {
   if (k === 'sup') {
     p.meter = 0;
     p.safe = Math.max(p.safe, m.s - 2);
-    s.stop = 30;
+    s.stop = 50;
     ev.push({ k: 'super', who: i });
   }
   ev.push({ k: 'move', who: i, mv: k });

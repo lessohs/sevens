@@ -95,12 +95,13 @@ export async function loadModel(id: FighterId): Promise<Model> {
     if (n === 'teeth') return new THREE.MeshPhysicalMaterial({ map: enamel(), roughness: 0.28, specularIntensity: 0.7, envMapIntensity: 0.45 });
     if (n === 'tongue') return new THREE.MeshPhysicalMaterial({ color: 0x742c2b, roughness: 0.34, envMapIntensity: 0.45 });
     if (n === 'lashes') return lashMaterial();
-    if (n === 'hair') return hairMaterial(...HAIR[id]);
+    if (n === 'hair') return hairMaterial(state, ...HAIR[id]);
     if (n === 'rope') return cordMaterial('rope', 0x9a7c52);
     if (n === 'cord') return cordMaterial('cord', id === 'nightjar' ? 0x8c1216 : 0x1a1512);
     if (n === 'braid') return cordMaterial('braid', 0x1a1412);
     if (n === 'steel') return new THREE.MeshStandardMaterial({ color: 0x8a8782, metalness: 1, roughness: 0.38 });
     if (n === 'gold') return new THREE.MeshStandardMaterial({ color: 0xb08a4a, metalness: 1, roughness: 0.34 });
+    if (n === 'iron') return new THREE.MeshStandardMaterial({ color: 0x4a4642, metalness: 1, roughness: 0.46 });
     if (n === 'bead') return new THREE.MeshPhysicalMaterial({ color: 0x1c0c08, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.1 });
     return new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.8, side: THREE.DoubleSide });
   };

@@ -15,8 +15,12 @@ export interface SkinState {
   uNear: { value: number };
   /** Where your own head is, as the camera sees it, and how big: whatever you wear on it isn't drawn (a mask, in first person). */
   uHead: { value: THREE.Vector4 };
+  /** The light that cuts them out from the dark: their own colour from behind on one side. The other side is always cold. */
+  uRim: { value: THREE.Color };
+  /** Power running through them, 0 to 1: the edge light boils and climbs. */
+  uPower: { value: number };
 }
-export const skinState = (): SkinState => ({ uSweat: { value: 0.35 }, uHurt: { value: 0 }, uGlow: { value: 0.25 }, uTime: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 0 }, uHead: { value: new THREE.Vector4(0, 0, 0, 0) } });
+export const skinState = (): SkinState => ({ uSweat: { value: 0.35 }, uHurt: { value: 0 }, uGlow: { value: 0.25 }, uTime: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 0 }, uHead: { value: new THREE.Vector4(0, 0, 0, 0) }, uRim: { value: new THREE.Color(0, 0, 0) }, uPower: { value: 0 } });
 
 let micro: THREE.DataTexture | null = null;
 /** A small tiling texture: RG = sweat drop slope, B = drop height, A = fine skin grain. */
@@ -71,6 +75,18 @@ const BOUNCE = /* glsl */ `#include <lights_fragment_maps>
     irradiance += vec3( .86, .92, 1. ) * envMapIntensity * .8 * ( .3 + .7 * saturate( geometryNormal.z ) ) * exp( -14. * dot( reflectedLight.directDiffuse, vec3( .3, .6, .1 ) ) );
   #endif`;
 
+// The look of a fighting-game hero: creases stay dark even in full light, and two hard edge lights from behind pick out every muscle.
+// `N` is the bumpy normal; the lights sit still relative to the eye, so the outline is always drawn.
+const RIM_PARS = 'uniform vec3 uRim; uniform float uPower;\n';
+const HERO = (shade: string) => /* glsl */ `
+  float mrAO = ${shade}; reflectedLight.directDiffuse *= mix( .34, 1., smoothstep( .15, .95, mrAO ) ); reflectedLight.directSpecular *= mix( .25, 1., smoothstep( .2, .9, mrAO ) );
+  { vec3 V = normalize( vViewPosition ); float nv = saturate( dot( normal, V ) ), edge = pow( 1. - nv, 2.2 ), away = smoothstep( .35, 1.1, length( vViewPosition ) );
+    float a = saturate( dot( normal, normalize( vec3( -.80, .42, -.42 ) ) ) + .12 ), b = saturate( dot( normal, normalize( vec3( .86, .30, -.40 ) ) ) + .06 );
+    vec3 rim = uRim * smoothstep( .05, .75, a ) * ( .22 + edge * 1.5 ) * 1.5 + length( uRim ) * vec3( .42, .62, 1. ) * smoothstep( .1, .8, b ) * ( .10 + edge ) * .75;
+    float boil = .7 + .5 * sin( vViewPosition.y * 26. + uTime * 17. + sin( vViewPosition.x * 31. - uTime * 9. ) * 1.6 );
+    rim += uRim * uPower * edge * boil * 3.2;
+    reflectedLight.directSpecular += rim * mix( .3, 1., mrAO ) * ( .35 + diffuseColor.rgb * 1.1 ) * away; }`;
+
 export interface Maps {
   c: THREE.Texture;
   n?: THREE.Texture;
@@ -87,7 +103,7 @@ export function skinMaterial(maps: Maps, state: SkinState, tile: number, damage?
     Object.assign(sh.uniforms, state, { uMicro: { value: microTexture() }, uTile: { value: tile }, uGlowMap: { value: maps.e ?? null }, uDamage: { value: damage ?? null } });
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', () =>
-        `uniform sampler2D uMicro; uniform float uSweat, uHurt, uGlow, uTime, uTile, uFlash, uNear;
+        `${RIM_PARS}uniform sampler2D uMicro; uniform float uSweat, uHurt, uGlow, uTime, uTile, uFlash, uNear;
         #ifdef MR_GLOW
         uniform sampler2D uGlowMap;
         #endif
@@ -125,7 +141,7 @@ export function skinMaterial(maps: Maps, state: SkinState, tile: number, damage?
         #include <normal_fragment_maps>
         gSoftN = normalize( mix( normal, mrGeo, .8 ) );
         normal = normalize( normal + tbn * vec3( ( mrA.rg - .5 ) * 1.1 + ( mrB.rg - .5 ) * .7, 0. ) * drop + tbn * vec3( ( mrB.aa - texture2D( uMicro, vMapUv * uTile * 3.7 + vec2( .002 ) ).ar ) * .10, 0. ) * gSkin * .5 );`)
-      .replace('#include <lights_fragment_maps>', BOUNCE)
+      .replace('#include <lights_fragment_maps>', BOUNCE + HERO('texture2D( aoMap, vMapUv ).r'))
       .replace('#include <emissivemap_fragment>', /* glsl */ `
         #ifdef MR_GLOW
           float bolt = texture2D( uGlowMap, vMapUv ).r;
@@ -142,11 +158,11 @@ export function gearMaterial(maps: Maps, state?: SkinState, opts: Partial<THREE.
   const mat = new THREE.MeshStandardMaterial({ map: maps.c, normalMap: maps.n, aoMap: maps.m, roughnessMap: maps.m, metalnessMap: maps.m, roughness: 1, metalness: 1, side: THREE.DoubleSide, ...opts });
   if (state) {
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uHead: state.uHead, uGlowMap: { value: maps.e ?? null } });
+      Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uHead: state.uHead, uRim: state.uRim, uPower: state.uPower, uGlowMap: { value: maps.e ?? null } });
       sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', `uniform float uGlow, uTime, uNear; uniform vec4 uHead;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( length( vViewPosition ) < uNear || distance( - vViewPosition, uHead.xyz ) < uHead.w || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
+        .replace('void main() {', `${RIM_PARS}uniform float uGlow, uTime, uNear; uniform vec4 uHead;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( length( vViewPosition ) < uNear || distance( - vViewPosition, uHead.xyz ) < uHead.w || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
  if ( uNear > .35 && ( length( vViewPosition ) - uNear ) / .16 < fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5 ) ) discard;`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', BOUNCE);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', BOUNCE + HERO('texture2D( aoMap, vMapUv ).r'));
       if (maps.e) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'vec3 gl = texture2D( uGlowMap, vMapUv ).rgb; totalEmissiveRadiance += gl * gl * ( 1.6 + uGlow * ( 9. + 3. * sin( uTime * 31. ) ) );');
     };
     mat.customProgramCacheKey = () => `mr-gear-${maps.e ? 1 : 0}`;
@@ -233,11 +249,14 @@ export function strandTexture(): THREE.CanvasTexture {
 }
 
 /** Hair: two shifted highlights running along the strands, tinted by the vertex colour. */
-export function hairMaterial(color: THREE.ColorRepresentation, rough = 0.42): THREE.MeshStandardMaterial {
+export function hairMaterial(state: SkinState, color: THREE.ColorRepresentation, rough = 0.42): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map: strandTexture(), color, roughness: rough, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.35, vertexColors: true, envMapIntensity: 0.25 });
   m.alphaToCoverage = true;
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uRim: state.uRim, uPower: state.uPower, uTime: state.uTime });
     sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', `${RIM_PARS}uniform float uTime;\nvoid main() {`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${HERO('( .35 + .65 * vColor.r )')}`)
       .replace('#include <map_fragment>', '#include <map_fragment>\n vec2 mt = fwidth( vMapUv ) * 1024.; diffuseColor.a *= 1. + .55 * max( 0., log2( max( mt.x, mt.y ) ) );')
       .replace('#include <lights_physical_pars_fragment>', () => `vec3 gT = vec3( 0., 1., 0. ); float gShift = 0.;
         ${THREE.ShaderChunk.lights_physical_pars_fragment.replace('reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;', /* glsl */ `

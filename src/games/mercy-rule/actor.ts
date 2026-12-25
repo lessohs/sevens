@@ -8,6 +8,7 @@ import { GRIP } from './movedata.ts';
 import { POWERS } from './powers.ts';
 import { file } from './retry.ts';
 import { type FighterId, STATS } from './roster.ts';
+import { Tails } from './tails.ts';
 import { armed, B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './sim.ts';
 
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
@@ -49,10 +50,12 @@ export class Actor {
   private lean = V();
   private grip = [1, 1];
   private curl: { bone: THREE.Bone; axis: THREE.Vector3; a: number }[][] = [[], []];
-  private face: Record<string, number> = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0 };
+  private face: Record<string, number> = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0, glare: 0 };
   private blink = 2;
   private braid: { p: THREE.Vector3; o: THREE.Vector3; len: number }[] = [];
   private look = V();
+  /** Loose cloth. */
+  private readonly tails: Tails;
   private flash = 0;
   private hurt = 0;
   private stepped: (() => void) | null = null;
@@ -70,6 +73,7 @@ export class Actor {
     model.root.position.y = -this.lo;
     this.scale = (model.rest.head.y - this.lo) / 1.6;
     this.fingers();
+    this.tails = new Tails(model);
     if (model.bones.braid_0) {
       const n = Object.keys(model.bones).filter((b) => b.startsWith('braid_')).length;
       for (let i = 0; i < n; i++) { const p = model.rest[`braid_${i}`].clone(); this.braid.push({ p, o: p.clone(), len: i ? p.distanceTo(model.rest[`braid_${i - 1}`]) : 0 }); }
@@ -230,6 +234,7 @@ export class Actor {
     this.hands(name, p.arm > 0, dt);
     this.twists();
     if (this.braid.length) this.swing(frozen ? 0 : dt);
+    this.tails.update(frozen ? dt * 0.06 : dt);
 
     // ---- skin and face
     const low = 1 - p.hp / STATS[p.id].hp;
@@ -239,6 +244,7 @@ export class Actor {
     state.uTime.value += dt;
     this.flash = damp(this.flash, 0, 14, dt);
     state.uFlash.value = this.flash;
+    state.uPower.value = damp(state.uPower.value, p.mv === 'sup' && p.st === 'atk' ? 1 : p.st === 'cast' ? 0.8 : p.arm || p.fast ? 0.45 : p.meter >= 100 ? 0.22 : 0, 8, dt);
     state.uGlow.value = damp(state.uGlow.value, p.id !== 'blackout' ? 0 : 0.2 + (p.meter / 100) * 0.7 + (p.fast ? 1.4 : 0) + (p.arm ? 0.6 : 0) + (p.st === 'cast' ? 1.6 : 0) + (p.st === 'atk' && p.mv && moveOf(p.id, p.mv).zap ? 2.4 : 0) + (p.st === 'thr' ? 2 : 0), 10, dt);
     this.mood(p, name, dt);
 
@@ -392,7 +398,7 @@ export class Actor {
       const k = s ? 'r' : 'l', h = B['hand_' + k];
       v1.copy(R['hand_' + k]).sub(R['lowerarm_' + k]).normalize();
       twistOf(h.quaternion, v1, q1);
-      h.quaternion.slerp(q1, 0.82 * clamp((this.grip[s] - 0.4) / 0.4, 0, 1));
+      h.quaternion.slerp(q1, 0.8 + 0.12 * clamp((this.grip[s] - 0.4) / 0.4, 0, 1));
       this.grip[s] = damp(this.grip[s], full && (s || this.model.id !== 'anvil') ? 1 : s && this.point > 0.3 ? 0.12 : g[s], 14, dt);
       const w = this.grip[s];
       const done = new Set<THREE.Bone>();
@@ -411,7 +417,7 @@ export class Actor {
   }
 
   private mood(p: P, name: string, dt: number) {
-    const f = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0 };
+    const f = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0, glare: 0 };
     const low = p.hp / STATS[p.id].hp < 0.35;
     if (p.st === 'hit' || p.st === 'stagger' || p.st === 'crumple' || p.st === 'thrown') f.pain = 1;
     else if (p.st === 'air') { f.pain = 0.6; f.open = 0.6; } else if (p.st === 'atk' || p.st === 'thr') f.rage = p.t < moveLen(moveOf(p.id, p.mv || 'l1')) * 0.7 ? (moveOf(p.id, p.mv || 'l1').d > 60 ? 1 : 0.65) : 0.3;
@@ -419,8 +425,8 @@ export class Actor {
     else if (p.st === 'bstun') f.pain = 0.6;
     else if (p.st === 'ko') { f.open = 0.5; f.blink = 0.8; } else if (p.st === 'dizzy') { f.open = 0.45; f.blink = 0.45; f.pain = 0.2; } else if (p.st === 'down') f.pain = 0.8;
     else if (p.st === 'win') f.smirk = 0.8;
-    else if (name === 'intro') f.smirk = p.id === 'blackout' ? 0.6 : 0.2;
-    else { f.rage = 0.18; f.open = low ? 0.3 + 0.2 * Math.sin(this.clock * 5) : 0; }
+    else if (name === 'intro') { f.glare = 0.8; f.smirk = p.id === 'blackout' ? 0.6 : 0.2; }
+    else { f.glare = low ? 0.7 : 1; f.open = low ? 0.3 + 0.2 * Math.sin(this.clock * 5) : 0; }
     this.blink -= dt;
     if (this.blink < 0) this.blink = 1.2 + Math.random() * 3.6;
     if (this.blink < 0.13) f.blink = 1;

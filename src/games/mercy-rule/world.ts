@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { textureLimit } from './model.ts';
 import { Actor, damp } from './actor.ts';
 import { Fx } from './fx.ts';
+import { Ink, PAINT } from './ink.ts';
 import { Post } from './post.ts';
 import type { Quality } from './quality.ts';
 import { POWERS } from './powers.ts';
@@ -30,6 +31,7 @@ export class World {
   readonly cam = new THREE.PerspectiveCamera(64, 16 / 9, 0.045, 320);
   readonly post: Post;
   readonly fx = new Fx();
+  readonly ink = new Ink();
   readonly relics = new Relics(this.fx);
   actors: Actor[] = [];
   look: Look = { fov: 64, shake: 1, blur: true, gore: true, bright: 1 };
@@ -49,6 +51,12 @@ export class World {
   private hurt = 0;
   private drama = 0;
   private flash = 0;
+  /** Seconds left of a painted-over background, of ink on paper; who's painting; speed lines; the lens punching in. */
+  private painting = 0;
+  private inking = 0;
+  private painter = 0;
+  private lines = 0;
+  private punch = 0;
   private black = 1;
   private blind = 0;
   private dark = 1;
@@ -80,7 +88,7 @@ export class World {
 
   private constructor(readonly renderer: THREE.WebGLRenderer, readonly stage: Stage, private q: Quality) {
     this.post = new Post(renderer, q);
-    stage.scene.add(this.fx.group, this.relics.group);
+    stage.scene.add(this.fx.group, this.relics.group, this.ink.mesh);
     // Your own head isn't drawn for you, but it should still throw a shadow.
     const sm = renderer.shadowMap as THREE.WebGLRenderer['shadowMap'] & { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }, orig = sm.render;
     sm.render = (l, s, c) => { const was = c.layers.mask; c.layers.enable(1); c.layers.enable(2); orig.call(sm, l, s, c); c.layers.mask = was; };
@@ -151,7 +159,7 @@ export class World {
   /** What happened in the rules this step: sparks, shakes, cuts. */
   event(e: Ev, s: State) {
     const { fx, me } = this, p = s.p, a = this.actors[e.who], o = this.actors[1 - e.who];
-    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.fade(); this.shot = null; this.lastSt = ''; } return; }
+    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.ink.clear(); this.fade(); this.shot = null; this.lastSt = ''; } return; }
     const mine = e.who === me, dir = A.set(p[e.who].fx, 0.12, p[e.who].fz).clone();
     const m = e.mv ? moveOf(p[e.who].id, e.mv) : null, at = o.mark(m?.v ?? 'H', a.chest, new THREE.Vector3());
     switch (e.k) {
@@ -160,6 +168,9 @@ export class World {
         fx.gore = this.look.gore;
         if (mine || me < 0) fx.strike(at, dir.setY(0.25), heavy, head, 1 - p[1 - e.who].hp / STATS[p[1 - e.who].id].hp + (p[e.who].id === 'nightjar' ? 0.25 : 0));
         o.hitFlash(heavy ? 0.9 : 0.5);
+        const kick = mv0(m?.v ?? 'H', p[1 - e.who].re), force = heavy ? (e.k === 'counter' ? 1.35 : 1) : e.k === 'counter' ? 0.85 : 0.42;
+        if (mine || me < 0) { this.ink.hit(at, C.copy(at).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), heavy ? 0.5 : 0.36), p[e.who].id, force, kick); if (heavy) { this.punch = 1; this.lines = Math.max(this.lines, 0.55); } }
+        else { this.painter = e.who; this.lines = Math.max(this.lines, heavy ? 1 : 0.35); }
         if (m?.zap) { fx.light(at, 0x46c8ff, 15, 0.22); fx.spray(at, UP, 24, 0x70d8ff); }
         if (mine) { this.bump(heavy ? 1.6 : 0.5, 0, (Math.random() - 0.5) * (heavy ? 1.6 : 0.6)); this.shock = Math.max(this.shock, heavy ? 0.42 : 0.12); }
         else if (me >= 0) {
@@ -174,20 +185,23 @@ export class World {
       case 'armor': fx.guard(at, dir.negate(), true); break;
       case 'block':
         fx.guard(at.lerp(B.copy(a.chest).setY(at.y), 0.28), dir.negate(), !!e.heavy);
+        if (e.heavy || mine) this.ink.put('ring', at, e.heavy ? 0.42 : 0.24, e.heavy ? 0.42 : 0.24, 0, 0.26, p[1 - e.who].id);
         if (!mine) { this.bump(-1.6, (Math.random() - 0.5) * 3, 0); this.shoveV.z += e.heavy ? 1.6 : 0.8; this.shock = Math.max(this.shock, e.heavy ? 0.4 : 0.2); } else this.bump(0.5, 0, (Math.random() - 0.5) * 2);
         break;
       case 'parry': {
         const mid = C.copy(a.chest).lerp(o.chest, 0.42).setY((a.eye.y + o.eye.y) / 2 - 0.1);
         fx.parry(mid, dir);
+        this.ink.put('ring', mid, 0.95, 0.95, 0, 0.55, p[e.who].id); this.ink.put('star', mid, 0.4, 0.4, 0, 0.16, p[e.who].id); this.ink.put('rays', mid, 1.7, 1.7, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = Math.max(this.lines, 0.7); this.punch = 1;
         this.shock = Math.max(this.shock, 0.5); this.flash = 0.05; this.hype = Math.min(1, this.hype + 0.3);
         this.bump(1.4, 0, mine ? 3 : -3);
         break;
       }
-      case 'break': fx.ring(a.chest, 1.8, 0.4, 0xff5030); fx.light(a.chest, 0xff6030, 60, 0.35); fx.spray(a.chest, UP, 40, 0xff7040); this.flash = 0.35; this.shock = 0.9; this.drama = 0.6; break;
+      case 'break': this.ink.put('ring', a.chest, 1.9, 1.9, 0, 0.6, p[e.who].id); this.ink.put('splash', a.chest, 1.5, 1.5, 0, 0.7, p[e.who].id, true); this.painter = e.who; this.lines = 1; fx.ring(a.chest, 1.8, 0.4, 0xff5030); fx.light(a.chest, 0xff6030, 60, 0.35); fx.spray(a.chest, UP, 40, 0xff7040); this.flash = 0.35; this.shock = 0.9; this.drama = 0.6; break;
       case 'tech': fx.guard(C.copy(a.chest).lerp(o.chest, 0.5), UP, true); this.bump(-2, 0, 2); break;
       case 'slam': case 'land': {
         const b = p[e.k === 'slam' ? 1 - e.who : e.who];
         fx.splash(b.x, b.z, 2.4);
+        if (e.k === 'slam') { C.set(b.x, 0.35, b.z); this.ink.put('splash', C, 1.5, 0.8, 0, 0.7, p[e.who].id); this.ink.put('rays', C, 2.2, 2.2, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = 1; this.punch = 1; }
         const self = (e.k === 'slam' ? 1 - e.who : e.who) === me;
         this.bump(self ? -9 : -2.4, 0, self ? 5 : (Math.random() - 0.5) * 2); this.shock = Math.max(this.shock, self ? 1 : 0.35);
         if (self && e.k === 'slam') { this.hurt = Math.min(1, this.hurt + 0.6); this.flash = 0.02; }
@@ -201,7 +215,7 @@ export class World {
       }
       case 'step': fx.splash(p[e.who].x, p[e.who].z, 0.8); if (e.n === 2 && e.who === me) this.shoveV.y -= 1.4; break;
       case 'jump': fx.splash(p[e.who].x, p[e.who].z, 0.6); break;
-      case 'cast': break;
+      case 'cast': this.ink.put('ring', C.copy(a.chest).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), mine && this.fp ? 1.2 : -0.35), 0.8, 0.8, 0, 0.5, p[e.who].id); break;
       case 'power': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1], c = a.chest;
         if (w.kind === 'arm') { fx.light(c, p[e.who].id === 'blackout' ? 0x46c8ff : 0xffa050, 26, 0.3); this.hype = Math.min(1, this.hype + 0.15); }
@@ -233,9 +247,9 @@ export class World {
         break;
       }
       case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); this.lastSt = ''; } break;
-      case 'super': this.drama = 1; this.hype = 1; this.setShot('face', e.who); break;
+      case 'super': this.painter = e.who; this.painting = 0.4; this.drama = 0.4; this.hype = 1; this.setShot('face', e.who); break;
       case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
-      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.8; this.flash = 0.16; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
+      case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.35; this.painter = e.who; this.painting = 1.15; this.inking = 0.85; this.punch = 1; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
       case 'mercy': this.hype = 0.6; break;
       case 'over': break;
     }
@@ -302,6 +316,8 @@ export class World {
     cam.layers.set(0);
     if (!fp) cam.layers.enable(1);
     let fov = this.look.fov;
+    this.punch = damp(this.punch, 0, 9, dt); this.lines = damp(this.lines, 0, 5.5, dt);
+    fov -= this.punch * 5 * this.look.shake;
     if (cam.aspect < 1) fov = Math.min(96, fov * 1.12);
     this.post.lens.focus = 0;
     if (fp) {
@@ -410,6 +426,20 @@ export class World {
     // Their picture is cut: not quite black, so a shape coming at you can still be made out.
     const cut = fp && P[me].dark ? 0.9 - 0.1 * Math.sin(this.time * 31) * Math.sin(this.time * 7.3) : 0;
     this.blind = damp(this.blind, cut, cut ? 16 : 5, dt);
+    // Paint: close-ups, knockouts, the select screen and the winner stand in front of their own colours instead of the yard.
+    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || (sk === 'win' && st > 0.18);
+    if (posed && this.shot) this.painter = this.shot.who;
+    this.painting = Math.max(0, this.painting - dt); this.inking = Math.max(0, this.inking - dt);
+    L.paint = damp(L.paint, posed || this.painting > 0 ? 1 : 0, posed || this.painting > 0 ? 9 : 4.5, dt); if (L.paint < 0.03 && !posed && !this.painting) L.paint = 0;
+    L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
+    L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
+    const who = P[Math.min(this.painter, P.length - 1)]?.id;
+    if (who) { const [c1, c2, c3] = PAINT[who]; L.ca.setHex(c1, THREE.LinearSRGBColorSpace); L.cb.setHex(c2, THREE.LinearSRGBColorSpace); L.cd.setHex(c3, THREE.LinearSRGBColorSpace); }
+    // "Behind" starts just past whoever's furthest from the eye, if they're in the picture at all.
+    let deep = 0; for (const [i, ac] of actors.entries()) if (sk === 'side' || sk === 'orbit' || (sk ? i === this.shot!.who : i !== me)) deep = Math.max(deep, B.copy(ac.chest).sub(this.cam.position).dot(this.cam.getWorldDirection(C)) + (sk === 'face' ? 0.55 : 0.85));
+    L.paintAt = deep || 3;
+    const show = sk === 'pose' ? 1.15 : 1;
+    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[P[i].id][0]); rm.multiplyScalar((fp && i === me ? 0.35 : 1) * show * (0.35 + 0.65 * this.dark)); });
     L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
     this.draw(dt);
   }
@@ -482,6 +512,7 @@ export class World {
     const r = this.renderer;
     r.info.reset();
     this.fx.update(dt, this.cam);
+    this.ink.update(dt);
     this.stage.update(this.time, dt, this.cam);
     r.shadowMap.autoUpdate = !this.stage.mirror(r, this.cam, []);
     this.post.render(this.stage.scene, this.cam, this.time, dt);
@@ -499,6 +530,7 @@ export class World {
     for (const a of this.cache.values()) void a.then((x) => { this.relics.drop(x); x.dispose(); }).catch(() => {});
     this.relics.dispose();
     this.fx.dispose();
+    this.ink.dispose();
     this.post.dispose();
     this.stage.dispose();
     this.renderer.dispose();
@@ -506,3 +538,5 @@ export class World {
   }
 }
 const E = new THREE.Euler(), E2 = new THREE.Euler();
+/** Which way a blow swings, as an angle on the screen, from how they're knocked: a hook sweeps across, an uppercut goes up. */
+const mv0 = (level: string, re: string) => (re === 'hl' ? 0.12 : re === 'hr' ? Math.PI - 0.12 : re === 'hb' ? Math.PI / 2 : re === 'hd' ? -Math.PI / 2 : level === 'L' ? 0.25 : Math.random() < 0.5 ? 0.6 : Math.PI - 0.6);

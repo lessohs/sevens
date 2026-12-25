@@ -1,6 +1,7 @@
 // The last steps of every picture: contact shadows, glow, motion blur, the lens, colour and film grain.
 
 import * as THREE from 'three';
+import { NOISE } from './ink.ts';
 import type { Quality } from './quality.ts';
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0., 1. ); }';
@@ -8,6 +9,14 @@ const pass = (uniforms: Record<string, { value: unknown }>, fragmentShader: stri
 
 /** What the fight does to the lens this frame; the game sets these. */
 export interface Lens {
+  /** 0..1: how much of what's behind the fighters is painted over, and how far away "behind" starts. */
+  paint: number; paintAt: number;
+  /** 0..1: the fighters turned to ink on paper. */
+  ink: number;
+  /** 0..1: speed lines closing in from the edges. */
+  lines: number;
+  /** The paint: main, second, dark. As seen on the screen, not as light. */
+  ca: THREE.Color; cb: THREE.Color; cd: THREE.Color;
   /** 0..1: how hard the picture was just shaken (colour splitting, blur from the middle). */
   shock: number;
   /** 0..1: how hurt you are (red edges, colour draining). */
@@ -28,7 +37,7 @@ export interface Lens {
 }
 
 export class Post {
-  readonly lens: Lens = { shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
+  readonly lens: Lens = { paint: 0, paintAt: 3, ink: 0, lines: 0, ca: new THREE.Color(1, 0, 0), cb: new THREE.Color(1, 1, 0), cd: new THREE.Color(0, 0, 0), shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
   private rt!: THREE.WebGLRenderTarget;
   private ao!: THREE.WebGLRenderTarget;
   private aoB!: THREE.WebGLRenderTarget;
@@ -56,7 +65,8 @@ export class Post {
       gl_FragColor = vec4( pow( clamp( 1. - o * .36, 0., 1. ), 1.35 ), -c.z / 30., 0., 1. ); }`);
   private aoS = pass({ t: { value: null }, dir: { value: new THREE.Vector2() } }, `varying vec2 vUv; uniform sampler2D t; uniform vec2 dir;
     void main() { vec4 c = texture2D( t, vUv ); float s = c.r, w = 1.; for ( int i = -3; i <= 3; i ++ ) if ( i != 0 ) { vec4 q = texture2D( t, vUv + dir * float( i ) ); float k = exp( - abs( q.g - c.g ) * 400. ); s += q.r * k; w += k; } gl_FragColor = vec4( s / w, c.g, 0., 1. ); }`);
-  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt;
+  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) }, iv: { value: new THREE.Matrix4() }, paint: { value: 0 }, paintAt: { value: 3 }, ink: { value: 0 }, lines: { value: 0 }, pA: { value: this.lens.ca }, pB: { value: this.lens.cb }, pD: { value: this.lens.cd } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt; uniform mat4 iv; uniform float paint, paintAt, ink, lines; uniform vec3 pA, pB, pD; ${NOISE}
+    float ramp( float a, float x ) { float w = max( fwidth( x ), .004 ); return smoothstep( a - w, a + w, x ); }
     float n1( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * .1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
     vec3 agx( vec3 c ) { const mat3 A = mat3( .842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104 ); c = A * max( c, 0. ); c = clamp( ( log2( max( c, 1e-10 ) ) + 12.47393 ) / 16.5, 0., 1. );
       vec3 x2 = c * c, x4 = x2 * x2; c = 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + .4298 * x2 + .1191 * c - .00232; return c; }
@@ -71,14 +81,23 @@ export class Post {
       float ca = .0004 + min( shock, 1. ) * .0016; if ( focus < .01 && ( r2 > .03 || shock > .02 ) ) { vec2 o = c * ca * smoothstep( 0., .3, r2 + shock * .2 ) * 2.; vec3 me = px( vUv ); col.r = max( 0., col.r + ( px( vUv + o ).r - me.r ) * .8 ); col.b = max( 0., col.b + ( px( vUv - o * .5 ).b - me.b ) * .8 ); }
       if ( useAo > .5 ) col *= mix( 1., texture2D( ao, vUv ).r, .85 );
       if ( useBloom > .5 ) { vec3 b = texture2D( bloom, vUv ).rgb; col += b * ( .085 + drama * .05 ); }
-      col *= expo; col = mix( col, tint * 1.6, flash * .85 );
+      col *= expo * mix( 1.06, .66, smoothstep( 4.6, 9., lin( vUv ) ) ); col = mix( col, tint * 1.6, flash * .85 );
       float l = dot( col, vec3( .2126, .7152, .0722 ) );
       col = mix( vec3( l ), col, 1.08 - hurt * .45 - drama * .22 ); col *= mix( vec3( 1. ), vec3( .80, .95, 1.20 ), drama * .6 );
       float v = smoothstep( .95, .18, sqrt( r2 ) * ( 1. + drama * .35 ) ); col *= mix( .42, 1., v );
       float e = smoothstep( .10, .42, r2 + ( n1( floor( vUv * 6. ) ) - .5 ) * .01 ); col = mix( col, vec3( .16, .003, .002 ) * ( .5 + l ), e * hurt * ( .62 + .16 * sin( time * 5.2 ) ) );
       col = agx( col );
-      col = mix( col, col * col * ( 3. - 2. * col ), .42 ); vec3 sh = vec3( .985, 1.0, 1.03 ), hi = vec3( 1.03, 1.0, .965 ); col *= mix( sh, hi, smoothstep( .1, .8, dot( col, vec3( .333 ) ) ) ); col = agxOut( col ); col = pow( col, vec3( 1.16 ) ); col = max( mix( vec3( dot( col, vec3( .2126, .7152, .0722 ) ) ), col, 1.24 ), 0. );
-      col += ( n1( gl_FragCoord.xy + fract( time ) * 317. ) - .5 ) * .035 * ( 1. - .6 * dot( col, vec3( .333 ) ) );
+      col = mix( col, col * col * ( 3. - 2. * col ), .42 ); vec3 sh = vec3( .985, 1.0, 1.03 ), hi = vec3( 1.03, 1.0, .965 ); col *= mix( sh, hi, smoothstep( .1, .8, dot( col, vec3( .333 ) ) ) ); col = agxOut( col ); col = pow( col, vec3( 1.16 ) ); col = max( mix( vec3( dot( col, vec3( .2126, .7152, .0722 ) ) ), col, 1.30 ), 0. );
+      if ( paint > .001 || ink > .001 || lines > .001 ) {
+        vec2 q2 = c * vec2( res.x / res.y, 1. ); float R = length( q2 ); vec3 u3 = vec3( q2 / max( R, 1e-4 ), 0. );
+        float s1 = vn( vec3( u3.xy * 3.1, R * 1.5 - time * 1.5 ) ), s2 = vn( vec3( u3.xy * 10.5, R * 2.4 - time * 2.6 ) ), s3 = vn( vec3( u3.xy * 34., R * 3.2 - time * 3.2 ) ), v3 = s1 * .52 + s2 * .33 + s3 * .15;
+        vec4 wp = iv * vec4( vec3( vUv, z ) * 2. - 1., 1. ); float zl = lin( vUv ), far = max( smoothstep( paintAt - .06, paintAt + .06, zl ), 1. - smoothstep( .012, .03, wp.y / wp.w ) );
+        vec3 bg = mix( pD, pD * 2.2 + pB * .10, ramp( .36, v3 ) ); bg = mix( bg, pB, ramp( .47, v3 ) ); bg = mix( bg, pA, ramp( .555, v3 ) ); bg = mix( bg, vec3( 1., .97, .90 ), ramp( .715, v3 ) ); bg *= mix( 1.08, .50, smoothstep( .15, 1.0, R ) );
+        float rev = ramp( 0., paint * 1.75 - R - .22 + ( s2 - .5 ) * .55 + ( s3 - .5 ) * .2 ) * step( .001, paint ); col = mix( col, bg, far * rev );
+        if ( ink > .001 ) { float L2 = dot( col, vec3( .30, .59, .11 ) ) + ( vn( vec3( vUv * res / 5., 3. ) ) - .5 ) * .07; vec3 two = mix( pD * .6, pA, ramp( .13, L2 ) ); two = mix( two, vec3( 1., .97, .90 ), ramp( .30, L2 ) ); col = mix( col, two, ink * ( 1. - far * rev ) ); }
+        float ln2 = ramp( .60, vn( vec3( u3.xy * 21., floor( time * 24. ) * 7.3 ) ) ) * smoothstep( .62 - lines * .22, 1.02, R + ( s3 - .5 ) * .25 ); col = mix( col, mix( vec3( 1. ), pA, .45 ), ln2 * lines * .75 );
+      }
+      col += ( n1( gl_FragCoord.xy + fract( time ) * 317. ) - .5 ) * .018 * ( 1. - .6 * dot( col, vec3( .333 ) ) );
       gl_FragColor = vec4( clamp( col, 0., 1. ) * ( 1. - black ), 1. ); }`);
 
   constructor(private r: THREE.WebGLRenderer, private q: Quality) {
@@ -135,6 +154,7 @@ export class Post {
     f.blur.value = Math.min(1, 0.5 / 60 / Math.max(dt, 0.004)) * L.blur;
     f.shock.value = L.shock; f.hurt.value = L.hurt; f.drama.value = L.drama; f.flash.value = L.flash; f.black.value = L.black; f.focus.value = L.focus; f.focusAt.value = L.focusAt;
     f.nf.value.set(cam.near, cam.far);
+    f.iv.value.copy(M2); f.paint.value = L.paint; f.paintAt.value = L.paintAt; f.ink.value = L.ink; f.lines.value = L.lines;
     this.draw(this.final, null);
   }
 
