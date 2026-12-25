@@ -11,7 +11,7 @@ import { clamp, damp, smooth } from './core/math.ts';
 import { Governor, judge, learn, ORDER, parseLearnt, Q, type Learnt, type Tier } from './core/quality.ts';
 import { LEVELS } from './core/roster.ts';
 import { Tape, trim } from './core/replay.ts';
-import { DT, Run, type Ev } from './core/run.ts';
+import { DT, Run, TEMPO, type Ev } from './core/run.ts';
 import {
   bankDaily, bankField, bankRace, bankSurvival, buy, buyLevel, ghostAt, ghostTime, loadGhost, loadSave, loadSettings, medalFor, storeGhost, storeSave, storeSettings,
   type Ghost, type Save, type Settings,
@@ -565,7 +565,7 @@ export class App implements Host {
   advance(run: Run, dt: number) {
     this.slowT = Math.max(0, this.slowT - dt);
     this.slow = damp(this.slow, this.slowT > 0 ? this.slowmo : 1, this.slowT > 0 ? 18 : 5, dt);
-    this.acc += dt * this.slow;
+    this.acc += dt * this.slow * TEMPO;
     const held = this.controls.read(run, dt);
     // A controller's restart button has just swapped the run for a new one: this one's events aren't the new one's.
     if (run !== this.run) return;
@@ -705,7 +705,7 @@ export class App implements Host {
       if (ghostAt(this.ghost, run.clock, this.ghostP)) gs = this.ghostP[0];
       if (run.state === 'go') this.gap = run.clock - ghostTime(this.ghost, run.s, this.ghostHint);
     }
-    this.view.sync(run, dt * this.slow, gs >= 0 ? this.ghostP : null);
+    this.view.sync(run, dt * this.slow * TEMPO, gs >= 0 ? this.ghostP : null);
     const v = this.view;
     this.hud.frame(run, dt, v.rig.cam, (s, x, y, o) => v.spot(s, x, y, o), this.gap, gs, run.tutorial);
   }

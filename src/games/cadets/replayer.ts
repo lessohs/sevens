@@ -6,7 +6,7 @@ import type { Sound } from './audio/sound.ts';
 import { direct, rateAt, shotAt, skip, type Cut, type Shot } from './core/director.ts';
 import { Glide } from './core/glide.ts';
 import { Player, type Tape } from './core/replay.ts';
-import { DT, type Run } from './core/run.ts';
+import { DT, TEMPO, type Run } from './core/run.ts';
 import { Guide } from './render/director.ts';
 import type { View } from './render/view.ts';
 
@@ -88,7 +88,7 @@ export class Replayer {
       this.guide.reset();
       landed = true;
     }
-    const rate = this.playing ? rateAt(this.cut, p.k) : 0;
+    const rate = this.playing ? rateAt(this.cut, p.k) * TEMPO : 0;
     this.acc += (dt * rate) / DT;
     for (let n = 0; this.acc >= 1 && n < 24; n++) {
       if (!p.done) this.glide.before(p.run);

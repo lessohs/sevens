@@ -4,7 +4,7 @@
 import { BTN } from '../../client/pad.ts';
 import type { GameApi } from '../types.ts';
 import { clamp } from './core/math.ts';
-import { type Input, newInput, type Run } from './core/run.ts';
+import { type Input, newInput, type Run, TEMPO } from './core/run.ts';
 import type { Settings } from './core/save.ts';
 
 export type Device = 'keys' | 'pad' | 'touch';
@@ -219,7 +219,7 @@ export class Controls {
         if (Number.isNaN(this.base)) this.base = this.goal = run.x * flip;
         steer = clamp((this.goal - run.x * flip - run.vx * flip * 0.05) / 3.4, -1, 1);
       }
-      this.diveT = Math.max(0, this.diveT - dt);
+      this.diveT = Math.max(0, this.diveT - dt * TEMPO);
       o.dive ||= this.diveHeld || this.diveT > 0;
     }
     o.steer = clamp(steer, -1, 1);

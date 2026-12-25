@@ -16,6 +16,12 @@ import type { TrackDef } from './tracks.ts';
 
 /** Simulation rate. Fast enough that nothing at 250 m/s skips through anything. */
 export const DT = 1 / 120;
+/**
+ * How fast the game runs against real time: the one dial for "it's too fast". Speeds, hops, rivals, villains and the race
+ * clock all slow together, so the courses, medals, best times and ghosts mean what they always did. Only what turns real
+ * seconds into the simulation's uses it (game.ts, replayer.ts, and anything timed to land with it).
+ */
+export const TEMPO = 0.8;
 
 export const FLY = {
   hover: 1.6,
@@ -317,7 +323,6 @@ export class Run {
   bossMet = false;
   /** No villain starts a big attack before this (sim time): one thing to read at a time. */
   busy = 0;
-  timeScale = 1;
   cornerI = 0;
   cornerDrift = 0;
   cornerClean = true;

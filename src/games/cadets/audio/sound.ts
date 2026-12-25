@@ -4,7 +4,7 @@
 
 import { clamp } from '../core/math.ts';
 import type { Ev, Run } from '../core/run.ts';
-import { FLY } from '../core/run.ts';
+import { FLY, TEMPO } from '../core/run.ts';
 import { Music } from './music.ts';
 
 /** Sliders are 0..1; this curve makes halfway sound like half as loud. */
@@ -294,17 +294,18 @@ export class Sound {
   private scene(id: string, what: number) {
     const wet = { wet: true };
     if (what === 1) {
-      // The sirens and the ground both start at once.
-      this.tone('sine', 34, 58, 5.5, 0.42, { attack: 3.6 });
-      this.hiss('lowpass', 120, 700, 1, 5.8, 0.42, { attack: 4.4 });
+      // The sirens and the ground both start at once. The rumbles last until it hits, however fast the game runs.
+      const k = 1 / TEMPO;
+      this.tone('sine', 34, 58, 5.5 * k, 0.42, { attack: 3.6 * k });
+      this.hiss('lowpass', 120, 700, 1, 5.8 * k, 0.42, { attack: 4.4 * k });
       if (id === 'leviathan') {
         this.tone('sine', 130, 72, 2.6, 0.3, { attack: 0.7, ...wet });
         this.tone('triangle', 196, 98, 3, 0.12, { at: 0.5, attack: 0.9, ...wet });
       } else if (id === 'colossus') {
         this.tone('sawtooth', 62, 38, 2.8, 0.26, { attack: 0.8, filter: 420, ...wet });
         this.tone('sawtooth', 94, 55, 2.4, 0.14, { at: 0.4, attack: 0.7, filter: 640, ...wet });
-      } else if (id === 'barrel') this.hiss('bandpass', 260, 900, 0.8, 5, 0.34, { attack: 3.4, ...wet });
-      else if (id === 'dreadnought' || id === 'moonstrike') this.tone('sawtooth', 300, 70, 6, 0.12, { attack: 2.4, filter: 900, ...wet });
+      } else if (id === 'barrel') this.hiss('bandpass', 260, 900, 0.8, 5 * k, 0.34, { attack: 3.4 * k, ...wet });
+      else if (id === 'dreadnought' || id === 'moonstrike') this.tone('sawtooth', 300, 70, 6 * k, 0.12, { attack: 2.4 * k, filter: 900, ...wet });
       else
         for (let i = 0; i < 3; i++) {
           // Steel under more load than it was ever meant to take.

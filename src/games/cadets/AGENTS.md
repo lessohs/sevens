@@ -44,6 +44,8 @@ the view, `action`. Nothing in `Run.step` or a frame should allocate.
   (`App.draw`) and in replays. **Anything new that moves goes in `Glide.each`**, or it will shudder against the rest. Nothing may read the leaned values into the rules.
 - Nothing is built or sent to the graphics card mid-race: `View.whole` draws one triangle of everything behind the loading card (and in Survival's white-out).
   Whatever a race can show must be in the stage's or the action's group by then.
+- `TEMPO` in `core/run.ts` is how fast the whole game runs (the owner found full speed far too fast, 24 Dec 2026). Turn that, not the speeds in `FLY`: the courses,
+  medals and saved times are all built on those. The race clock runs at the same tempo.
 - In the HUD, move things with `transform`/`translate`, never `left`/`width`.
 - No Ctrl keys: Ctrl+W closes the tab.
 
