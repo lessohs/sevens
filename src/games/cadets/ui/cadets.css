@@ -92,7 +92,7 @@
 .cadets .cx-feed div{display:flex;gap:10px;align-items:baseline;padding:4px 10px;background:#0a0f1ea8;border-right:3px solid var(--c);animation:cx-in .22s cubic-bezier(.2,.9,.3,1);transition:opacity .35s}
 .cadets .cx-feed b{font-size:16px}.cadets .cx-feed span{font:800 italic 15px/1 var(--shout);color:var(--c)}.cadets .cx-feed .go{opacity:0}
 @keyframes cx-in{from{transform:translateX(40px);opacity:0}}
-.cadets .cx-call{position:absolute;left:50%;top:61%;transform:translateX(-50%);display:flex;gap:12px;align-items:baseline;opacity:0;white-space:nowrap;transition:opacity .2s}
+.cadets .cx-call{position:absolute;left:50%;top:auto;bottom:21%;transform:translateX(-50%);display:flex;gap:12px;align-items:baseline;opacity:0;white-space:nowrap;transition:opacity .2s}
 .cadets .cx-call.on{opacity:1;animation:cx-call .28s cubic-bezier(.2,1.6,.4,1)}
 .cadets .cx-call b{font-size:clamp(20px,2.4vw,30px)}.cadets .cx-call span{font:800 italic clamp(16px,1.8vw,22px)/1 var(--shout);color:var(--gold)}
 .cadets .cx-call.good b{color:var(--good)}.cadets .cx-call.hot b{color:var(--hot)}.cadets .cx-call.bad b{color:var(--bad)}
@@ -203,7 +203,7 @@
 .cadets.tall .cx-hud[data-dev=touch] .cx-br{bottom:calc(var(--eb) + 190px);left:62px;width:104px}
 .cadets.tall .cx-hud[data-dev=touch] .cx-bl{width:41vw;bottom:calc(var(--eb) + 14px)}
 .cadets.tall .cx-card{bottom:auto;top:calc(var(--et) + 84px);max-width:calc(100% - 70px);padding:10px 34px 11px 18px}.cadets.tall .cx-card.boss{max-width:calc(100% - 40px)}.cadets.tall .cx-card span{margin-top:5px;font-size:13px}.cadets.tall .cx-hud:has(.cx-card.on) .cx-feed{opacity:0}
-.cadets.tall .cx-call{top:58%}.cadets.tall .cx-hud[data-dev=touch] .cx-warn{bottom:35%}.cadets.tall .cx-hud[data-dev=touch] .cx-draft{bottom:calc(var(--eb) + 300px)}.cadets.tall .cx-banner b{font-size:min(11.5vw,60px)}.cadets.tall .cx-banner.count b,.cadets.tall .cx-banner.go b{font-size:32vw}.cadets.tall .cx-tag{transform-origin:0 0}
+.cadets.tall .cx-hud[data-dev=touch] .cx-warn{bottom:35%}.cadets.tall .cx-hud[data-dev=touch] .cx-draft{bottom:calc(var(--eb) + 300px)}.cadets.tall .cx-banner b{font-size:min(11.5vw,60px)}.cadets.tall .cx-banner.count b,.cadets.tall .cx-banner.go b{font-size:32vw}.cadets.tall .cx-tag{transform-origin:0 0}
 .cadets.tall .cx-warn{white-space:nowrap}
 
 /* ------------------------------------------------------------------ menus */
@@ -450,3 +450,10 @@
 .cadets .cx-hud[data-dev=touch] .cx-teach b{font-size:20px}
 .cadets:not(.tall) .cx-hud[data-dev=touch] .cx-warn,.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-teach{bottom:calc(var(--eb) + 20px);white-space:normal;width:max-content;max-width:min(330px,38vw)}
 .cadets .cx-hud[data-dev=touch] .cx-br{transition:opacity .15s}.cadets:not(.tall) .cx-hud[data-dev=touch]:has(.cx-warn.on,.cx-teach.on) .cx-br{opacity:0}
+/* What you just did, clear of the craft as well: in the prompts' place upright (they never show together), beside the dial sideways. */
+.cadets .cx-call b{overflow:hidden;text-overflow:ellipsis;padding-right:4px}
+.cadets .cx-hud[data-dev=touch] .cx-call.on{animation-name:cx-say}
+.cadets.tall .cx-hud[data-dev=touch] .cx-call{left:auto;right:calc(var(--er) + 14px);bottom:calc(var(--eb) + 214px);transform:none;max-width:calc(100% - 144px)}.cadets.tall .cx-hud[data-dev=touch]:has(.cx-call.on) .cx-teach{opacity:0}
+.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-call{left:auto;right:calc(50% + 62px);bottom:calc(var(--eb) + 26px);transform:none;flex-direction:column;align-items:flex-end;gap:3px;max-width:158px}.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-call b{font-size:18px;max-width:100%}.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-call span{font-size:16px}
+@media (max-width:760px){.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-call{max-width:110px}.cadets:not(.tall) .cx-hud[data-dev=touch] .cx-call b{font-size:15.5px}}
+@media (max-height:700px) and (orientation:portrait){.cadets.tall .cx-hud[data-dev=touch] .cx-call{right:0;left:0;margin:auto;width:max-content;top:calc(var(--et) + 92px);bottom:auto;max-width:calc(100% - 40px)}}
