@@ -13,8 +13,10 @@ export interface SkinState {
   uFlash: { value: number };
   /** Cloth closer to the eye than this isn't drawn (your own collar, in first person). */
   uNear: { value: number };
+  /** Where your own head is, as the camera sees it, and how big: whatever you wear on it isn't drawn (a mask, in first person). */
+  uHead: { value: THREE.Vector4 };
 }
-export const skinState = (): SkinState => ({ uSweat: { value: 0.35 }, uHurt: { value: 0 }, uGlow: { value: 0.25 }, uTime: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 0 } });
+export const skinState = (): SkinState => ({ uSweat: { value: 0.35 }, uHurt: { value: 0 }, uGlow: { value: 0.25 }, uTime: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 0 }, uHead: { value: new THREE.Vector4() } });
 
 let micro: THREE.DataTexture | null = null;
 /** A small tiling texture: RG = sweat drop slope, B = drop height, A = fine skin grain. */
@@ -133,9 +135,9 @@ export function gearMaterial(maps: Maps, state?: SkinState, opts: Partial<THREE.
   const mat = new THREE.MeshStandardMaterial({ map: maps.c, normalMap: maps.n, aoMap: maps.m, roughnessMap: maps.m, metalnessMap: maps.m, roughness: 1, metalness: 1, side: THREE.DoubleSide, ...opts });
   if (state) {
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uGlowMap: { value: maps.e ?? null } });
+      Object.assign(sh.uniforms, { uGlow: state.uGlow, uTime: state.uTime, uNear: state.uNear, uHead: state.uHead, uGlowMap: { value: maps.e ?? null } });
       sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', `uniform float uGlow, uTime, uNear;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( length( vViewPosition ) < uNear || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
+        .replace('void main() {', `uniform float uGlow, uTime, uNear; uniform vec4 uHead;\n${maps.e ? 'uniform sampler2D uGlowMap;' : ''}\nvoid main() {\n if ( length( vViewPosition ) < uNear || distance( - vViewPosition, uHead.xyz ) < uHead.w || ( uNear > 0. && ! gl_FrontFacing && length( vViewPosition ) < 1.1 ) ) discard; // your own clothes, seen from inside
  if ( uNear > .35 && ( length( vViewPosition ) - uNear ) / .16 < fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5 ) ) discard;`);
       if (maps.e) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'vec3 gl = texture2D( uGlowMap, vMapUv ).rgb; totalEmissiveRadiance += gl * gl * ( 1.6 + uGlow * ( 9. + 3. * sin( uTime * 31. ) ) );');
     };

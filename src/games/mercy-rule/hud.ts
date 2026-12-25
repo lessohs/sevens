@@ -111,7 +111,7 @@ export class Hud {
       this.comboT0 = 1.3;
     }
     if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 1, 'super');
-    if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) this.say('Finish it', 'or show mercy: hold still', 2.4, 'blood'); else this.say('Out on your feet', `${loser} can’t lift a hand`, 2.4, 'blood'); }
+    if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) this.say('Finish it', 'or show mercy: hold still', 1.5, 'blood'); else this.say('Out on your feet', `${loser} can’t lift a hand`, 1.5, 'blood'); }
     if (e.k === 'ko') this.say('Knockout', '', 1.05, 'blood');
     if (e.k === 'finished') this.say('No mercy', '', 2.2, 'blood');
     if (e.k === 'mercy') this.say('Mercy', '', 2.2, 'calm');

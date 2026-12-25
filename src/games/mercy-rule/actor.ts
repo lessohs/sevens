@@ -86,12 +86,15 @@ export class Actor {
   /** Flips and high kicks can put your own hips right in front of your eyes: clothes nearer than that aren't drawn. */
   clear(cam: THREE.Camera, on: boolean) {
     const v = v1.setFromMatrixPosition(this.model.bones.pelvis.matrixWorld).applyMatrix4(cam.matrixWorldInverse), d = v.length(), front = clamp((-v.z / d - 0.55) / 0.27, 0, 1);
+    v2.copy(this.headAt).applyMatrix4(cam.matrixWorldInverse);
+    this.model.state.uHead.value.set(v2.x, v2.y, v2.z, this.near ? 0.19 : 0);
     this.model.state.uNear.value = Math.max(this.near, on && this.near && front > 0 ? (d - 0.06) * Math.min(1, front * 4) + front * 0.1 : 0);
   }
   /** First person: the head moves to its own layer, which your own eyes don't draw (its shadow and reflection stay). */
   headless(on: boolean) {
     for (const [n, m] of Object.entries(this.model.meshes)) if (HEAD.test(n)) m.layers.set(on ? 1 : 0);
     this.near = this.model.state.uNear.value = on ? { blackout: 0.3, cormac: 0.19, nightjar: 0.13, anvil: 0.01 }[this.model.id] : 0;
+    if (!on) this.model.state.uHead.value.w = 0;
   }
 
   private fingers() {

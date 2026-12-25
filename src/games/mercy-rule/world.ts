@@ -275,7 +275,11 @@ export class World {
       this.outside(eye, op);
       Q1.setFromEuler(this.head);
       Q2.copy(ac.headQ).multiply(FLIP);
+      Q3.copy(Q1);
       Q1.slerp(Q2, rr);
+      // Being thrown spins your head about, but whoever is doing it stays in sight.
+      const most2 = p.st === 'thrown' ? 0.34 : 0.7, turned = Q1.angleTo(Q3);
+      if (turned > most2) Q1.rotateTowards(Q3, turned - most2);
       if (cut) this.lookQ.copy(Q1); else Q1.copy(this.lookQ.rotateTowards(Q1, 20 * dt));
       const side = (this.velSide(prev, s, me)) * 0.012;
       Q3.setFromEuler(E.set(this.kick.x * 0.32, this.kick.y * 0.32, this.kick.z * 0.32 - side));
