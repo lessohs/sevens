@@ -75,6 +75,21 @@ function enamel(): THREE.DataTexture {
   t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
   return t;
 }
+/** The triangles of one strand of hair in every `n`, spread evenly over the head. A strand is whatever hangs together. */
+function thin(g: THREE.BufferGeometry, n: number): THREE.BufferAttribute {
+  const idx = g.index!.array, count = g.attributes.position.count, up = new Uint32Array(count).map((_, i) => i);
+  const top = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < idx.length; i += 3) { const a = top(idx[i]); up[top(idx[i + 1])] = a; up[top(idx[i + 2])] = a; }
+  const seen = new Int32Array(count).fill(-1), keep: number[] = [];
+  let strands = 0;
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = top(idx[i]);
+    if (seen[a] < 0) seen[a] = strands++;
+    // Scattered rather than every nth, so no comb lines show.
+    if (((seen[a] * 2654435761) >>> 16) % n === 0) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  return new THREE.BufferAttribute(count > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1);
+}
 const SMALL = /^(eye_|teeth|tongue|lash|bead)/;
 
 export async function loadModel(id: FighterId): Promise<Model> {
@@ -119,11 +134,10 @@ export async function loadModel(id: FighterId): Promise<Model> {
       meshes[o.name] = o;
     }
   });
-  const swaps: { mesh: THREE.SkinnedMesh; full: THREE.BufferGeometry; low: THREE.BufferGeometry }[] = [], hair: THREE.Mesh[] = [], shades: THREE.SkinnedMesh[] = [], flat = new THREE.MeshBasicMaterial();
+  const swaps: { mesh: THREE.SkinnedMesh; full: THREE.BufferGeometry; low: THREE.BufferGeometry }[] = [], shades: THREE.SkinnedMesh[] = [], locks: THREE.SkinnedMesh[] = [], flat = new THREE.MeshBasicMaterial();
   for (const o of Object.values(meshes)) {
     const n = Object.keys(mats).find((k) => mats[k] === o.material)!, g = o.geometry, l = light.find((q) => q.mat === n && q.count === g.index?.count);
-    if (n === 'hair') hair.push(o);
-    if (!l) continue;
+    if (!l && n !== 'hair') continue;
     const cut = (index: THREE.BufferAttribute, morphs: boolean) => {
       const c = new THREE.BufferGeometry();
       for (const [k, a] of Object.entries(g.attributes)) if (morphs || k === 'position' || k === 'normal' || k.startsWith('skin')) c.setAttribute(k, a);
@@ -131,15 +145,16 @@ export async function loadModel(id: FighterId): Promise<Model> {
       c.boundingSphere = g.boundingSphere; c.boundingBox = g.boundingBox;
       return c.setIndex(index);
     };
-    swaps.push({ mesh: o, full: g, low: cut(l.low, true) });
+    swaps.push({ mesh: o, full: g, low: cut(l ? l.low : thin(g, 2), true) });
     // Shadows come from a much simpler body that only the lamps see (layer 2).
-    const s = new THREE.SkinnedMesh(cut(l.shade, false), flat);
+    const s = new THREE.SkinnedMesh(cut(l ? l.shade : thin(g, 4), false), flat);
     s.bind(o.skeleton, o.bindMatrix);
     s.position.copy(o.position); s.quaternion.copy(o.quaternion); s.scale.copy(o.scale);
     s.castShadow = true; s.frustumCulled = false; s.layers.set(2);
     o.castShadow = false;
     o.parent!.add(s);
     shades.push(s);
+    if (!l) locks.push(s);
   }
   return {
     id, root, bones, rest, meshes, state,
@@ -151,7 +166,7 @@ export async function loadModel(id: FighterId): Promise<Model> {
     },
     detail(full) {
       for (const s of swaps) s.mesh.geometry = full ? s.full : s.low;
-      for (const h of hair) h.castShadow = full;
+      for (const h of locks) h.castShadow = full;
     },
     dispose() {
       for (const s of swaps) { s.full.dispose(); s.low.dispose(); }

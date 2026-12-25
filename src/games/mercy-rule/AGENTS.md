@@ -15,17 +15,24 @@ First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
 - `ai.ts` is the computer opponent. It sees the fight late, like a person does; difficulty changes how late.
 - `rollback.ts` is online play: your own buttons act at once, the other player's are guessed and corrected.
 - `world.ts` draws a fight from two states: `stage.ts` (arena), `actor.ts` (a fighter's body), `fx.ts` (sparks, rain
-  splashes), `post.ts` (camera look), `looks.ts` (skin, hair, cloth), `quality.ts` (Low to Ultra).
-- `hud.ts` is what's over the fight, `input.ts` keyboard, mouse and controller (no touch: the game asks for one of those), `audio.ts` every sound (all made in code).
+  splashes), `ink.ts` (brush strokes, splats and rings, and `PAINT`: each fighter's three colours), `tails.ts` (loose cloth: coat,
+  sash, scarf, apron), `post.ts` (camera look), `looks.ts` (skin, hair, cloth), `quality.ts` (Low to Ultra).
+- The painted look comes from `Lens` in `post.ts`: `paint` swaps everything behind the fighters for streaks of their colours, `ink`
+  turns the frame into ink on paper, `lines` adds speed lines. `world.ts` decides when (heavy blows, supers, knockouts, close-ups).
+- A knockout is staged in `World.frame()`: one held frame of ink, the fall from the side (`fall`), then the winner (`win`, after `WINNER` steps).
+- `hud.ts` is what's over the fight (`paint()` gives any element a fighter's colours as `--c`, `--d`, `--k`), `input.ts` keyboard, mouse and controller (no touch: the game asks for one of those), `audio.ts` every sound (all made in code).
 
 ## Changing the art
 
 Nothing in `assets/` is drawn by hand: `art/` builds it with Python (Blender's `bpy`, numpy, numba, scipy, opencv, pygltflib).
-`build.py <fighter> <folder> 2048` makes a fighter, `moves.py` the animations, `stage.py <folder> final` the arena and its light,
+`build.py <fighter> <folder> 2048` makes a fighter (`bodies.py` shapes, `muscle.py` carves the muscles, `skin.py` paints, `gear.py` dresses),
+`moves.py` the animations, `stage.py <folder> final` the arena and its light,
 `crowd.py` the crowd. Models are then squeezed with
 `gltf-transform meshopt in.glb out.glb --level high --quantize-position 14 --quantize-normal 10 --quantize-texcoord 14`.
 After packing the models, run `node art/lod.mjs <folder with the .glb files>`: it writes the `.lod` lists that slower machines and
-shadows use, and they must be made again whenever a `.glb` changes. Set `MR_DL` to the folder holding the source body and motion data.
+shadows use, and they must be made again whenever a `.glb` changes. `art/brush.py assets/art` makes the brush marks, and `node art/pictures.cjs` photographs the fighters for the posters and portraits: run it
+again when a fighter's look changes. `assets/banner.webp` (the menu's TV picture) is put together from the same pictures.
+Set `MR_DL` to the folder holding the source body and motion data.
 
 ## Credits
 

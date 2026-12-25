@@ -9,7 +9,7 @@ import type { FighterId } from './roster.ts';
 import { armed, moveOf, type Prop, type State } from './sim.ts';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const A = V(), B = V(), C = V(), D = V(), E = V(), S = V(), UP = V(0, 1, 0), Q = new THREE.Quaternion(), M = new THREE.Matrix4();
+const A = V(), B = V(), C = V(), D = V(), E = V(), S = V(), UP = V(0, 1, 0), Q = new THREE.Quaternion(), QH = new THREE.Quaternion(), QI = new THREE.Quaternion(), M = new THREE.Matrix4();
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
@@ -74,7 +74,7 @@ const FORGE: Record<FighterId, (left: boolean) => THREE.Object3D[]> = {
 const HANDS: Record<FighterId, string> = { cormac: 'lr', nightjar: 'lr', anvil: 'r', blackout: 'lr' };
 const TIP: Record<FighterId, number> = { cormac: 0.37, nightjar: 0.46, anvil: 0.61, blackout: 0.45 };
 
-interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number }[]; plate: THREE.Object3D | null; on: number; shut: number }
+interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number; up: number }[]; plate: THREE.Object3D | null; on: number; shut: number }
 
 function plate(): THREE.Object3D {
   const g = new THREE.CylinderGeometry(0.42, 0.42, 0.44, 9, 1, true, -0.38, 0.76), inner = g.clone(), rim: [THREE.BufferGeometry, number[], number[]?][] = [];
@@ -190,7 +190,7 @@ export class Relics {
       root.position.copy(al).multiplyScalar(0.075 * ac.scale).addScaledVector(back, -0.03);
       bones['hand_' + k].add(root);
       root.visible = false;
-      kit.arms.push({ root, tip, base, side: k, lean: LEAN });
+      kit.arms.push({ root, tip, base, side: k, lean: LEAN, up: 1 });
     }
     if (POWERS[id].some((w) => w.kind === 'steel')) {
       const p = plate(), fd = R.hand_l.clone().sub(R.lowerarm_l), l = fd.length(), { back } = frame('l');
@@ -221,6 +221,24 @@ export class Relics {
     return true;
   }
 
+  /** Turns a weapon in the hand just enough that it doesn't point back past its owner's neck or pass through their head. */
+  private miss(ac: Actor, root: THREE.Object3D, long: number, much: number) {
+    const hand = root.parent!, room = 0.21 * ac.scale;
+    hand.getWorldQuaternion(QH);
+    const from = A.copy(root.position).applyMatrix4(hand.matrixWorld), was = B.set(0, 1, 0).applyQuaternion(root.quaternion).applyQuaternion(QH), way = was.clone();
+    const front = V().copy(ac.eye).sub(ac.headAt), head = C.copy(ac.headAt).addScaledVector(front, 0.55).sub(from);
+    front.setY(0).normalize();
+    // A hammer may rest on a shoulder; blades and candlesticks stand up and forward.
+    const back = ac.model.id === 'anvil' ? 0 : Math.max(0, 0.1 - way.dot(front));
+    if (back) way.addScaledVector(front, back * 1.15).addScaledVector(UP, back * 1.1).normalize();
+    const along = clamp(head.dot(way), -0.3, long), off = V().copy(way).multiplyScalar(along).sub(head), gap = off.length();
+    // Straight through the middle there's no nearest side, so lean towards the front of them.
+    if (gap < room && Math.abs(along) > 0.05) way.copy(head).addScaledVector(off.normalize().addScaledVector(front, (1 - gap / room) * 0.8).normalize(), room).normalize().multiplyScalar(Math.sign(along));
+    Q.setFromUnitVectors(was, way);
+    if (much < 1) Q.slerp(QI, 1 - much);
+    root.quaternion.premultiply(QH).premultiply(Q).premultiply(QH.invert());
+  }
+
   /** `own`: whose eyes we're looking out of, so nothing goes off right in front of them (-1 for nobody). */
   update(prev: State, s: State, a: number, actors: Actor[], cam: THREE.Camera, own: number, dt: number) {
     const fx = this.fx, some = (n: number) => Math.random() < n * dt * fx.amount;
@@ -240,6 +258,8 @@ export class Relics {
         const m = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, mine = m && armed(p, m) && (m.hits || m.limb[0] === h.side), at = m?.hits ? Math.max(m.hits[0], ...m.hits.filter((x) => x <= p.t + 6)) : m?.s ?? 0;
         h.lean += ((mine ? (p.t < at - 6 ? -0.35 : p.t < at + m.a + 5 ? 1.3 : LEAN) : LEAN) - h.lean) * (1 - Math.exp(-(mine ? 26 : 12) * dt));
         h.root.quaternion.copy(h.base).multiply(Q.setFromAxisAngle(A.set(1, 0, 0), h.lean));
+        h.up += ((mine ? 0 : 1) - h.up) * (1 - Math.exp(-(mine ? 20 : 9) * dt));
+        if (i !== own) this.miss(ac, h.root, TIP[ac.model.id], h.up);
         A.setFromMatrixPosition(h.tip.matrixWorld);
         if (!was || (!on && kit.on < 0.2 && some(60))) fx.burst('spark', A, UP, 14, 2, 1, 0.006, 0.4, p.id === 'blackout' ? 0x60d0ff : 0xffb060, 3, 0.03);
         if (p.id === 'cormac') { if (some(46)) fx.burst('glow', A, UP, 1, 0.7, 0.25, 0.055, 0.28, 0xff8a30, -1.2, 0); } else if (p.id === 'blackout' && some(9)) { const b = B.copy(A).add(C.set(Math.random() - 0.5, Math.random() - 0.7, Math.random() - 0.5).multiplyScalar(0.5)).clone(), t = h.tip; fx.bolt(() => V().setFromMatrixPosition(t.matrixWorld), () => b, 0.07, 0.005); if (n) fx.burst('spark', A, UP, 3, 1.6, 1, 0.005, 0.3, 0x60d0ff, 5, 0.03); }
