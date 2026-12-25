@@ -71,7 +71,7 @@ export class Relics {
   private owed = 0;
   private spirits = new Spirits();
   /** For each fighter: their bell (t: seconds since it struck, 9 for never), wings, window, and the count against them. */
-  private calls = [0, 1].map(() => ({ bell: 9, at: V(), face: 0, wing: 0, rose: 0, door: 0, n: 0, since: 0, tally: 0 }));
+  private calls = [0, 1].map(() => ({ bell: 9, at: V(), face: 0, wing: 0, rose: 0, door: 0, arms: 0, n: 0, since: 0, tally: 0 }));
 
   constructor(private fx: Fx) {
     const flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), tube = new THREE.CylinderGeometry(1, 1, 2.6, 48, 8, true).translate(0, 1.3, 0), col: number[] = [];
@@ -127,7 +127,7 @@ export class Relics {
     }
     P.needsUpdate = true;
   }
-  clear() { this.spirits.begin(); this.spirits.end(); for (const c of this.calls) { c.bell = 9; c.wing = c.rose = c.door = c.n = c.tally = 0; } this.flown = 9; this.flock.visible = false; this.slots.forEach((s) => { this.hide(s); s.left = 0; }); this.soul.visible = false; this.soulAt = 0; }
+  clear() { this.spirits.begin(); this.spirits.end(); for (const c of this.calls) { c.bell = 9; c.wing = c.rose = c.door = c.arms = c.n = c.tally = 0; } this.flown = 9; this.flock.visible = false; this.slots.forEach((s) => { this.hide(s); s.left = 0; }); this.soul.visible = false; this.soulAt = 0; }
 
   /** Puts a fighter's weapons in their hands, out of sight until they're called for. */
   equip(ac: Actor) {
@@ -171,11 +171,12 @@ export class Relics {
     return () => { for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } };
   }
 
-  /** Where weapon `n` ends, if it's out. */
-  tip(ac: Actor, n: number, out: THREE.Vector3): boolean {
+  /** Where weapon `n` ends and where it's held, if it's out. */
+  tip(ac: Actor, n: number, out: THREE.Vector3, root: THREE.Vector3): boolean {
     const a = this.kits.get(ac)?.arms[n];
     if (!a?.root.visible) return false;
-    out.setFromMatrixPosition(a.tip.matrixWorld);
+    a.tip.updateWorldMatrix(true, false);
+    out.setFromMatrixPosition(a.tip.matrixWorld); root.setFromMatrixPosition(a.root.matrixWorld);
     return true;
   }
 
@@ -314,6 +315,9 @@ export class Relics {
     // A ship's door slams shut behind them, and holds for a breath.
     c.door = w?.kind === 'steel' && p.t <= w.s ? 1.15 : Math.max(0, c.door - dt);
     if (c.door) { const big = i === own ? 1.75 : 1.4; sp.lay('door', i, p.id, past(seen, i === own ? 2.2 : 0.55).setY(i === own ? -0.35 : -0.3), big, big * 1.85, w && p.t <= w.s ? 1 : ease(c.door / 0.4), t, 0, w && p.t <= w.s ? k ** 2.4 : 1); }
+    // What they've drawn comes up behind whoever's in front of you, crossed.
+    c.arms = w?.kind === 'arm' && p.t <= w.s ? 0.8 : Math.max(0, c.arms - dt);
+    if (c.arms) { const on = !!w && p.t <= w.s, r = i === own ? 1.55 : 1.25; sp.lay('arms', i, p.id, past(seen, i === own ? 1.7 : 0.6).setY(seen.chest.y + (i === own ? 0.1 : 0.12) - r), r, r * 2, on ? 1 : ease(c.arms / 0.3), t, WEAPON[p.id], on ? 1 - (1 - k) ** 3 : 1); }
     c.wing = w?.kind === 'rise' ? 0.75 : Math.max(0, c.wing - dt);
     if (c.wing && i !== own) { const at = past(ac, 0.32); at.y -= 0.72; sp.lay('wings', i, p.id, at, 1.75, 1.9, ease(c.wing / 0.35), t, 0, w ? ease(p.t / 9) : 1); }
     // The count hangs behind whoever's in front of you, whichever of you is being counted.
@@ -378,3 +382,5 @@ export class Relics {
   }
 }
 const STRANDS = 6, LEAN = 0.35, BIRDS = 34;
+/** Which weapon is painted behind whoever draws one (the order they're in, in spirits.ts). */
+const WEAPON: Record<FighterId, number> = { cormac: 0, nightjar: 1, anvil: 2, blackout: 3 };

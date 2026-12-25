@@ -2,6 +2,7 @@
 // your own fighter's eyes; intros, supers and endings cut away to see both.
 
 import * as THREE from 'three';
+import { Arcs } from './arcs.ts';
 import { textureLimit } from './model.ts';
 import { Actor, damp } from './actor.ts';
 import { Fx } from './fx.ts';
@@ -12,7 +13,7 @@ import type { Quality } from './quality.ts';
 import { POWERS } from './powers.ts';
 import { Relics } from './relics.ts';
 import { BIOS, type FighterId, STATS } from './roster.ts';
-import { type Ev, moveOf, type State, TECH } from './sim.ts';
+import { armed, type Ev, moveOf, type State, TECH } from './sim.ts';
 import { only, sign } from './sign.ts';
 import { loadStage, type Stage } from './stage.ts';
 
@@ -44,6 +45,7 @@ export class World {
   readonly post: Post;
   readonly fx = new Fx();
   readonly ink = new Ink();
+  readonly arcs = new Arcs();
   readonly relics = new Relics(this.fx);
   actors: Actor[] = [];
   look: Look = { fov: 64, shake: 1, blur: true, gore: true, bright: 1 };
@@ -116,7 +118,7 @@ export class World {
 
   private constructor(readonly renderer: THREE.WebGLRenderer, readonly stage: Stage, private q: Quality) {
     this.post = new Post(renderer, q);
-    stage.scene.add(this.fx.group, this.relics.group, this.ink.mesh);
+    stage.scene.add(this.fx.group, this.relics.group, this.arcs.group, this.ink.mesh);
     // Your own head isn't drawn for you, but it should still throw a shadow.
     const sm = renderer.shadowMap as THREE.WebGLRenderer['shadowMap'] & { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }, orig = sm.render;
     sm.render = (l, s, c) => { const was = c.layers.mask; c.layers.enable(1); c.layers.enable(2); orig.call(sm, l, s, c); c.layers.mask = was; };
@@ -166,9 +168,10 @@ export class World {
     only(words);
     for (const t of words) this.renderer.initTexture(sign(t));
     const r = this.renderer, to = new THREE.WebGLRenderTarget(4, 4), put = this.relics.show(list);
+    for (const m of this.arcs.meshes) m.visible = true;
     r.setRenderTarget(to); r.shadowMap.autoUpdate = true;
     r.render(this.stage.scene, this.cam);
-    r.setRenderTarget(null); to.dispose(); put();
+    r.setRenderTarget(null); to.dispose(); put(); this.arcs.clear();
     list.forEach((a, i) => a.onStep(() => this.onStep?.(i, a)));
   }
   onStep: ((who: number, a: Actor) => void) | null = null;
@@ -194,13 +197,22 @@ export class World {
   /** The walls light up from behind whoever this lands on. */
   private wave(p: State['p'], who: number, power: number) { this.stage.live.amount = Math.min(1, 0.35 + this.look.shake); this.stage.live.wave(p[who].fx, p[who].fz, power, who); }
 
+  /** What a weapon leaves where it lands: a cut, a burst of fire, a dent in the air, a web of lightning. */
+  private bite(id: FighterId, at: THREE.Vector3, heavy: boolean, angle: number) {
+    const { ink, fx } = this, r = () => Math.random() - 0.5, k = heavy ? 1 : 0.66;
+    if (id === 'nightjar') { const w = angle + 0.35 + r() * 0.7; ink.put('cut', at, 1.05 * k, 0.17 * k, w, 0.24, id); if (heavy) ink.put('cut', at, 0.95, 0.13, w + 1.4 + r() * 0.4, 0.3, id, true); }
+    else if (id === 'cormac') { ink.put('splash', at, 0.62 * k, 0.62 * k, r() * 6, 0.26, id); fx.spray(at, UP, heavy ? 34 : 14, 0xffa040); }
+    else if (id === 'anvil') { ink.put('ring', at, 1.25 * k, 1.25 * k, r() * 6, 0.34, id); ink.put('star', at, 0.46 * k, 0.46 * k, r() * 6, 0.12, id); this.shock = Math.max(this.shock, 0.8 * k); this.bump(1.4 * k, 0, r() * 2); }
+    else { ink.put('bolt', at, 0.8 * k, 0.8 * k, r() * 6, 0.24, id); fx.spray(at, UP, heavy ? 20 : 9, 0x70d8ff); }
+  }
+
   /** What happened in the rules this step: sparks, shakes, cuts. */
   event(e: Ev, s: State) {
     const { fx, me } = this, p = s.p, a = this.actors[e.who], o = this.actors[1 - e.who];
     if (this.calls && s.need <= 5) {
       if (e.k === 'fight') { this.cry('FIGHT', me, 0.6, 0); this.lines = 1; this.shock = 0.6; this.wave(p, me, 1); }
     }
-    if (!a || !o) { if (e.k === 'round') { this.said = 9; this.surge = 0; this.fx.clear(); this.ink.clear(); this.stage.live.clear(); this.fade(); this.shot = null; this.lastSt = ''; if (this.calls && s.need <= 5) this.cry(p.every((q) => q.wins === s.need - 1) ? 'FINAL|ROUND' : `ROUND ${e.n}`, 1 - me, 0.95, 0); } return; }
+    if (!a || !o) { if (e.k === 'round') { this.said = 9; this.surge = 0; this.fx.clear(); this.ink.clear(); this.arcs.clear(); this.stage.live.clear(); this.fade(); this.shot = null; this.lastSt = ''; if (this.calls && s.need <= 5) this.cry(p.every((q) => q.wins === s.need - 1) ? 'FINAL|ROUND' : `ROUND ${e.n}`, 1 - me, 0.95, 0); } return; }
     const mine = e.who === me, dir = A.set(p[e.who].fx, 0.12, p[e.who].fz).clone();
     const m = e.mv ? moveOf(p[e.who].id, e.mv) : null, at = o.mark(m?.v ?? 'H', a.chest, new THREE.Vector3());
     switch (e.k) {
@@ -213,6 +225,7 @@ export class World {
         const kick = mv0(m?.v ?? 'H', p[1 - e.who].re), force = heavy ? (e.k === 'counter' ? 1.35 : 1) : e.k === 'counter' ? 0.85 : 0.42;
         if (mine || me < 0) { this.ink.hit(at, C.copy(at).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), heavy ? 0.5 : 0.36), p[e.who].id, force, kick); if (heavy) { this.punch = 1; this.lines = Math.max(this.lines, 0.55); } }
         else { this.painter = e.who; this.lines = Math.max(this.lines, heavy ? 1 : 0.35); }
+        if (m && armed(p[e.who], m)) this.bite(p[e.who].id, mine || me < 0 ? at : D.set(0, -0.06, -0.95).applyQuaternion(this.cam.quaternion).add(this.cam.position), heavy, kick);
         if (m?.zap) { fx.light(at, 0x46c8ff, 15, 0.22); fx.spray(at, UP, 24, 0x70d8ff); }
         if (mine) { this.bump(heavy ? 1.6 : 0.5, 0, (Math.random() - 0.5) * (heavy ? 1.6 : 0.6)); this.shock = Math.max(this.shock, heavy ? 0.42 : 0.12); }
         else if (me >= 0) {
@@ -354,17 +367,18 @@ export class World {
       const o = actors[1 - i], see = o ? (this.shot?.kind === 'win' || this.shot?.kind === 'show' || this.shot?.kind === 'pose' ? this.cam.position : 1 - i === me && fp ? this.eyeP : o.eye) : this.cam.position;
       ac.update(s, i, at[i], B.copy(see), o ? (l) => o.mark(l, ac.chest, D) : null, dt);
     });
+    this.relics.update(prev, s, a, actors, this.cam, fp ? me : -1, s.stop ? dt * 0.3 : dt);
     for (const [i, ac] of actors.entries()) {
-      // Streaks behind fast hands and feet.
-      const p = P[i], mv = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, col = p.id === 'blackout' ? 0x2a9fd0 : 0x8b95a5;
+      // The arc a fast hand, foot or weapon leaves. It hangs there while a blow lands.
+      const p = P[i], mv = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, own = fp && i === me;
       for (const side of [0, 1]) {
-        const limb = mv?.limb ?? '', on = mv && !s.stop && p.t > mv.s - 5 && p.t < (mv.last ?? mv.s + mv.a) + 3 && (limb[0] === (side ? 'r' : 'l') || mv.hits) ? (i === me && fp ? 0.16 : 0.42) : 0;
-        const hand = limb[1] !== 'f', held = hand && this.relics.tip(ac, ac.model.id === 'anvil' ? (side ? 0 : 9) : side, C);
-        if (on || i * 2 + side < 4) this.fx.trail(i * 2 + side, held ? C : ac.tip[(side ? 'r' : 'l') + (hand ? 'h' : 'f')], on * (held ? 1.6 : 1), held && p.id === 'cormac' ? 0xff9a40 : col, hand && !held ? 0.07 : 0.1);
+        const limb = mv?.limb ?? '', on = !!mv && p.t > mv.s - (p.arm > 0 ? 11 : 6) && p.t < (mv.last ?? mv.s + mv.a) + 3 && (limb[0] === (side ? 'r' : 'l') || !!mv.hits), hand = limb[1] !== 'f';
+        const held = hand && !!mv && armed(p, mv) && this.relics.tip(ac, ac.model.id === 'anvil' ? (side ? 0 : 9) : side, C, B), at = held ? C : ac.tip[(side ? 'r' : 'l') + (hand ? 'h' : 'f')];
+        if (held) B.lerp(C, 0.3);
+        this.arcs.follow(i * 2 + side, on, at, held ? B : null, (own ? 0.05 : 0.085) * (mv && mv.d >= 60 ? 1.5 : 1), held ? 0.19 : 0.11, p.id, s.stop ? dt * 0.12 : dt);
       }
     }
-
-    this.relics.update(prev, s, a, actors, this.cam, fp ? me : -1, s.stop ? dt * 0.3 : dt);
+    this.arcs.update(fp ? this.eyeP : this.cam.position);
 
     // ---- camera
     const cam = this.cam;
@@ -478,7 +492,7 @@ export class World {
     cam.fov = this.fovNow;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    if (fp) actors[me].clear(cam, ['atk', 'cast', 'thr', 'air', 'thrown', 'jump'].includes(P[me].st));
+    if (fp) actors[me].sink(cam, P[me], dt), actors[me].clear(cam, ['atk', 'cast', 'thr', 'air', 'thrown', 'jump'].includes(P[me].st));
 
     // ---- mood
     const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
@@ -683,7 +697,7 @@ export class World {
     for (const a of this.cache.values()) void a.then((x) => { this.relics.drop(x); x.dispose(); }).catch(() => {});
     this.relics.dispose();
     this.fx.dispose();
-    this.ink.dispose();
+    this.ink.dispose(); this.arcs.dispose();
     this.post.dispose();
     this.stage.dispose();
     this.renderer.dispose();

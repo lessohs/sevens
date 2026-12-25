@@ -99,6 +99,26 @@ export class Actor {
     this.model.state.uHead.value.set(v2.x, v2.y, v2.z, this.near ? 0.19 : 0);
     this.model.state.uNear.value = Math.max(this.near, on && this.near && front > 0 ? (d - 0.06) * Math.min(1, front * 4) + front * 0.1 : 0);
   }
+  private sunk = 0;
+  private flail = 0;
+  /** Off your feet your chest swings up between your eyes and them. So your body drops down out of the picture, and your hands fly out in
+   * front of you: low while you're going up, over your head as you come down. Only for your own eyes: everything that's worked out from
+   * where the body is was worked out before. */
+  sink(cam: THREE.Camera, p: P, dt: number) {
+    const off = p.st === 'air' || p.st === 'down';
+    this.sunk = damp(this.sunk, off ? 1 : 0, off ? 16 : 7, dt); this.flail = damp(this.flail, p.st === 'air' ? 1 : 0, p.st === 'air' ? 13 : 8, dt);
+    if (this.sunk < 0.01) return;
+    const S = this.scale, B = this.model.bones, t = this.clock;
+    this.group.position.addScaledVector(v1.set(0, -1, 0).applyQuaternion(cam.quaternion), 0.32 * S * this.sunk);
+    this.group.updateMatrixWorld(true);
+    if (this.flail < 0.02) return;
+    for (const k of 'lr') {
+      const out = k === 'l' ? -1 : 1, n = k === 'l' ? 0 : 1.9, up = clamp(-0.13 - p.vy * 0.034, -0.27, 0.06);
+      const to = new THREE.Vector3(out * (0.30 + 0.05 * Math.sin(t * 5.1 + n)), up + 0.05 * Math.sin(t * 6.3 + n * 2), -0.46 - 0.05 * Math.sin(t * 4.3 + n)).multiplyScalar(S).applyQuaternion(cam.quaternion).add(cam.position);
+      this.bend(LIMB.h, k, v1.setFromMatrixPosition(B['hand_' + k].matrixWorld).clone().lerp(to, this.flail));
+    }
+    this.twists();
+  }
   /** First person: the head moves to its own layer, which your own eyes don't draw (its shadow and reflection stay). */
   headless(on: boolean) {
     for (const [n, m] of Object.entries(this.model.meshes)) if (HEAD.test(n)) m.layers.set(on ? 1 : 0);

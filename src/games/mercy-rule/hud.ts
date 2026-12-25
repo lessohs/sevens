@@ -59,7 +59,8 @@ export class Hud {
   private combo = h('div', 'mr-combo');
   private comboN = h('b');
   private comboT = h('span');
-  private calls = h('div', 'mr-calls');
+  /** Yours down the left, theirs down the right: never over a face. */
+  private calls = [h('div', 'mr-calls'), h('div', 'mr-calls right')];
   private prompt = h('div', 'mr-prompt');
   private net = h('div', 'mr-net');
   /** Where your guard is aimed. */
@@ -85,7 +86,7 @@ export class Hud {
     this.sides = [side('left'), side('right')];
     this.combo.append(this.comboN, this.comboT);
     this.big.setAttribute('aria-live', 'polite');
-    this.root.append(h('div', 'mr-top', this.sides[0].root, h('div', 'mr-mid', this.clock, this.round), this.sides[1].root), this.sides[0].meterBox, this.sides[1].meterBox, this.combo, this.calls, this.words, this.prompt, this.net, this.aim);
+    this.root.append(h('div', 'mr-top', this.sides[0].root, h('div', 'mr-mid', this.clock, this.round), this.sides[1].root), this.sides[0].meterBox, this.sides[1].meterBox, this.combo, ...this.calls, this.words, this.prompt, this.net, this.aim);
     this.root.append(this.sides[0].powers); this.sides[1].root.append(this.sides[1].powers);
     this.sides[0].meterBox.classList.add('left'); this.sides[1].meterBox.classList.add('right');
   }
@@ -101,7 +102,7 @@ export class Hud {
       s.slots = POWERS[ids[p]].map((_, n) => { const fill = h('i'), left = h('b'), root = h('div', 'mr-slot', fill, icon(ids[p], n), left); return { root, fill, left, was: '', ready: true }; });
       s.powers.replaceChildren(...s.slots.map((x) => x.root)); });
     this.setDevice(this.device);
-    this.calls.replaceChildren(); this.say(''); this.prompt.textContent = ''; this.combo.classList.remove('on');
+    for (const c of this.calls) c.replaceChildren(); this.say(''); this.prompt.textContent = ''; this.combo.classList.remove('on');
   }
 
   say(text: string, sub = '', secs = 1.2, cls = '', by?: FighterId) {
@@ -117,13 +118,14 @@ export class Hud {
     if (text) this.big.classList.add('on');
     this.bigT = secs;
   }
-  call(text: string, cls = '') {
+  /** `theirs`: it's about the one on the right. */
+  call(text: string, theirs: boolean, cls = '') {
     // The same call twice running just starts again.
-    const was = this.calls.lastElementChild;
+    const on = this.calls[theirs ? 1 : 0], was = on.lastElementChild;
     if (was?.textContent === text) was.remove();
     const e = h('div', `mr-call ${cls}`, text);
-    this.calls.append(e);
-    while (this.calls.children.length > 3) this.calls.firstChild!.remove();
+    on.append(e);
+    while (on.children.length > 2) on.firstChild!.remove();
     e.addEventListener('animationend', () => e.remove());
   }
   notice(t: string) { if (this.net.textContent !== t) this.net.textContent = t; }
@@ -132,15 +134,15 @@ export class Hud {
   event(e: Ev, s: State, me: number, painted = false) {
     this.painted = painted;
     if (s.need > 5 && (e.k === 'round' || e.k === 'fight')) return; // training
-    const mine = e.who === me || me < 0;
+    const mine = e.who === me || me < 0, left = e.who === Math.max(0, me);
     if (e.k === 'round') { const text = s.p.every((p) => p.wins === s.need - 1) ? 'Final round' : `Round ${e.n}`; if (painted) this.big.setAttribute('aria-label', text); else this.say(text, '', 1.1); }
     if (e.k === 'fight') { if (painted) this.big.setAttribute('aria-label', 'Fight'); else this.say('Fight', '', 0.62, 'hot'); }
-    if (e.k === 'parry' && (e.n || !painted)) this.call(e.n ? 'Turned' : 'Parry', mine ? 'good' : 'bad');
-    if (e.k === 'break' && !painted) this.call('Breaker', mine ? 'good' : 'bad');
-    if (e.k === 'counter') this.call('Counter hit', mine ? 'good' : 'bad');
-    if (e.k === 'tech') this.call('Throw escaped', mine ? 'good' : 'bad');
-    if (e.k === 'block' && e.n) this.call('Solid block', e.who === me ? 'bad' : 'good');
-    if (e.k === 'armor') this.call(mine ? 'They shrug it off' : 'You shrug it off', mine ? 'bad' : 'good');
+    if (e.k === 'parry' && (e.n || !painted)) this.call(e.n ? 'Turned' : 'Parry', !left, mine ? 'good' : 'bad');
+    if (e.k === 'break' && !painted) this.call('Breaker', !left, mine ? 'good' : 'bad');
+    if (e.k === 'counter') this.call('Counter hit', !left, mine ? 'good' : 'bad');
+    if (e.k === 'tech') this.call('Throw escaped', !left, mine ? 'good' : 'bad');
+    if (e.k === 'block' && e.n) this.call('Solid block', left, e.who === me ? 'bad' : 'good');
+    if (e.k === 'armor') this.call(mine ? 'They shrug it off' : 'You shrug it off', left, mine ? 'bad' : 'good');
     if ((e.k === 'hit' || e.k === 'counter' || e.k === 'slam') && (e.n ?? 0) >= 2) {
       this.combo.className = `mr-combo on ${mine ? 'good' : 'bad'}`;
       paint(this.combo, s.p[e.who].id); this.comboN.textContent = String(e.n);
@@ -148,8 +150,8 @@ export class Hud {
       this.comboN.style.animation = 'none'; void this.comboN.offsetWidth; this.comboN.style.animation = '';
       this.comboT0 = 1.3;
     }
-    if (e.k === 'cast') this.call(POWERS[s.p[e.who].id][+e.mv![1] - 1].name, mine ? '' : 'bad');
-    if (e.k === 'burst') this.call(`${e.n} ${e.n === 1 ? 'name' : 'names'} called`, mine ? 'good' : 'bad');
+    if (e.k === 'cast') this.call(POWERS[s.p[e.who].id][+e.mv![1] - 1].name, !left, mine ? '' : 'bad');
+    if (e.k === 'burst') this.call(`${e.n} ${e.n === 1 ? 'name' : 'names'} called`, !left, mine ? 'good' : 'bad');
     if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 0.86, 'super', s.p[e.who].id), this.closeup = 0.8;
     if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) { this.say(painted ? '' : 'Finish it', 'or show mercy: hold still', painted ? 2.2 : 1.25, 'blood', s.p[e.who].id); if (painted) this.big.setAttribute('aria-label', 'Finish it'); } else this.say('Out on your feet', `${loser} can’t lift a hand`, 1.5, 'blood', s.p[e.who].id); }
     if (e.k === 'ko' || e.k === 'finished') { this.big.classList.remove('on'); this.koed = 1; }

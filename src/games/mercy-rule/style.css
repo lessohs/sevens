@@ -69,7 +69,7 @@
 .mercy-rule .mr-combo span { display: block; margin-top: 15px; font-weight: 600; font-size: 21px; line-height: 1.1; white-space: nowrap; color: #0a0b0d; } .mercy-rule .mr-combo em { font: 900 32px/1 'MR Display', Impact, sans-serif; text-transform: uppercase; }
 @keyframes mr-pop { from { transform: skewX(-9deg) scale(1.6); } }
 /* Short calls: ink on a strip of paint */
-.mercy-rule .mr-calls { position: absolute; left: 0; right: 0; top: 22%; display: grid; justify-items: center; gap: 7px; }
+.mercy-rule .mr-calls { position: absolute; left: 0; right: 58%; top: 13%; display: grid; justify-items: end; gap: 7px; white-space: nowrap; } .mercy-rule .mr-calls.right { left: 58%; right: 0; top: 17.5%; justify-items: start; }
 .mercy-rule .mr-call { position: relative; isolation: isolate; font: 900 40px/1 'MR Display', Impact, sans-serif; text-transform: uppercase; color: #0a0b0d; padding: 5px 44px 7px 30px; animation: mr-call .95s both; } .mercy-rule .mr-call::before { content: ''; position: absolute; inset: -8% 0; z-index: -1; background: var(--bone); -webkit-mask: var(--slash) center / 100% 100% no-repeat; mask: var(--slash) center / 100% 100% no-repeat; } .mercy-rule .mr-call.good::before { background: var(--yellow); } .mercy-rule .mr-call.bad::before { background: #ff5a40; }
 @keyframes mr-call { 0% { opacity: 0; transform: translateX(-90px) skewX(-24deg); } 13% { opacity: 1; transform: translateX(8px) skewX(-9deg); } 20%, 72% { opacity: 1; transform: skewX(-9deg); } 100% { opacity: 0; transform: translateX(46px) skewX(-9deg); } }
 .mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: max(14%, 124px); text-align: center; font-weight: 600; font-size: 25px; text-shadow: 0 1px 8px #000, 0 0 3px #000, 0 0 1px #000; }
@@ -182,6 +182,7 @@
 .mercy-rule .mr-end h2 { font-size: min(13vw, 22vh, 180px); } .mercy-rule .mr-end p { max-width: 30ch; color: var(--bone); font-size: clamp(19px, 3.4vh, 28px); line-height: 1.35; text-shadow: 0 1px 8px #000; }
 
 @media (max-width: 720px), (max-height: 460px) {
+  .mercy-rule .mr-calls.right { top: 22%; }
   .mercy-rule .mr-pow.left { gap: 5px; } .mercy-rule .mr-pow.left .mr-slot { width: 38px; height: 38px; } .mercy-rule .mr-pow.left .mr-slot svg { inset: 6px; width: 26px; height: 26px; } .mercy-rule .mr-pow.left .mr-slot b { font-size: 20px; } .mercy-rule .mr-pow.left .mr-slot::after { font-size: 13px; }
   .mercy-rule .mr-hud { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left)); }
   .mercy-rule .mr-side { padding-left: 58px; } .mercy-rule .mr-side.right { padding-right: 58px; } .mercy-rule .mr-face { width: 50px; height: 44px; left: 4px; top: -3px; } .mercy-rule .mr-side.right .mr-face { right: 4px; } .mercy-rule .mr-name { font-size: 18px; } .mercy-rule .mr-row { margin-top: 5px; } .mercy-rule .mr-bar { height: 15px; } .mercy-rule .mr-clock { font-size: 36px; } .mercy-rule .mr-mid { min-width: 56px; } .mercy-rule .mr-roundn { display: none; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-top { gap: 8px; }
@@ -189,6 +190,7 @@
   .mercy-rule .mr-btn { font-size: 27px; padding: 8px 12px 8px 0; } .mercy-rule .mr-who h2 { font-size: 52px; } .mercy-rule .mr-who blockquote { font-size: 20px; } .mercy-rule .mr-story p { font-size: 20px; } .mercy-rule .mr-task { top: 100px; font-size: 18px; } .mercy-rule .mr-task b { font-size: 27px; }
 }
 @media (max-width: 720px) and (orientation: portrait) {
+  .mercy-rule .mr-calls { top: 21%; right: 0; justify-items: start; } .mercy-rule .mr-calls.right { top: 26%; left: 0; justify-items: end; }
   .mercy-rule .mr-screen.shade { background: linear-gradient(0deg, #06070af5 0, #06070ae0 48%, #06070a30 84%, #06070a00); }
   .mercy-rule .mr-title { justify-content: flex-end; } .mercy-rule .mr-title h1 { font-size: min(34vw, 20vh); }
   .mercy-rule .mr-sel { padding-top: 30vh; gap: 0; } .mercy-rule .mr-who { align-self: end; font-size: 17px; } .mercy-rule .mr-who p { margin-bottom: 8px; } .mercy-rule .mr-who blockquote { margin-bottom: 8px; }

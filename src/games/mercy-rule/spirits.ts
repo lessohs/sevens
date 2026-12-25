@@ -1,5 +1,5 @@
 // What an ability calls up, painted: a bell, a church window, flames, wings, a count of cuts, a torn picture, feathers,
-// lightning in a ball, a ship's door, somebody's soul. Flat colour with hard edges and a dark line round it, the same hand as the brush strokes in ink.ts. They're cut out
+// lightning in a ball, a ship's door, the weapon in their hands, somebody's soul. Flat colour with hard edges and a dark line round it, the same hand as the brush strokes in ink.ts. They're cut out
 // rather than see-through, so they stand in the cage properly: things pass in front of them and behind them.
 
 import * as THREE from 'three';
@@ -9,8 +9,8 @@ import type { FighterId } from './roster.ts';
 const V = () => new THREE.Vector3();
 const A = V(), M = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0), Q = new THREE.Quaternion();
 
-export type Card = 'fire' | 'rose' | 'arch' | 'tally' | 'static' | 'streak' | 'wings' | 'ball' | 'plume' | 'tail' | 'door';
-const KIND: Record<Card, number> = { fire: 0, rose: 1, arch: 2, tally: 3, static: 4, streak: 5, wings: 6, ball: 7, plume: 8, tail: 9, door: 10 };
+export type Card = 'fire' | 'rose' | 'arch' | 'tally' | 'static' | 'streak' | 'wings' | 'ball' | 'plume' | 'tail' | 'door' | 'arms';
+const KIND: Record<Card, number> = { fire: 0, rose: 1, arch: 2, tally: 3, static: 4, streak: 5, wings: 6, ball: 7, plume: 8, tail: 9, door: 10, arms: 11 };
 /** How many of each there can be at once (one for each fighter, unless it says otherwise). */
 const MANY: Partial<Record<Card, number>> = { fire: 4, ball: 8, plume: 8, tail: 8 };
 
@@ -55,6 +55,19 @@ const FRAG = /* glsl */ `uniform float kind, t, k, n, go; uniform vec3 cA, cB, c
       float d = min( .62 + b * .36 - abs( p.x + ( a - .5 ) * .3 ), .5 - abs( fract( p.y * rows ) - .5 ) + .04 ); if ( b < .16 || cell < .10 ) discard; vec3 c = cell > .80 ? white : cell > .58 ? cA : cell > .38 ? cB : cell > .24 ? vec3( .30, .32, .36 ) : cD * .6; ink_( d - gone, c, .02 ); }
     else if ( kind < 5.5 ) { // something heavy came down here
       float y = p.y, h = vn( vec3( p.x * 6. + y * .8, y * 3. + t * 3., 1. ) ) * .6 + vn( vec3( p.x * 19. - y, y * 6. + t * 5., 4. ) ) * .4, d = .95 * pow( 1. - y, .55 ) - abs( p.x ) - ( h - .34 ) * ( .5 + 1.5 * y ) - gone * ( .3 + h ); ink_( d, h > .66 ? white : h > .46 ? cA : cB, .05 ); }
+    else if ( kind > 10.5 ) { // the weapon they've drawn, as big as they are: candlesticks, swords, a hammer, batons
+      vec2 q = vec2( p.x, p.y * 2. - 1. ); float d = -1., h = vn( vec3( p * vec2( 7., 5. ), 3. ) ) * .6 + vn( vec3( p * vec2( 30., 9. ), 8. ) ) * .4; vec3 c = cA; bool one = n > 1.5 && n < 2.5;
+      for ( int i = 0; i < 2; i ++ ) { if ( one && i > 0 ) break; float s = i == 0 ? 1. : -1., a = one ? .38 : n > .5 && n < 1.5 ? .86 : .68, co = cos( a ), si = sin( a ), e, f; vec2 u = vec2( co * q.x * s - si * q.y, si * q.x * s + co * q.y ); float x = abs( u.x ), y = u.y + ( 1. - go ) * 1.9; vec3 g;
+        if ( n < .5 ) { float w = .045 + .05 * exp( - pow( ( y + .42 ) * 14., 2. ) ) + .04 * exp( - pow( ( y + .05 ) * 16., 2. ) ) + .13 * ( 1. - smoothstep( -.95, -.78, y ) ) + .12 * exp( - pow( ( y - .36 ) * 22., 2. ) );
+          e = min( w - x, min( y + .97, .40 - y ) ); g = u.x < -.012 ? cB : h > .62 ? white : cA; f = min( .07 - x, min( y - .37, .60 - y ) ); if ( f > e ) { e = f; g = u.x < -.02 ? white * .62 : white; }
+          f = .012 - x - step( y, .59 ) - step( .68, y ); if ( f > e ) { e = f; g = cD; } float v = clamp( ( y - .66 ) / .36, 0., 1. ); f = .30 * sqrt( v ) * pow( 1. - v, 1.4 ) - abs( u.x + ( .10 * sin( t * 11. + v * 4. + s ) + .05 ) * v * v ); if ( v > 0. && f > e ) { e = f; g = f > .05 - v * .03 ? white : f > .028 ? vec3( 1.9, .95, .12 ) : vec3( 1.7, .30, .04 ); } }
+        else if ( n < 1.5 ) { float b = u.x - .20 * ( y + .5 ) * ( y + .5 ) + .07, w = ( .062 + .045 * smoothstep( .1, .7, y ) ) * ( 1. - smoothstep( .72, 1.02, y - b * 1.2 ) ); e = min( w - abs( b ), min( y + .5, 1. - y ) ); g = b > w * .25 ? white : h > .58 ? cA * 1.1 : cA * .72;
+          f = min( .05 - x, min( y + .98, -.46 - y ) ); if ( f > e ) { e = f; g = fract( y * 13. + u.x * 5. ) < .5 ? cB : cD * 2.; } f = min( .16 - x, .036 - abs( y + .47 ) ); if ( f > e ) { e = f; g = h > .6 ? white : cB; } }
+        else if ( one ) { e = min( .058 - x, min( y + 1., .36 - y ) ); g = u.x < -.01 ? cB * .55 : h > .6 ? cA : cB; vec2 m = vec2( x, abs( y - .56 ) ); f = min( min( .50 - m.x, .27 - m.y ), ( .68 - m.x - m.y ) * .7 ); if ( f > e ) { e = f; g = abs( m.x - .355 ) < .012 ? cD : m.x > .355 ? ( h > .52 ? white : cA ) : fract( ( u.x + y ) * 3.4 ) < .5 ? ( h > .66 ? white : cA ) : cD * 1.6; } }
+        else { e = min( .078 - x, min( y + .95, .78 - y ) ); g = y < -.35 ? ( fract( y * 11. ) < .5 ? cB : cD * 2. ) : abs( fract( y * 3.6 ) - .5 ) < .07 ? cD * 2. : x < .036 ? white : cA; f = min( .022 - abs( x - .05 ), min( y - .77, .96 - y ) ); if ( f > e ) { e = f; g = white; }
+          float z = floor( t * 18. ), j = y * 7. + z * 3.; f = .022 - abs( u.x - .20 * ( mix( ih( vec3( floor( j ), z, s + 2. ) ), ih( vec3( floor( j ) + 1., z, s + 2. ) ), fract( j ) ) - .5 ) * 2. ) - step( y, -.2 ) - step( 1.05, y ); if ( f > e && f > 0. ) { e = f + .02; g = white; } }
+        if ( e > 0. ) { d = e; c = g; } else d = max( d, e ); }
+      ink_( d - gone * ( .06 + .4 * h ), c, .015 ); }
     else if ( kind > 9.5 ) { // a watertight door, in two halves
       vec2 q = vec2( abs( p.x ) - ( 1. - go ) * .95, p.y * 2. - 1. ); if ( q.x < 0. ) discard; float h = vn( vec3( p * vec2( 5., 26. ), 5. ) ), d = min( min( .80 - q.x, .94 - abs( q.y ) ), ( 1.52 - q.x - abs( q.y ) ) * .7 ), e = min( d, q.x + .02 ), r = length( q );
       vec3 c = mix( cD * 1.1, cD * 1.1 + cB * .13, step( .50, h ) ); if ( abs( abs( q.y ) - .12 - q.x * .82 ) < .05 && e > .15 ) c = h > .46 ? cB : cB * .7; if ( d < .15 ) { vec2 g = fract( q * vec2( 5., 5.32 ) ) - .5; c = h > .42 ? cB : cB * .7; if ( length( g ) < .20 ) c = vec3( .012, .008, .016 ); if ( length( g + vec2( .02, -.03 ) ) < .13 ) c = cA; } if ( abs( d - .15 ) < .013 ) c = vec3( .012, .008, .016 );

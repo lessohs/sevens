@@ -15,8 +15,8 @@ export const PAINT: Record<FighterId, [number, number, number]> = {
  * fighter: with three's own AdditiveBlending a few beams on top of each other would turn the yard into one. */
 export const LIGHT = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
 const N = 72;
-export type Mark = 'stroke' | 'splash' | 'ring' | 'rays' | 'star';
-const MARK: Record<Mark, number> = { stroke: 0, splash: 1, ring: 2, rays: 3, star: 4 };
+export type Mark = 'stroke' | 'splash' | 'ring' | 'rays' | 'star' | 'cut' | 'bolt';
+const MARK: Record<Mark, number> = { stroke: 0, splash: 1, ring: 2, rays: 3, star: 4, cut: 5, bolt: 6 };
 
 export const NOISE = /* glsl */ `
   float ih( vec3 p ) { p = fract( p * vec3( .1031, .1030, .0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.x + p.y ) * p.z ); }
@@ -67,10 +67,19 @@ export class Ink {
             float g = 1. - pow( 1. - t, 4. ), R = .20 + .66 * g; if ( abs( r - R ) > .32 ) discard; float hair = vn( vec3( u * 3., r * 26. + s ) ), arc = atan( u.y, u.x ) / 6.2832 + .5, w = ( .15 * ( 1. - t * .7 ) ) * ( .45 + .75 * fract( arc + vK.z ) ); d = w - abs( r - R ) - ( hair - .4 ) * .16 * ( .4 + t ); d -= smoothstep( .35, 1., t ) * .22 * ( .3 + hair ); c = mix( vA, vB, smoothstep( .5, .56, vn( vec3( u * 1.7, s ) ) ) ); c = mix( c, vec3( 1.6 ), smoothstep( .72, .78, hair ) * .6 ); }
           else if ( vK.y < 3.5 ) { // speed lines
             float g = .25 + 1.1 * t; if ( r < g - .33 || r > g + .6 ) discard; float n = vn( vec3( u * 13., s ) ); d = ( n - .60 ) * .6 * smoothstep( g - .32, g, r ) * smoothstep( 1., .8, r ) * step( r, g + .6 ) - .02 - t * t * .10; c = mix( vec3( 1.5 ), vA, step( .7, n ) ); }
+          else if ( vK.y > 5.5 ) { // a web of lightning
+            float f = floor( t * 5. ); d = .07 * ( 1. - t ) - r;
+            for ( int n = 0; n < 7; n ++ ) { float i = float( n ), b = ( i + ih( vec3( i, s, 5. ) ) ) * .8976, q = r * 9. + i * 3.1, h = r * 25. + i * 7.7, len = .5 + .5 * ih( vec3( i, s, 9. + f ) ); vec2 v = vec2( cos( b ), sin( b ) ); if ( dot( vP, v ) < 0. || r > len ) continue;
+              float z = ( mix( ih( vec3( floor( q ), i, f + s ) ), ih( vec3( floor( q ) + 1., i, f + s ) ), fract( q ) ) - .5 ) * .30 + ( mix( ih( vec3( floor( h ), i, f - s ) ), ih( vec3( floor( h ) + 1., i, f - s ) ), fract( h ) ) - .5 ) * .10;
+              d = max( d, .006 + .026 * ( 1. - r / len ) - t * .012 - abs( dot( vP, vec2( -v.y, v.x ) ) - z * smoothstep( 0., .3, r ) ) ); }
+            c = mix( vA * 1.2, vec3( 3. ), smoothstep( .004, .012, d ) ); }
+          else if ( vK.y > 4.5 ) { // a cut: one clean line, gone as fast as it came
+            float x = vP.x, y = vP.y - .5 * ( x * x - .3 ) * ( vK.z > .5 ? 1. : -1. ), run = -1.05 + 2.2 * min( 1., t * 6. ); if ( x > run ) discard; float q = 1. - x * x; d = .46 * q * q * ( 1. - smoothstep( .25, 1., t ) ) - abs( y ) - ( vn( vec3( x * 9., y * 3., s ) ) - .5 ) * .10; c = mix( vA, vec3( 2.6 ), smoothstep( .10, .13, d ) ); }
           else { // where it lands: a jagged star
             float g = 1. - pow( 1. - min( 1., t * 2.6 ), 2. ), n = vn( vec3( u * 5.5, s ) ), R = ( .16 + 1.35 * n * n * n ) * g; d = R - r; float in_ = R * .66 - r; core = smoothstep( 0., .02, in_ ); d -= smoothstep( .5, 1., t ) * .3; c = mix( vA * 1.5, vec3( 5. ), core ); }
           float w = max( fwidth( d ), .002 ) * 1.2, al = smoothstep( 0., w, d ); if ( al < .01 ) discard;
-          float rim = vK.y > 2.5 ? 0. : 1. - smoothstep( .018, .018 + w, d ); c = mix( c, vec3( .012, .008, .016 ), rim * ( 1. - core ) );
+          float line = .018 * ( 1. - smoothstep( .45, .85, t ) ); // thinner as it dries, or the last of it is all outline
+          float rim = line < .001 || vK.y > 2.5 && ( vK.y < 4.5 || vK.y > 5.5 ) ? 0. : 1. - smoothstep( line, line + w, d ); c = mix( c, vec3( .012, .008, .016 ), rim * ( 1. - core ) );
           al *= vN; gl_FragColor = vec4( c * al, al ); }`,
     }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 7;
@@ -98,10 +107,11 @@ export class Ink {
 
   clear() { this.age.fill(9); this.live = 0.01; }
 
-  update(dt: number) {
+  /** `real`: how long it's been by the clock on the wall. A flash burns out by that, even while a blow holds everything still. */
+  update(dt: number, real = dt) {
     if (this.live <= 0) return;
     this.live -= dt;
-    for (let i = 0; i < N; i++) { this.age[i] += dt; this.dat[i * 2] = Math.min(1, this.age[i] / this.life[i]); this.at[i * 3] += this.vel[i * 2] * dt; this.at[i * 3 + 2] += this.vel[i * 2 + 1] * dt; }
+    for (let i = 0; i < N; i++) { this.age[i] += this.dat[i * 2 + 1] === MARK.star ? Math.max(dt, real * 0.6) : dt; this.dat[i * 2] = Math.min(1, this.age[i] / this.life[i]); this.at[i * 3] += this.vel[i * 2] * dt; this.at[i * 3 + 2] += this.vel[i * 2 + 1] * dt; }
     for (const a of ['at', 'box', 'dat', 'ca', 'cb']) this.geo.attributes[a].needsUpdate = true;
   }
 
