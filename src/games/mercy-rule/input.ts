@@ -37,16 +37,21 @@ export class Input {
     });
     on('keyup', (e) => { this.held.delete(e.code); });
     on('blur', () => this.clear());
+    // Only the first mouse button down and the last one up get events of their own; the ones between arrive as moves. So look at what's held each time.
+    const mouse = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      const now = (e.buttons & 1 ? B.light : 0) | (e.buttons & 2 ? B.heavy : 0) | (e.buttons & 4 ? B.kick : 0);
+      this.tapped |= now & ~this.mouse; this.mouse = now;
+    };
     const down = (e: PointerEvent) => {
       this.onAny?.();
       if (!this.active || e.pointerType !== 'mouse' || (e.target as HTMLElement).closest('button')) return;
-      const b = e.button === 0 ? B.light : e.button === 2 ? B.heavy : e.button === 1 ? B.kick : 0;
-      this.use('keys'); this.mouse |= b; this.tapped |= b; e.preventDefault();
+      this.use('keys'); mouse(e); e.preventDefault();
     };
-    const up = (e: PointerEvent) => { if (e.pointerType === 'mouse') this.mouse &= ~(e.button === 0 ? B.light : e.button === 2 ? B.heavy : e.button === 1 ? B.kick : 0); };
+    const held = (e: PointerEvent) => { if (this.mouse) mouse(e); };
     const menu = (e: Event) => { if (this.active) e.preventDefault(); };
     root.addEventListener('pointerdown', down); root.addEventListener('contextmenu', menu);
-    on('pointerup', up);
+    on('pointermove', held); on('pointerup', held);
     this.off.push(() => { root.removeEventListener('pointerdown', down); root.removeEventListener('contextmenu', menu); });
   }
 
