@@ -153,7 +153,8 @@ export class World {
   setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; for (const a of this.actors) a.model.detail(q.full); }
 
   /** Fades from black. */
-  fade() { this.black = 1; this.post.cut(); }
+  /** Starts the next picture afresh, out of black (0: straight in). */
+  fade(from = 1) { this.black = from; this.post.cut(); }
   setShot(kind: Shot['kind'] | null, who = 0) { this.shot = kind ? { kind, who, t: 0 } : null; this.post.cut(); }
 
   private bump(pitch: number, yaw: number, roll: number) { this.kickV.x += pitch * this.look.shake; this.kickV.y += yaw * this.look.shake; this.kickV.z += roll * this.look.shake; }

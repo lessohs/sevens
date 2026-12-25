@@ -65,6 +65,7 @@ export class Hud {
   /** Where your guard is aimed. */
   private aim = h('div', 'mr-aim', h('i', 'high'), h('i', 'left'), h('i', 'right'), h('i', 'low'));
   private words = h('div', 'mr-center', this.big, this.sub);
+  private closeup = 0;
   private koed = 0;
   private bigT = 0;
   private comboT0 = 0;
@@ -146,7 +147,7 @@ export class Hud {
     }
     if (e.k === 'cast') this.call(POWERS[s.p[e.who].id][+e.mv![1] - 1].name, mine ? '' : 'bad');
     if (e.k === 'burst') this.call(`${e.n} ${e.n === 1 ? 'name' : 'names'} called`, mine ? 'good' : 'bad');
-    if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 1.2, 'super', s.p[e.who].id);
+    if (e.k === 'super') this.say(moveOf(s.p[e.who].id, 'sup').name, '', 0.86, 'super', s.p[e.who].id), this.closeup = 0.8;
     if (e.k === 'finish') { const loser = BIOS[s.p[1 - e.who].id].alias; if (mine) this.say('Finish it', 'or show mercy: hold still', 1.25, 'blood', s.p[e.who].id); else this.say('Out on your feet', `${loser} can’t lift a hand`, 1.5, 'blood', s.p[e.who].id); }
     if (e.k === 'ko' || e.k === 'finished') { this.big.classList.remove('on'); this.koed = 1; }
     if (e.k === 'finish' || s.phase === 'ko') this.comboT0 = Math.min(this.comboT0, 0.25);
@@ -206,6 +207,7 @@ export class Hud {
     if (this.prompt.textContent !== hint) this.prompt.textContent = hint;
     const way = p && (p.st === 'blk' || p.st === 'bstun') ? guarding(p, p.prev) : '';
     if (this.aim.dataset.at !== way) this.aim.dataset.at = way;
-    this.root.classList.toggle('film', s.phase === 'intro' || s.phase === 'over' || (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish')));
+    this.closeup = Math.max(0, this.closeup - dt);
+    this.root.classList.toggle('film', this.closeup > 0 || s.phase === 'intro' || s.phase === 'over' || (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish')));
   }
 }

@@ -148,7 +148,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     if (dead || my !== token) return false;
     const roll = start?.() ?? null, state = roll?.state ?? newMatch(f.ids[0], f.ids[1], f.rules);
     fight = { ...f, state, prev: clone(state), roll, over: false, slow: 1 };
-    world!.me = f.me; world!.setShot(null); world!.fade(); world!.fx.clear();
+    world!.me = f.me; world!.setShot(null); world!.fade(f.mode === 'attract' ? 1 : 0); world!.fx.clear(); // a fight is behind its poster until it's lit
     for (const a of world!.actors) a.group.visible = true;
     hud.begin(f.ids, f.names, f.me);
     acc = 0; paused = false; input.clear();
