@@ -207,7 +207,7 @@ export class Relics {
       if (p.fast && i !== own) for (const at of [ac.tip.lf, ac.tip.rf]) if (some(14)) fx.burst('spark', at, UP, 2, 1.2, 1.2, 0.005, 0.35, 0x60d0ff, 5, 0.03);
       if (p.dark && i !== own && some(16)) fx.burst('spark', ac.headAt, UP, 2, 1.4, 1.6, 0.008, 0.2, 0x9fb4c0, 0, 0);
       if (p.mark && i !== own) for (let n = 0; n < Math.max(1, p.cuts); n++) { const w = this.clock * 2.4 + (n / Math.max(1, p.cuts)) * 6.283; A.set(ac.chest.x + Math.cos(w) * 0.42, ac.chest.y + 0.12 * Math.sin(w * 2), ac.chest.z + Math.sin(w) * 0.42); if (A.distanceTo(cam.position) > 1 && some(50)) fx.burst('glow', A, UP, 1, 0, 0, 0.032, 0.09, 0xd02028, 0, 0); }
-      if (i === 0 || !this.pulling(s, 0)) this.stream(this.pulling(s, i) && o ? [ac, o] : null, cam, dt, i);
+      if (i === 0 || !this.pulling(s, 0)) this.stream(this.pulling(s, i) && o ? [ac, o] : null, cam, dt, i, own);
     });
 
     // Match things in the cage with the pictures of them.
@@ -249,12 +249,13 @@ export class Relics {
 
   private pulling(s: State, i: number) { const p = s.p[i], w = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null; return w?.kind === 'drain' && p.touch === 1 && p.t >= w.s && p.t <= w.s + w.n; }
 
-  /** The soul leaving them: strands from their chest and mouth to his open hand. */
-  private stream(who: [Actor, Actor] | null, cam: THREE.Camera, dt: number, i: number) {
+  /** The soul leaving them: strands from their chest to his open hand. */
+  private stream(who: [Actor, Actor] | null, cam: THREE.Camera, dt: number, i: number, own = -1) {
     if (!who) { if (this.owed === i || !this.soul.visible) { this.soulAt = Math.max(0, this.soulAt - dt * 6); this.soul.visible = false; } return; }
     this.owed = i;
     this.soulAt = Math.min(1, this.soulAt + dt * 5);
-    this.soul.visible = true;
+    // From inside whoever's losing it, the strands start behind your own eyes: his hand is all you see.
+    this.soul.visible = i === own || own < 0;
     const [me, them] = who, P = this.soul.geometry.attributes.position as THREE.BufferAttribute, K = this.soul.geometry.attributes.color as THREE.BufferAttribute, eye = E.setFromMatrixPosition(cam.matrixWorld), to = me.tip.rh, t = this.clock;
     for (let s = 0; s < STRANDS; s++) {
       const from = them.chest, len = from.distanceTo(to), side = S.copy(to).sub(from).cross(UP).normalize().clone();
