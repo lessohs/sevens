@@ -1,0 +1,34 @@
+# Mercy Rule
+
+First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
+
+## How it fits together
+
+- `channel.ts` is the menu card. It loads `game.ts` (menus, ladder, training, online, main loop) only when someone plays.
+- `sim.ts` is the whole fight: 60 steps a second, no DOM, no `Math.random`, no clock. **Both players online run it and must
+  get the same answer**, so keep it that way: use the state's own random numbers, and only the rounded maths already there.
+- `movedata.ts` is written by `art/moves.py` (when each hit lands comes from the animation). `roster.ts` holds stats and stories.
+- `ai.ts` is the computer opponent. It sees the fight late, like a person does; difficulty changes how late.
+- `rollback.ts` is online play: your own buttons act at once, the other player's are guessed and corrected.
+- `world.ts` draws a fight from two states: `stage.ts` (arena), `actor.ts` (a fighter's body), `fx.ts` (sparks, rain
+  splashes), `post.ts` (camera look), `looks.ts` (skin, hair, cloth), `quality.ts` (Low to Ultra).
+- `hud.ts` is what's over the fight, `input.ts` keyboard, mouse, controller and touch, `audio.ts` every sound (all made in code).
+
+## Changing the art
+
+Nothing in `assets/` is drawn by hand: `art/` builds it with Python (Blender's `bpy`, numpy, numba, scipy, opencv, pygltflib).
+`build.py <fighter> <folder> 2048` makes a fighter, `moves.py` the animations, `stage.py <folder> final` the arena and its light,
+`crowd.py` the crowd. Models are then squeezed with
+`gltf-transform meshopt in.glb out.glb --level high --quantize-position 14 --quantize-normal 10 --quantize-texcoord 14`.
+After packing the models, run `node art/lod.mjs <folder with the .glb files>`: it writes the `.lod` lists that slower machines and
+shadows use, and they must be made again whenever a `.glb` changes. Set `MR_DL` to the folder holding the source body and motion data.
+
+## Credits
+
+- Bodies start from the MakeHuman base mesh (CC0).
+- Movement starts from the Carnegie Mellon motion capture database (mocap.cs.cmu.edu, free to use; created with funding
+  from NSF EIA-0196217).
+- Fonts: Big Shoulders Display and Barlow Condensed (SIL Open Font License, copies in `assets/fonts/`).
+- Everything else (textures, clothes, arena, sound) is made by the code here.
+
+Tests: `tests/mercy-rule.test.ts` (rules, computer opponent) and `tests/mercy-rule-online.test.ts` (online sync).
