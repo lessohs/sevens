@@ -202,12 +202,16 @@ export class Actor {
     this.contain(!walking);
     this.walk(walking && at.y < 0.02, dt);
     this.tuck = damp(this.tuck, p.st === 'jump' && at.y > 0.1 ? Math.min(1, at.y * 1.6) : 0, 14, dt);
-    // An aimed guard: both forearms go up, or across to one side.
-    const aim2 = p.st === 'blk' || p.st === 'bstun' ? p.gd : 0;
+    // The guard: forearms up either side of the face with a gap to see through, or raised, or swung across to one side.
+    const held = p.st === 'blk' || p.st === 'bstun', aim2 = held ? p.gd : 0;
     this.shield.x = damp(this.shield.x, aim2 & B.L ? 1 : aim2 & B.R ? -1 : 0, 22, dt); this.shield.y = damp(this.shield.y, aim2 & B.F ? 1 : 0, 22, dt);
-    if (Math.abs(this.shield.x) > 0.02 || this.shield.y > 0.02) for (const k of 'lr') {
-      const hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld), X = this.shield.x * 0.17, Y = this.shield.y;
-      this.bend(LIMB.h, k, new THREE.Vector3(hand.x + at.fz * X + at.fx * 0.07 * Y, hand.y + 0.17 * Y, hand.z - at.fx * X + at.fz * 0.07 * Y));
+    this.shield.z = damp(this.shield.z, held && name === 'blk' ? (p.st === 'bstun' ? 0.7 : 0.9) : 0, 22, dt);
+    if (this.shield.z > 0.02) for (const k of 'lr') {
+      const { x: X, y: Y, z: W } = this.shield, S = this.scale, out = k === 'l' ? 1 : -1, lead = Math.max(0, X * out), trail = Math.max(0, -X * out);
+      const hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld), eye = v2.setFromMatrixPosition(bones.head.matrixWorld);
+      // Metres from the eyes: forward, to this hand's own side, and up.
+      const f = (0.36 - 0.03 * Y - 0.04 * lead) * S, a = out * (0.15 + 0.02 * Y + 0.09 * lead - 0.2 * trail) * S, u = (-0.08 + 0.19 * Y + 0.09 * lead - 0.01 * trail) * S;
+      this.bend(LIMB.h, k, hand.lerp(v3.set(eye.x + at.fx * f + at.fz * a, eye.y + u, eye.z + at.fz * f - at.fx * a), W).clone());
     }
     // Reaching out for them: a drain, a mark, a finger on the switch.
     const w0 = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null, out = w0 && (w0.kind === 'drain' ? at.t > w0.s - 9 && at.t < w0.s + w0.n : (w0.kind === 'mark' || w0.kind === 'dark') && at.t > 4 && at.t < w0.s + 9);
@@ -276,7 +280,7 @@ export class Actor {
   private yaw = 0;
   private tuck = 0;
   private point = 0;
-  private shield = { x: 0, y: 0 };
+  private shield = new THREE.Vector3();
   private twist = 0;
   /** Which way the body is turned right now. */
   get facing() { return this.yaw + this.twist; }

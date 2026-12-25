@@ -62,6 +62,8 @@ export interface P {
   gb: number;
   /** Which way the guard is aimed: the direction buttons pressed since it went up. */
   gd: number;
+  /** The direction last pressed, and how many frames ago: pressed together with guard, whichever finger lands first, it aims it. */
+  way: number; wayT: number;
   wins: number; dashX: number; dashZ: number;
   /** Frames during which strikes can't touch them. */
   safe: number;
@@ -123,7 +125,7 @@ export const RULES_VERSION = 2;
 const rootLen = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
 function fresh(id: FighterId, side: number): P {
-  return { id, x: 0, z: side ? -1.25 : 1.25, y: 0, fx: 0, fz: side ? 1 : -1, vx: 0, vz: 0, vy: 0, hp: STATS[id].hp, meter: 0, st: 'free', t: 0, mv: '', done: 0, touch: 0, armor: 0, stun: 0, re: '', combo: 0, cdmg: 0, jug: 0, prev: 0, buf: 0, bufT: 0, nx: 0, ny: 0, used: 0, str: 0, gT: 99, gCd: 0, gb: 0, gd: 0, wins: 0, dashX: 0, dashZ: 0, safe: 0, landed: 0, parries: 0, best: 0, cd: [0, 0, 0, 0], pw: 0, arm: 0, burn: 0, steel: 0, fast: 0, slow: 0, dark: 0, mark: 0, cuts: 0 };
+  return { id, x: 0, z: side ? -1.25 : 1.25, y: 0, fx: 0, fz: side ? 1 : -1, vx: 0, vz: 0, vy: 0, hp: STATS[id].hp, meter: 0, st: 'free', t: 0, mv: '', done: 0, touch: 0, armor: 0, stun: 0, re: '', combo: 0, cdmg: 0, jug: 0, prev: 0, buf: 0, bufT: 0, nx: 0, ny: 0, way: 0, wayT: 99, used: 0, str: 0, gT: 99, gCd: 0, gb: 0, gd: 0, wins: 0, dashX: 0, dashZ: 0, safe: 0, landed: 0, parries: 0, best: 0, cd: [0, 0, 0, 0], pw: 0, arm: 0, burn: 0, steel: 0, fast: 0, slow: 0, dark: 0, mark: 0, cuts: 0 };
 }
 
 export function newMatch(a: FighterId, b: FighterId, rules: Rules = RULES): State {
@@ -666,10 +668,17 @@ function runThrow(s: State, i: number, held: readonly number[], ev: Ev[]) {
   }
 }
 
+/** Where the guard is aimed: at whatever was pressed with it, for as long as both are held, even through being hit. */
+function recall(p: P, pressed: number, held: number) {
+  const ways = pressed & WAYS;
+  if (ways) { p.way = ways | (p.wayT < 9 ? p.way : 0); p.wayT = 0; } else if (p.wayT < 99) p.wayT++;
+  p.gd = held & B.guard ? ((p.gd | ways | (pressed & B.guard && p.wayT < 9 ? p.way : 0)) & held) : 0;
+}
+
 function control(s: State, i: number, held: number, ev: Ev[]) {
   const p = s.p[i], o = s.p[1 - i], st = STATS[p.id], pressed = (held & ~p.prev) | (p.gb ? B.guard : 0);
   p.gb = 0;
-  if (p.st === 'blk' || p.st === 'bstun') p.gd = (p.gd & held) | (pressed & WAYS); else p.gd = 0;
+  recall(p, pressed, held);
   if (pressed & ACTS) remember(p, pressed & ACTS, held);
   else if (p.bufT > 0 && --p.bufT === 0) p.buf = p.nx = p.ny = 0;
   if (p.gT < 99) p.gT++;
@@ -829,7 +838,7 @@ function control(s: State, i: number, held: number, ev: Ev[]) {
     return;
   }
   // A tap holds the guard up for the whole parry window.
-  if (held & B.guard || (p.st === 'blk' && p.gT <= st.parry + 3)) { if (p.st !== 'blk') { set(p, 'blk'); p.gd = pressed & WAYS; } p.vx = p.vz = 0; return; }
+  if (held & B.guard || (p.st === 'blk' && p.gT <= st.parry + 3)) { if (p.st !== 'blk') { set(p, 'blk'); } p.vx = p.vz = 0; return; }
   if (held & B.duck) { if (p.st !== 'duck') set(p, 'duck'); p.vx = p.vz = 0; return; }
   if (p.st !== 'free') set(p, 'free');
   if (f || r) {
@@ -905,7 +914,7 @@ export function step(s: State, inputs: readonly [number, number], rules: Rules =
       const p = s.p[i], q = inputs[i] & ~p.prev;
       if (q & ACTS) remember(p, q & ACTS, inputs[i]);
       if (q & B.guard) p.gb = 1;
-      if (p.st === 'blk' || p.st === 'bstun') p.gd = (p.gd & inputs[i]) | (q & WAYS);
+      recall(p, q, inputs[i]);
       p.prev = inputs[i];
     }
     return ev;
@@ -966,7 +975,7 @@ export function hash(s: State): number {
   let h = 2166136261;
   const add = (n: number) => { h = Math.imul(h ^ (n | 0), 16777619); };
   add(s.f); add(s.t); add(s.clock); add(s.round); add(s.stop);
-  for (const p of s.p) { add(p.x * 1e6); add(p.z * 1e6); add(p.y * 1e6); add(p.fx * 1e6); add(p.hp); add(p.meter * 1000); add(p.t); add(p.stun); add(p.st.length * 31 + p.st.charCodeAt(0)); add(p.wins); add(p.cd[0]); add(p.cd[1]); add(p.cd[2]); add(p.cd[3]); add(p.pw + p.arm * 8); add(p.burn); add(p.mark * 16 + p.cuts); add(p.dark); add(p.fast + p.steel * 512); }
+  for (const p of s.p) { add(p.x * 1e6); add(p.z * 1e6); add(p.y * 1e6); add(p.fx * 1e6); add(p.hp); add(p.meter * 1000); add(p.t); add(p.stun); add(p.st.length * 31 + p.st.charCodeAt(0)); add(p.wins); add(p.cd[0]); add(p.cd[1]); add(p.cd[2]); add(p.cd[3]); add(p.pw + p.arm * 8); add(p.way * 128 + p.wayT); add(p.burn); add(p.mark * 16 + p.cuts); add(p.dark); add(p.fast + p.steel * 512); }
   for (const q of s.props) { add(q.from * 32 + q.who * 16 + q.n); add(q.t); add(q.x * 1e6); add(q.z * 1e6); add(q.done); }
   return h >>> 0;
 }

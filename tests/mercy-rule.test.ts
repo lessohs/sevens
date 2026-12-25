@@ -399,3 +399,19 @@ test('all four fighters are a fair match', () => {
     }
   for (const f of FIGHTERS) { const w = won[f] / (N * 3); assert.ok(w > 0.33 && w < 0.67, `${f} wins ${(w * 100).toFixed(0)}%`); }
 });
+
+test('a direction aims the guard whichever finger lands first, but walking into it does not', () => {
+  const left = (from: number) => {
+    const s = ready('cormac', 'nightjar', 2.6);
+    run(s, 40, (f) => (f >= from ? B.L : 0) | (f >= 30 ? B.guard : 0));
+    return s.p[0].gd;
+  };
+  assert.equal(left(26), B.L, 'just before');
+  assert.equal(left(30), B.L, 'together');
+  assert.equal(left(34), B.L, 'just after');
+  assert.equal(left(0), 0, 'already strafing');
+  const s = ready('cormac', 'anvil', 1.2);
+  run(s, 120, (f) => (f > 2 ? B.guard : 0) | (f > 8 ? B.R : 0), tap(B.heavy, 6));
+  assert.ok(s.p[0].hp < STATS.cormac.hp, 'held the wrong side');
+  assert.equal(s.p[0].gd, B.R, 'and still aimed after the hit, for as long as the keys are held');
+});

@@ -125,7 +125,7 @@
 .mercy-rule .mr-panel p { margin: 0; font-size: 21px; max-width: 62ch; text-wrap: pretty; }
 .mercy-rule .mr-story p { font-size: 23px; line-height: 1.45; }
 .mercy-rule table { border-collapse: collapse; width: 100%; font-size: 19px; } .mercy-rule th { text-align: left; font-weight: 600; color: var(--dim); padding: 4px 12px 4px 0; } .mercy-rule td { padding: 5px 12px 5px 0; border-top: 1px solid #ffffff17; font-variant-numeric: tabular-nums; }
-.mercy-rule kbd { font: 600 16px/1 'MR Text', sans-serif; display: inline-block; min-width: 26px; text-align: center; padding: 5px 7px; margin-right: 3px; background: #efe7d8; color: #14151a; border-radius: 3px; }
+.mercy-rule kbd { font: 600 16px/1 'MR Text', sans-serif; display: inline-block; min-width: 26px; text-align: center; padding: 5px 7px; margin: 0 3px; background: #efe7d8; color: #14151a; border-radius: 3px; }
 .mercy-rule .mr-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 8px 40px; }
 .mercy-rule .mr-cols > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid #ffffff17; padding: 7px 0; }
 .mercy-rule .mr-set { display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 14px 22px; align-items: center; font-size: 21px; max-width: 620px; }
@@ -160,7 +160,7 @@
 }
 @media (max-height: 460px) {
   /* Higher up it lies across the other fighter's face. */
-  .mercy-rule .mr-prompt { top: auto; bottom: 14px; }
+  .mercy-rule .mr-prompt { top: auto; bottom: 88px; }
   .mercy-rule .mr-title { gap: 8px; } .mercy-rule .mr-title h1 { font-size: 76px; } .mercy-rule .mr-title h1 span { display: inline; } .mercy-rule .mr-title .mr-list { display: grid; grid-template-columns: auto auto; column-gap: 40px; justify-content: start; }
   .mercy-rule .mr-card { width: 58px; } .mercy-rule .mr-card img { aspect-ratio: 1; } .mercy-rule .mr-card span { font-size: 14px; left: 4px; }
   /* Choosing a fighter: the faces and the button stay on screen, the reading scrolls behind them. */
