@@ -47,13 +47,14 @@ export class Materials {
   readonly rockTex: THREE.DataTexture;
   private made: THREE.Material[] = [];
 
-  constructor(readonly shared: Shared, private parent: Materials | null = null) {
+  /** `quiet` turns down everything these shine with (1 is as made): scenery is there to fly through, not to look at. */
+  constructor(readonly shared: Shared, private parent: Materials | null = null, private quiet = 1) {
     this.panelTex = parent?.panelTex ?? panelTexture();
     this.rockTex = parent?.rockTex ?? rockTexture();
   }
   /** The same textures with their own list of materials, so a world can throw its own away without touching the rest. */
-  fork(): Materials {
-    return new Materials(this.shared, this);
+  fork(quiet = this.quiet): Materials {
+    return new Materials(this.shared, this, quiet);
   }
 
   uber(o: UberOpts = {}): THREE.MeshStandardMaterial {
@@ -63,7 +64,8 @@ export class Materials {
       tRock: { value: this.rockTex },
       uPanel: { value: 1 / (o.panel ?? 5) },
       uRock: { value: 1 / (o.rock ?? 18) },
-      uRim: { value: o.rim ?? 0.6 },
+      uRim: { value: (o.rim ?? 0.6) * this.quiet },
+      uQuiet: { value: this.quiet },
       uFlash: { value: 0 },
       uKey: { value: o.key2 ?? 0 },
       uEnvK: { value: o.env ?? 1 },
@@ -156,7 +158,7 @@ export class Materials {
           flat varying vec4 vInst;
           #endif
           uniform sampler2D tPanel, tRock;
-          uniform float uPanel, uRock, uRim, uFlash, uKey, uEnvK, uBeat, uHeat;
+          uniform float uPanel, uRock, uRim, uFlash, uKey, uEnvK, uBeat, uHeat, uQuiet;
           uniform vec3 uRimCol; uniform vec4 uAlarm;
           #ifdef PAINTED
           uniform vec3 uPaintA, uPaintB, uPaintGlow; uniform float uPaintMetal;
@@ -187,6 +189,7 @@ export class Materials {
           `{
             float cNV = clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
             vec3 cWN = inverseTransformDirection(normal, viewMatrix);
+            outgoingLight -= totalEmissiveRadiance * (1. - uQuiet);
             outgoingLight += uRimCol * uRim * pow(1. - cNV, 3.5) * (.35 + .65 * clamp(cWN.y * .6 + .5, 0., 1.)) * (1. - cCavity * .7);
             #ifndef USE_ENVMAP
             { // The lowest level has no baked reflections: the sky's three colours, straight up, do for both.

@@ -30,11 +30,15 @@ export interface Stage {
   dispose(): void;
 }
 
+/** How bright the scenery's own lights and outlines are, against the road's and everyone on it. */
+const SCENERY = 0.36;
+
 export function* makeStage(renderer: THREE.WebGLRenderer, all: Materials, shared: Shared, tier: Tier, def: TrackDef, track: Track): Generator<number, Stage, void> {
   const group = new THREE.Group();
   const mats = all.fork();
   const T = TIERS[tier];
-  const ctx = { track, def, mats, shared, place: new Placer(track), rand: rng(def.seed * 7 + 3), dense: T.dense, view: T.view, root: group };
+  const scenery = all.fork(SCENERY);
+  const ctx = { track, def, mats: scenery, shared, place: new Placer(track), rand: rng(def.seed * 7 + 3), dense: T.dense, view: T.view, root: group };
   reserve(def, track, ctx.place);
   yield 0.05;
   const build = { halcyon: buildHalcyon, halo: buildHalo, abyss: buildAbyss, ember: buildEmber }[def.world];
@@ -75,6 +79,7 @@ export function* makeStage(renderer: THREE.WebGLRenderer, all: Materials, shared
       sky.dispose();
       env.dispose();
       mats.dispose();
+      scenery.dispose();
       group.removeFromParent();
     },
   };
@@ -90,7 +95,7 @@ export function applyMood(shared: Shared, sun: THREE.DirectionalLight | null, fi
   shared.uHorizon.value.set(m.horizon).multiplyScalar(m.sky);
   shared.uNadir.value.set(m.nadir).multiplyScalar(m.sky);
   shared.uGlow.value.set(m.glow).multiplyScalar(m.sky);
-  shared.uFog.value.set(m.fog.density, m.fog.fall, m.fog.base, m.fog.most);
+  shared.uFog.value.set(m.fog.density * 1.3, m.fog.fall, m.fog.base, m.fog.most);
   shared.uFogTint.value.set(m.fog.tint);
   shared.uRimCol.value.set(m.rim);
   shared.uFar.value = far;

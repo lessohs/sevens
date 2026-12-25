@@ -15,7 +15,7 @@ export const EMBER_MOODS: [Mood, Mood] = [
     fog: { density: 0.0007, fall: 0.0075, base: 0, most: 0.96, tint: '#fbe8dc' },
     rim: '#ffd8b0', fill: ['#86ccf4', '#d8804c', 2.0], env: 0.85,
     grade: { exposure: 0.98, lift: '#0c0a1c', gain: '#fffaf2', sat: 1.24, contrast: 0.42, bloom: 0.7, rays: 0.55, raysCol: '#ffcf90' },
-    deck: 'glass', strip: ['#3fe0ff', '#ff8a2a'],
+    deck: 'glass', strip: ['#3fe0ff', '#e6f6ff'],
   },
   {
     sun: [-0.12, 0.1, -1], sunCol: '#ff9450', sunPower: 4.2,
@@ -23,7 +23,7 @@ export const EMBER_MOODS: [Mood, Mood] = [
     fog: { density: 0.0009, fall: 0.0075, base: 0, most: 0.97, tint: '#c4e4ea' },
     rim: '#ff9a5a', fill: ['#4ac0e8', '#3a3a88', 2.1], env: 1.0,
     grade: { exposure: 1.08, lift: '#040a22', gain: '#fcf6f0', sat: 1.12, contrast: 0.48, bloom: 0.95, rays: 0.95, raysCol: '#ff7a3a' },
-    deck: 'glass', strip: ['#ffb02a', '#39d8ff'],
+    deck: 'glass', strip: ['#39d8ff', '#d5ecff'],
   },
 ];
 
@@ -373,7 +373,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
 
   yield 0.63;
 
-  const gems = [crystals('#35d8ff', 3), crystals('#ff5a9a', 19), crystals('#ffb030', 51)].map((g) => new Field(g, glass, { back: 60, front: view }));
+  const gems = [crystals('#35d8ff', 3), crystals('#9a7bff', 19), crystals('#ffb030', 51)].map((g) => new Field(g, glass, { back: 60, front: view }));
   for (let s = -300; s < L + 1100; s += 44 / dense) {
     const side = r() < 0.5 ? -1 : 1;
     const o = place.at(s, side * range(r, 42, 210));

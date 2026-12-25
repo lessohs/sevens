@@ -55,7 +55,7 @@ export class Post {
   private shocks = Array.from({ length: SHOCKS }, () => ({ pos: new THREE.Vector3(), t: 9, power: 0 }));
   private shock = 0;
   /** Knobs the game turns every frame, all 0..1 unless noted. */
-  feel = { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, flip: 0, dead: 0, white: 0, dark: 0 };
+  feel = { speed: 0, hurt: 0, over: 0, flash: 0, low: 0, flip: 0, dead: 0, white: 0, dark: 0 };
   reduced = false;
   /** Photo mode's lens blur: metres to what's sharp, and how much (0 off). */
   readonly dof = new THREE.Vector2();
@@ -82,7 +82,7 @@ export class Post {
       uNear: { value: 0.1 }, uFarZ: { value: 1000 }, uTime: { value: 0 }, uExposure: { value: 1 }, uLift: { value: new THREE.Color() },
       uGain: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 }, uCon: { value: 1 }, uBloom: { value: 0.6 }, uRays: { value: 0 },
       uRaysCol: { value: new THREE.Color() }, uSun: { value: new THREE.Vector2() }, uSunVis: { value: 0 }, uSpeed: { value: 0 }, uHurt: { value: 0 },
-      uOver: { value: 0 }, uFlash: { value: 0 }, uImpact: { value: 0 }, uLow: { value: 0 }, uDead: { value: 0 }, uWhite: { value: 0 }, uDark: { value: 0 }, uAspect: { value: 1 },
+      uOver: { value: 0 }, uFlash: { value: 0 }, uLow: { value: 0 }, uDead: { value: 0 }, uWhite: { value: 0 }, uDark: { value: 0 }, uAspect: { value: 1 },
       uTintS: { value: new THREE.Color(1, 1, 1) }, uDof: { value: this.dof }, uHeatA: { value: new THREE.Vector4(0, 0, 0, 0) }, uShock: { value: Array.from({ length: SHOCKS }, () => new THREE.Vector4()) }, uVel: { value: 1 },
     });
   }
@@ -120,10 +120,11 @@ export class Post {
     u.uExposure.value = g.exposure;
     (u.uLift.value as THREE.Color).set(g.lift);
     (u.uGain.value as THREE.Color).set(g.gain);
-    u.uSat.value = g.sat;
+    u.uSat.value = g.sat * 0.9;
     u.uCon.value = g.contrast;
-    u.uBloom.value = g.bloom;
-    u.uRays.value = g.rays;
+    // Light glows; it doesn't spill over what's next to it.
+    u.uBloom.value = g.bloom * 0.5;
+    u.uRays.value = g.rays * 0.55;
     (u.uRaysCol.value as THREE.Color).set(g.raysCol);
     // The street's colour: the world's light, at no particular brightness.
     const c = (u.uTintS.value as THREE.Color).set(g.raysCol).lerp(new THREE.Color(1, 1, 1), 0.35);
@@ -220,7 +221,6 @@ export class Post {
     u.uHurt.value = f.hurt;
     u.uOver.value = f.over;
     u.uFlash.value = this.reduced ? f.flash * 0.25 : f.flash;
-    u.uImpact.value = this.reduced ? 0 : f.impact;
     u.uLow.value = f.low;
     u.uDead.value = f.dead;
     u.uDark.value = f.dark;
@@ -325,7 +325,7 @@ void main(){
 const FINAL = /* glsl */ `
 uniform sampler2D t, tD, tB, tAO, tR;
 uniform mat4 uInvVP, uPrevVP; uniform vec2 uRes, uSun;
-uniform float uNear, uFarZ, uTime, uExposure, uSat, uCon, uBloom, uRays, uSunVis, uSpeed, uHurt, uOver, uFlash, uImpact, uLow, uAspect, uVel, uDead, uWhite, uDark;
+uniform float uNear, uFarZ, uTime, uExposure, uSat, uCon, uBloom, uRays, uSunVis, uSpeed, uHurt, uOver, uFlash, uLow, uAspect, uVel, uDead, uWhite, uDark;
 uniform vec3 uLift, uGain, uRaysCol, uTintS; uniform vec2 uDof; uniform vec4 uHeatA; uniform vec4 uShock[SHOCKS];
 varying vec2 vUv;
 float lin(float z){ z = z * 2. - 1.; return 2. * uNear * uFarZ / (uFarZ + uNear - z * (uFarZ - uNear)); }
@@ -381,11 +381,11 @@ void main(){
     float m = length(v * vec2(uAspect, 1.));
     v *= min(1., .045 / max(m, 1e-5));
     // Your own craft stays sharp; so does the middle of the picture.
-    v *= smoothstep(14., 26., d0) * smoothstep(.02, .3, length(c)) * (.55 + .75 * uSpeed);
+    v *= smoothstep(14., 26., d0) * smoothstep(.02, .3, length(c)) * (.22 + .3 * uSpeed);
     float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
     // Fringing is folded into the same taps, and only for a knock: a city of small bright windows turns to confetti.
-    float knock = clamp(uHurt * 1.5 + uFlash, 0., 1.);
-    vec2 ca = c * dot(c, c) * (.03 * uHurt + .02 * uFlash);
+    float knock = clamp(uHurt, 0., 1.);
+    vec2 ca = c * dot(c, c) * .01 * uHurt;
     vec3 a = pic(uv), w = vec3(1.);
     for (int i = 1; i < BLUR; i++) {
       float k = float(i) / float(BLUR - 1) * 2. - 1.;
@@ -421,10 +421,6 @@ void main(){
   #endif
   vec3 b = texture2D(tB, uv).rgb;
   col += b * uBloom * .2;
-  // A thin horizontal streak off the brightest lights, like a cinema lens.
-  vec3 st = vec3(0.);
-  for (int i = 1; i <= 4; i++) { float o = float(i) * .022; st += (texture2D(tB, uv + vec2(o, 0.)).rgb + texture2D(tB, uv - vec2(o, 0.)).rgb) / float(i); }
-  col += max(st * .02 - .035, 0.) * vec3(.45, .75, 1.3) * uBloom;
   #if RAYS > 0
     col += texture2D(tR, uv).rgb * uRaysCol * uRays * uSunVis;
   #endif
@@ -440,24 +436,11 @@ void main(){
   col = mix(col, col * col * (3. - 2. * col), uCon);
   // Overdrive: the world goes electric at the edges.
   float edge = smoothstep(.12, .62, length(c * vec2(1., .9)));
-  col = mix(col, col * vec3(1.15, .9, 1.35) + vec3(.1, .0, .2) * edge, uOver * .55);
-  // Action lines: thin streaks from the edges at the top of the speed range.
-  if (uSpeed > .35) {
-    vec2 q = c * vec2(uAspect, 1.);
-    float an = atan(q.y, q.x) * 26., rr = length(q);
-    float lane = floor(an), h = h11(lane + floor(uTime * 11. + h11(lane) * 7.) * 17.);
-    float line = step(.8, h) * (1. - smoothstep(.0, .5, abs(fract(an) - .5) * 1.6)) * smoothstep(.55, .95, rr + h * .1);
-    col += line * (uSpeed - .35) * mix(vec3(.5, .6, .75), vec3(.9, .5, 1.), uOver) * .5;
-  }
-  col *= 1. - (.32 + .12 * uSpeed) * smoothstep(.28, .85, length(c) * 1.08);
-  col = mix(col, vec3(.85, .04, .05), clamp(uHurt * .75 + uLow * (.2 + .1 * sin(uTime * 5.)), 0., .8) * smoothstep(.25, .8, length(c)));
-  // An impact frame: for a blink the picture is ink and paper.
-  if (uImpact > .01) {
-    float g = smoothstep(.3, .42, dot(col, vec3(.3, .6, .1)) + (vn2(uv * vec2(220., 90.)) - .5) * .12);
-    col = mix(col, mix(vec3(.06, .02, .12), vec3(1., .93, .8), g), uImpact);
-  }
-  col += uFlash * vec3(1., .95, .85) * .55;
+  col = mix(col, col * vec3(1.15, .9, 1.35) + vec3(.1, .0, .2) * edge, uOver * .3);
+  col *= 1. - .26 * smoothstep(.28, .85, length(c) * 1.08);
+  col = mix(col, vec3(.85, .04, .05), clamp(uHurt * .6 + uLow * (.2 + .1 * sin(uTime * 5.)), 0., .6) * smoothstep(.5, .85, length(c)));
+  col += uFlash * vec3(1., .95, .85) * .2;
   col = mix(col, vec3(1.), uWhite);
-  col += (h21(gl_FragCoord.xy + fract(uTime) * 311.) - .5) * .022;
+  col += (h21(gl_FragCoord.xy + fract(uTime) * 311.) - .5) * .009;
   gl_FragColor = vec4(col, 1.);
 }`;

@@ -84,7 +84,7 @@ test('nobody lasts for ever, it only gets faster, and gold can be had every day'
   for (let n = 1; n <= 12; n++) {
     const r = last(n, 1);
     assert.equal(r.state, 'dead', `day ${n}: even a machine is caught in the end (${(r.dist / 1000).toFixed(0)} km)`);
-    assert.ok(r.pace > 1.3);
+    assert.ok(r.pace > 1.15);
     assert.ok(Math.max(r.dist, last(n, 0.6).dist) > REACH[2] * 1000, `day ${n}: gold is out of reach`);
   }
   const idle = last(3, 0, false);

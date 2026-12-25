@@ -21,7 +21,7 @@ export const DT = 1 / 120;
  * clock all slow together, so the courses, medals, best times and ghosts mean what they always did. Only what turns real
  * seconds into the simulation's uses it (game.ts, replayer.ts, and anything timed to land with it).
  */
-export const TEMPO = 0.8;
+export const TEMPO = 0.64;
 
 export const FLY = {
   hover: 1.6,
@@ -36,7 +36,7 @@ export const FLY = {
   drag: 0.9,
   /** Sideways: full-stick speed, how fast the craft answers, and how hard corners throw you wide. */
   side: 44,
-  answer: 9.5,
+  answer: 12,
   throwOut: 0.95,
   /** On the air brake the nose comes round harder. */
   brakeSide: 1.3,
@@ -85,7 +85,7 @@ export const OVER = { max: 100, near: 3.2, kill: 9, villain: 34, ring: 1.6, hit:
 /** Survival: every stage is quicker and hits harder than the last, and nothing caps it. */
 /** The endless road: how much faster it runs with every kilometre (up to `most`), and how much harder things hit with every
  * stretch. The shield mends half as fast after `tired` kilometres, a third after twice that, and gets this share back between worlds. */
-export const CLIMB = { pace: 0.014, most: 2.4, hurt: 0.4, tired: 0.8, between: 0.12 } as const;
+export const CLIMB = { pace: 0.009, most: 1.6, hurt: 0.5, tired: 1.1, between: 0.12 } as const;
 export const COMBO = { hold: 4.2, step: 5, max: 10 } as const;
 export const SCORE = { cell: 10, near: 100, ring: 150, corner: 400, deflect: 250, mine: 60, slab: 200, slam: 150, parry: 150, perfect: 400, metre: 0.4, clean: 5000, second: 250 } as const;
 

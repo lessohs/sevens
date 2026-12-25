@@ -62,7 +62,7 @@ export const FOES: Record<FoeId, FoeDef> = {
     hp: 640, hold: 60, height: 11, w: 4.6, h: 6.6, score: 1700, xp: 90, stay: 32, attacks: ['wells', 'volley'], every: 3.2,
   },
   volta: {
-    id: 'volta', name: 'VOLTA REGINA', title: 'Weather, With a Grudge', tip: 'Rings mark the strikes. Move', color: '#8ab8ff',
+    id: 'volta', name: 'VOLTA REGINA', title: 'Weather, With a Grudge', tip: 'Keep off the red road', color: '#8ab8ff',
     hp: 600, hold: 64, height: 13, w: 4.8, h: 6.8, score: 1650, xp: 90, stay: 30, attacks: ['strikes', 'gust', 'strikes'], every: 3.0,
   },
   specula: {
@@ -100,7 +100,7 @@ export const BOSSES: Record<BossId, BossDef> = {
     ],
   },
   aureon: {
-    boss: true, id: 'aureon', name: 'AUREON', title: 'Humanity’s Favourite Son', tip: 'Never fly toward the light', color: '#ffd76a',
+    boss: true, id: 'aureon', name: 'AUREON', title: 'Humanity’s Favourite Son', tip: 'Get off the red before it fills', color: '#ffd76a',
     hp: 3500, hold: 74, height: 13, w: 6, h: 9, score: 30000, xp: 800, stay: Infinity, attacks: [], every: 3,
     phases: [
       { from: 1, line: 'SMILE FOR ME', attacks: ['beams', 'dash', 'volley', 'beams'], every: 3.0 },

@@ -17,7 +17,7 @@ export const HALO_MOODS: [Mood, Mood] = [
     fog: { density: 0.00034, fall: 0.0, base: 0, most: 0.8, tint: '#8fb4ff' },
     rim: '#5aa0ff', fill: ['#4a6aa8', '#7fa0dc', 1.25], env: 1.5,
     grade: { exposure: 1.02, lift: '#02050c', gain: '#fbfcff', sat: 1.14, contrast: 0.5, bloom: 0.8, rays: 0.75, raysCol: '#ffd9a8' },
-    deck: 'halo', strip: ['#ff7a24', '#4fc4ff'],
+    deck: 'halo', strip: ['#4fc4ff', '#cfe2ff'],
   },
   {
     sun: [0.5, 0.06, -0.86], sunCol: '#ff9a5c', sunPower: 4.2,
@@ -25,7 +25,7 @@ export const HALO_MOODS: [Mood, Mood] = [
     fog: { density: 0.0005, fall: 0.0, base: 0, most: 0.85, tint: '#c08fff' },
     rim: '#ff7a5a', fill: ['#3a2c6a', '#2a4a78', 0.8], env: 1.35,
     grade: { exposure: 1.12, lift: '#06020e', gain: '#fff8f2', sat: 1.18, contrast: 0.52, bloom: 0.95, rays: 0.95, raysCol: '#ff8a4a' },
-    deck: 'halo', strip: ['#b06aff', '#ff6a2a'],
+    deck: 'halo', strip: ['#a98cff', '#6fb4ff'],
   },
 ];
 

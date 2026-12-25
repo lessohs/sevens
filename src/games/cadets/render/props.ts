@@ -54,6 +54,12 @@ class Pool {
   }
 }
 
+/**
+ * The one colour that means "this will hurt you", in every world and for every villain. Nothing harmless on or over the road
+ * may use it, and nothing harmful uses anything else (bar the yellow you hop and the blue you duck).
+ */
+export const DANGER = '#ff1f3a';
+
 interface Skin {
   body: Look;
   trim: Look;
@@ -62,16 +68,16 @@ interface Skin {
   safe: string;
 }
 const SKINS: Record<WorldId, Skin> = {
-  halcyon: { body: { c: '#565a6a', rough: 0.4, metal: 0.7, pat: 'panel' }, trim: { c: '#8b90a2', rough: 0.3, metal: 0.8 }, dark: { c: '#1d1f29', rough: 0.5, metal: 0.6, pat: 'panel' }, warn: '#ff3a2a', safe: '#38e8ff' },
-  halo: { body: { c: '#a9acb0', rough: 0.45, metal: 0.6, pat: 'panel' }, trim: { c: '#d96a1c', rough: 0.4, metal: 0.4 }, dark: { c: '#33363d', rough: 0.5, metal: 0.7, pat: 'panel' }, warn: '#ff5a1c', safe: '#5fd0ff' },
-  abyss: { body: { c: '#2c5a5c', rough: 0.35, metal: 0.1, pat: 'organic' }, trim: { c: '#8a3f7c', rough: 0.4, metal: 0.1, pat: 'organic' }, dark: { c: '#122a30', rough: 0.4, metal: 0.2, pat: 'organic' }, warn: '#ff3f9a', safe: '#4dffd0' },
-  ember: { body: { c: '#8a5638', rough: 0.8, metal: 0.05, pat: 'rock' }, trim: { c: '#c9a06a', rough: 0.4, metal: 0.8, pat: 'panel' }, dark: { c: '#3a2620', rough: 0.7, metal: 0.2, pat: 'rock' }, warn: '#ff4a14', safe: '#59e6ff' },
+  halcyon: { body: { c: '#565a6a', rough: 0.4, metal: 0.7, pat: 'panel' }, trim: { c: '#8b90a2', rough: 0.3, metal: 0.8 }, dark: { c: '#1d1f29', rough: 0.5, metal: 0.6, pat: 'panel' }, warn: DANGER, safe: '#38e8ff' },
+  halo: { body: { c: '#a9acb0', rough: 0.45, metal: 0.6, pat: 'panel' }, trim: { c: '#7d838c', rough: 0.4, metal: 0.4 }, dark: { c: '#33363d', rough: 0.5, metal: 0.7, pat: 'panel' }, warn: DANGER, safe: '#5fd0ff' },
+  abyss: { body: { c: '#2c5a5c', rough: 0.35, metal: 0.1, pat: 'organic' }, trim: { c: '#8a3f7c', rough: 0.4, metal: 0.1, pat: 'organic' }, dark: { c: '#122a30', rough: 0.4, metal: 0.2, pat: 'organic' }, warn: DANGER, safe: '#4dffd0' },
+  ember: { body: { c: '#8a5638', rough: 0.8, metal: 0.05, pat: 'rock' }, trim: { c: '#c9a06a', rough: 0.4, metal: 0.8, pat: 'panel' }, dark: { c: '#3a2620', rough: 0.7, metal: 0.2, pat: 'rock' }, warn: DANGER, safe: '#59e6ff' },
 };
 const LIT = (c: string, g: number): Look => ({ c, glow: g, rough: 0.4 });
 
 /** One colour, one meaning, in every world: yellow is hop it, blue is get under it, green is the way through. */
-const HOP = '#ffcf1a';
-const DIVE = '#2f7bff';
+export const HOP = '#ffcf1a';
+export const DIVE = '#2f7bff';
 const GO = '#3dff6e';
 export const SIGNS = {
   /** Seconds ahead they appear, and metres from the obstacle they've gone. */
@@ -148,8 +154,13 @@ function energy(shared: Shared, kind: number, blending: THREE.Blending = THREE.A
           float cell = min(3.4, wide * .5), cx = abs(fract(m.x / cell) - .5) * 2.; if (wide < 9.) cx = q.x * 1.1;
           float k = fract(m.y / 5. - cx * .32 - uTime * 2.6), ch = smoothstep(.5, .56, k) * smoothstep(.96, .9, k) * smoothstep(1.02, .9, cx);
           c = vI.rgb * (ch * 2.1 + .13 + smoothstep(.34, .2, abs(ed - .3)) * 3.) * al;
+        #elif KIND == 11
+          // Where something is about to land: a red patch with a clear edge that fills from the middle out. Full is now.
+          vec2 e = (.5 - abs(uv - .5)) * vS.xy; float ed = min(e.x, e.y), line = smoothstep(.62, .4, ed);
+          float inn = step(abs(uv.x - .5) * 2., al), f = smoothstep(520., 320., length(vP - cameraPosition));
+          c = (vI.rgb * (.2 + .85 * inn) * (1. - line) + mix(vI.rgb, vec3(1.), .4) * line * 1.5) * f; a = .78 * f;
         #endif
-        #if KIND == 5
+        #if KIND == 5 || KIND == 11
           gl_FragColor = vec4(c, a);
         #else
           gl_FragColor = vec4(haze(c, vP) * smoothstep(900., 500., length(vP - cameraPosition)), 1.);
@@ -174,13 +185,14 @@ export class Props {
   private f = newFrame();
   private warn = new THREE.Color();
   private safe = new THREE.Color();
-  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'hoop' | 'bubble' | 'sparrow' | 'chunk' | 'up' | 'down' | 'strip', Pool>;
+  private p: Record<'low' | 'beam' | 'pillar' | 'post' | 'drone' | 'mine' | 'cell' | 'ring' | 'repair' | 'ammo' | 'slab' | 'shard' | 'car' | 'tent' | 'moon' | 'mirror' | 'laser' | 'film' | 'pad' | 'shock' | 'blade' | 'well' | 'disc' | 'hoop' | 'bubble' | 'sparrow' | 'chunk' | 'up' | 'down' | 'strip' | 'mark', Pool>;
   /** Show the way past things (Settings, and never in a replay). */
   signs = true;
   private gap: Gap = { x: 0, w: 0 };
   private hop = new THREE.Color(HOP);
   private dive = new THREE.Color(DIVE);
   private go = new THREE.Color(GO);
+  private red = new THREE.Color(DANGER);
   readonly mat: THREE.MeshStandardMaterial;
 
   constructor(mats: Materials, shared: Shared, world: WorldId) {
@@ -188,7 +200,7 @@ export class Props {
     this.warn.set(S.warn);
     this.safe.set(S.safe);
     const mat = (this.mat = mats.uber({ field: true, panel: 5, rock: 9, rim: 0.65, env: 1.1, key2: 0.2 }));
-    const chrome = mats.uber({ field: true, env: 1.8, rim: 0.4, key: 'mirror', frag: 'diffuseColor.rgb = vec3(.92, .88, .96); metalnessFactor = 1.; roughnessFactor = .03; totalEmissiveRadiance = vec3(1., .35, .8) * (.05 + .5 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.) + 3. * smoothstep(.965, .99, max(abs(vObj.x) / 3.3, abs(vObj.y) / 4.2)));' });
+    const chrome = mats.uber({ field: true, env: 1.8, rim: 0.4, key: 'mirror', frag: 'diffuseColor.rgb = vec3(.92, .88, .96); metalnessFactor = 1.; roughnessFactor = .03; totalEmissiveRadiance = vec3(1., .06, .12) * (.05 + .5 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.) + 3. * smoothstep(.965, .99, max(abs(vObj.x) / 3.3, abs(vObj.y) / 4.2)));' });
     const mk = (f: (k: Kit) => void) => {
       const k = new Kit();
       f(k);
@@ -201,7 +213,7 @@ export class Props {
     };
     const E = (g: THREE.BufferGeometry, kind: number, cap: number, bl?: THREE.Blending) => {
       const m = energy(shared, kind, bl);
-      if (kind === 5) {
+      if (kind === 5 || kind === 11) {
         m.blending = THREE.CustomBlending;
         m.blendSrc = THREE.OneFactor;
         m.blendDst = THREE.OneMinusSrcAlphaFactor;
@@ -299,7 +311,7 @@ export class Props {
       slab: P(mk((k) => {
         k.box(9, 1.7, 6, { c: '#4a4e5c', rough: 0.5, metal: 0.5, pat: 'panel' }, 0, 0.3, 0, { b: 0.2 });
         for (let i = 0; i < 11; i++) k.box(1.6 + (i % 3) * 0.7, 1.4 + (i % 4) * 0.5, 1.6 + (i % 2), { c: '#6a5446', rough: 0.9, pat: 'rock' }, ((i * 37) % 80) / 10 - 4, -1 - (i % 3) * 0.4, ((i * 53) % 50) / 10 - 2.5, { b: 0.3, rx: i, ry: i * 2, rz: i * 0.4 });
-        k.both(() => k.box(0.3, 0.3, 6.2, LIT('#ffa63d', 5), 4.3, 1.2, 0, { b: 0.05 }));
+        k.both(() => k.box(0.3, 0.3, 6.2, LIT(DANGER, 5), 4.3, 1.2, 0, { b: 0.05 }));
         for (let i = 0; i < 5; i++) k.tube([[(i - 2) * 1.7, 0, 2.8], [(i - 2) * 1.8, 0.2, 3.8], [(i - 2) * 2, -0.6 + (i % 2), 4.8]], 0.07, { c: '#a06a48', metal: 1, rough: 0.4 }, { side: 5 });
       }), 6),
       shard: P(mk((k) => {
@@ -316,11 +328,11 @@ export class Props {
         const sk: Look = { c: '#1f4a52', rough: 0.25, metal: 0.1, pat: 'organic' };
         const pts: [number, number, number][] = [[0, -6, 0], [0.5, 0, 0], [0.9, 5, 0.6], [0.1, 10, 1.6], [-1.2, 13.4, 2.6], [-1.4, 14.6, 4.4], [-0.3, 14.2, 5.4]];
         k.tube(pts, (u) => 2.1 * Math.pow(1 - u, 0.6) + 0.2, sk, { side: 14, seg: 34 });
-        for (let i = 0; i < 11; i++) { const u = i / 11; k.ball(0.5 * (1 - u * 0.6), LIT('#45ffc8', 3.6), 0.9 * Math.sin(u * 3) + (i % 2 ? 0.7 : -0.7) * (1 - u * 0.6), u * 13, 1.7 * Math.pow(1 - u, 0.6) + u * 2.4, { seg: 8, sz: 0.5 }); }
+        for (let i = 0; i < 11; i++) { const u = i / 11; k.ball(0.5 * (1 - u * 0.6), LIT(DANGER, 3.6), 0.9 * Math.sin(u * 3) + (i % 2 ? 0.7 : -0.7) * (1 - u * 0.6), u * 13, 1.7 * Math.pow(1 - u, 0.6) + u * 2.4, { seg: 8, sz: 0.5 }); }
       }), 12),
       moon: P(mk((k) => {
         k.ball(3.5, { c: '#8d86a6', rough: 0.95, pat: 'rock' }, 0, 0, 0, { seg: 26 });
-        k.ring(4.6, 0.12, LIT('#b48bff', 5), 0, 0, 0, { rx: 1.2, seg: 44, side: 6 });
+        k.ring(4.6, 0.12, LIT(DANGER, 5), 0, 0, 0, { rx: 1.2, seg: 44, side: 6 });
       }), 8),
       mirror: P(bevelPane(), 16, chrome),
       laser: E(plane(), 0, 40),
@@ -336,7 +348,7 @@ export class Props {
       chunk: P(mk((k) => {
         let q = 131;
         const r = () => ((q = (q * 16807) % 2147483647) / 2147483647);
-        const hot = LIT('#ff7a2a', 5);
+        const hot = LIT('#ff9a5a', 1.6);
         const main: Look = world === 'halcyon' ? { c: '#7a7683', rough: 0.8, metal: 0.1, pat: 'panel' } : world === 'abyss' ? { c: '#38535a', rough: 0.5, metal: 0.4, pat: 'panel' } : S.body;
         k.box(13.2, 12, 6.4, main, 0, 5.4, 0, { b: 0.7, tx: 0.86, tz: 0.8, rz: 0.04 });
         for (let i = 0; i < 20; i++) k.box(1.6 + r() * 4, 1.2 + r() * 4, 1.6 + r() * 3.4, i % 3 ? main : S.dark, (r() - 0.5) * 11.6, r() * 12.4, (r() - 0.5) * 7, { b: 0.35, rx: r() * 0.8, ry: r(), rz: r() * 0.9 });
@@ -359,7 +371,8 @@ export class Props {
           k.cyl(0.16, 0.12, 0.3, green, 0.28, 0, 1.2, { rx: Math.PI / 2, seg: 10 });
         });
       }), 2),
-      bubble: E(new THREE.SphereGeometry(1, 28, 20), 7, 14),
+      bubble: E(new THREE.SphereGeometry(1, 28, 20), 7, 28),
+      mark: E(plane(), 11, 48),
       // Up over it, or down under it: two fat chevrons on a dark backing, so they read against any sky.
       up: P(mk((k) => arrows(k, HOP, 1)), 8, mat, false),
       down: P(mk((k) => arrows(k, DIVE, -1)), 8, mat, false),
@@ -438,6 +451,13 @@ export class Props {
       const live = b.t >= b.arm;
       const grow = Math.min(1, b.t / Math.max(0.05, b.arm));
       const pop = live ? Math.min(1, (b.t - b.arm) / 0.16) : 0;
+      // Whatever stands on the road or is thrown at it says so on the road first.
+      if (b.kind === 'shard' || b.kind === 'tentacle' || b.kind === 'mirror' || b.kind === 'well') this.mark(run, b.s, b.x, b.w * 2 + 1, 11, grow);
+      if (b.kind === 'slab' || b.kind === 'car' || b.kind === 'moon') {
+        if (live) this.lands(run, b.s - run.s, -b.vs, b.x, b.vx, b.w + 0.8);
+        const r = b.kind === 'slab' ? 6.4 : b.kind === 'car' ? 4.8 : 4.9 * (0.4 + 0.6 * grow);
+        p.bubble.add(this.place(run, b.s, b.x, b.y, r), this.red.r, this.red.g, this.red.b, 0.4 + 0.6 * grow);
+      }
       switch (b.kind) {
         case 'slab': {
           const t = b.t * (live ? 5 : 1.4) + b.seed * 6;
@@ -467,8 +487,8 @@ export class Props {
           break;
         case 'well': {
           const k = grow * (1 + 0.06 * Math.sin(time * 12));
-          p.well.add(this.place(run, b.s, b.x, b.y, 2.3 * k), 0.78, 0.4, 1, live ? 1 : grow * 0.5);
-          p.disc.add(this.place(run, b.s, b.x, b.y, 7.5 * k, 7.5 * k, 1, 1.25, 0, 0.3), 0.78, 0.48, 1, live ? 1 : grow * 0.6);
+          p.well.add(this.place(run, b.s, b.x, b.y, 2.3 * k), this.red.r, this.red.g, this.red.b, live ? 1 : grow * 0.5);
+          p.disc.add(this.place(run, b.s, b.x, b.y, 7.5 * k, 7.5 * k, 1, 1.25, 0, 0.3), this.red.r, this.red.g, this.red.b, live ? 1 : grow * 0.6);
           break;
         }
         case 'shock':
@@ -527,7 +547,7 @@ export class Props {
     if (left > FALL) return;
     if (scenes?.draws(it.scene, it.kind)) {
       // The show has this one, bar the moon's shock, which is the same rolling front the villains throw.
-      if (q.def.id === 'moonstrike' && it.kind === 'low' && left < 0.3) for (let j = 0; j < 3; j++) this.p.shock.add(this.place(run, it.s + j * 1.4, 0, 1.6 + j * 0.6, it.w * 2, 3.2 + j * 1.3, 1), 1, 0.45, 0.12, 1 - j * 0.3);
+      if (q.def.id === 'moonstrike' && it.kind === 'low' && left < 0.3) for (let j = 0; j < 3; j++) this.p.shock.add(this.place(run, it.s + j * 1.4, 0, 1.6 + j * 0.6, it.w * 2, 3.2 + j * 1.3, 1), this.hop.r, this.hop.g * 0.85, this.hop.b, 1 - j * 0.3);
       return;
     }
     const y = left > 0 ? drop(left) : 0;
@@ -544,6 +564,16 @@ export class Props {
   /** A shield bubble or aura, for this frame only (call between sync's begin and the draw). */
   bubble(m: THREE.Matrix4, c: THREE.Color, a: number) {
     this.more('bubble', m, c.r, c.g, c.b, a);
+  }
+  /** A patch of road about to be hit, `k` of the way there (this frame only). */
+  mark(run: Run, s: number, x: number, w: number, l: number, k: number) {
+    if (s > run.s + 5) this.p.mark.add(this.place(run, s, x, 0.16, w, l, 1, -Math.PI / 2, 0, 0), this.red.r, this.red.g, this.red.b, k);
+  }
+  /** Something in the air `d` metres off, closing at `v`: marks where on the road it meets you. */
+  lands(run: Run, d: number, v: number, x: number, vx: number, half: number) {
+    const t = d / Math.max(20, v);
+    if (d > 4 && t < 2.2) this.mark(run, run.s + run.v * t + 3, x + vx * t, half * 2, 12, 1 - t / 2.2);
+    this.p.mark.end();
   }
   /** One more of something, for this frame only. */
   more(what: 'bubble' | 'disc' | 'hoop' | 'shock' | 'sparrow', m: THREE.Matrix4, r = 1, g = 1, b = 1, a = 0) {

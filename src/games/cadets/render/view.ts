@@ -16,6 +16,9 @@ import { Materials } from './materials.ts';
 import { Post, TIERS, type Tier } from './post.ts';
 import { applyMood, makeStage, type Stage } from './stage.ts';
 
+/** How much of a blast reaches the camera: enough to feel, never enough to lose the road. */
+const CALM = { shake: 0.4, ripple: 0.3 } as const;
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -138,10 +141,12 @@ export class View {
     const cue = stage.scenes.cue;
     const act = this.action;
     cue.flash = (p, c, w, t) => act.flash(p, c, w, t);
-    cue.shockAt = (p, k) => this.post.addShock(p, k);
-    cue.kick = (k) => this.rig.kick(k);
-    this.action.shock = (p, k) => this.post.addShock(p, k);
-    this.action.kick = (k) => this.rig.kick(k);
+    const nudge = (k: number) => this.rig.kick(k * CALM.shake);
+    const ripple = (p: THREE.Vector3, k: number) => this.post.addShock(p, k * CALM.ripple);
+    cue.shockAt = ripple;
+    cue.kick = nudge;
+    this.action.shock = ripple;
+    this.action.kick = nudge;
     this.scene.add(this.action.group);
   }
   private sweep() {
@@ -161,7 +166,7 @@ export class View {
     this.rig.reset(run);
     this.craft?.resetTrail();
     this.post.cut();
-    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, dead: 0, white: 0, dark: 0 });
+    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, low: 0, dead: 0, white: 0, dark: 0 });
   }
   setCraft(id: CraftId, paint: string) {
     if (this.craft) {
@@ -270,7 +275,7 @@ export class View {
     this.hangar.resize(this.w0, this.h0);
     this.post.setGrade(this.hangar.grade);
     this.post.cut();
-    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, dead: 0, white: 0, dark: 0 });
+    Object.assign(this.post.feel, { speed: 0, hurt: 0, over: 0, flash: 0, low: 0, dead: 0, white: 0, dark: 0 });
   }
   closeHangar() {
     this.hangar?.dispose();
@@ -385,7 +390,7 @@ export class View {
 
     const n = run.ev.length;
     this.evAt = Math.max(this.evAt, run.evHead - n);
-    for (; this.evAt < run.evHead; this.evAt++) this.action?.event(run, run.ev[this.evAt % n], this.m, c.shape.guns, c.glow);
+    for (; this.evAt < run.evHead; this.evAt++) this.action?.event(run, run.ev[this.evAt % n], this.m, c.shape.guns);
     this.camV.copy(this.rig.cam.position).sub(this.lastCam).divideScalar(Math.max(dt, 0.004));
     if (this.camV.length() > 900) this.camV.set(0, 0, 0);
     this.lastCam.copy(this.rig.cam.position);
@@ -419,7 +424,6 @@ export class View {
     f.over = damp(f.over, run.overT > 0 ? 1 - 0.85 * f.dark : 0, 5, dt);
     f.hurt = damp(f.hurt, 0, 3.4, dt);
     f.flash = damp(f.flash, 0, 7, dt);
-    f.impact = damp(f.impact, 0, 16, dt);
     f.low = damp(f.low, run.state === 'go' && run.shield < run.kit.shield * 0.28 ? 1 : 0, 4, dt);
     f.dead = damp(f.dead, run.state === 'dead' ? 1 : 0, 2, dt);
     // Heat behind the engines, in screen space.

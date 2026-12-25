@@ -48,10 +48,25 @@ the view, `action`. Nothing in `Run.step` or a frame should allocate.
 - The Daily's next world is made inside the warp: `makeStage` in steps of a few milliseconds (keep new work behind a `yield`), then `View.prepare` makes
   its shaders and its villains. `View.show` swaps them in at full white and keeps the old world until `prime` has drawn the new one, because the shaders
   they share would otherwise all be rebuilt with the screen frozen. The tunnel replaces the old world only once the screen is white.
-- `TEMPO` in `core/run.ts` is how fast the whole game runs (the owner found full speed far too fast, 24 Dec 2026). Turn that, not the speeds in `FLY`: the courses,
-  medals and saved times are all built on those. The race clock runs at the same tempo.
+- `TEMPO` in `core/run.ts` is how fast the whole game runs (the owner found full speed, then 0.8, far too fast; 0.64 since 25 Dec 2026). Turn that, not the speeds in `FLY`: the courses,
+  medals and saved times are all built on those. The race clock runs at the same tempo. `FLY.answer` goes up as it goes down, so steering stays crisp.
 - In the HUD, move things with `transform`/`translate`, never `left`/`width`.
 - No Ctrl keys: Ctrl+W closes the tab.
+
+## Keeping it clear
+
+The owner asked for this on 25 Dec 2026: simpler, less clutter, smoother, slower; explosions hid the road and attacks weren't obvious. Before adding an effect
+or a word to the screen, take one away.
+
+- **Danger is one bright red, `DANGER` in `render/props.ts`, whoever sends it.** Nothing harmless on or over the road may be red, pink or orange: rails and lane lines are
+  cool colours, and everything of yours (missiles, engines, bubble, bars) is white or cyan.
+- An attack says where before it says when: a dark patch of road with a light edge that fills with red **from the middle out; full means now**. Zones get it in
+  `deck.ts`, things that rise, fall or fly get it from `Props.mark` and `Props.lands`. A new attack must use one of those.
+- Explosions are small, see-through and over in about a third of a second (`Particles.burst`). No smoke, no screen flash, no white-out. Nothing goes off round your own
+  nose: that's where the road is.
+- `CALM` in `render/view.ts` scales every shake and ripple; `SCENERY` in `render/stage.ts` is how bright the world's own lights are against the road's.
+- The HUD shows only what you'd act on: time, how far, shield, bubble, missiles, boost, and overdrive or a streak once it's ready. Score, chain, medals and the rest are on the results
+  screen. One prompt at a time, at the bottom, never over the craft. No pats on the back in flight.
 
 ## Getting past obstacles
 
@@ -115,7 +130,7 @@ The owner wanted only time trials for now, so nothing in the menus starts a race
   `n` comes from the player's own calendar (`dayOf`). **Changing anything these read changes every day's road**, so friends on different versions fly
   different ones. Do it knowingly.
 - It ends when you do. `CLIMB` is the difficulty: faster with every kilometre, harder hits every stretch, a shield that mends slower and slower.
-  Measured with simulated players: about 2 minutes for a struggling one, 5 for a new one, 7 for a strong one. Real people do worse than bots.
+  Measured with simulated players: about 2½ minutes for a struggling one, 6 for a new one, 9 to 11 for a strong one. Real people do worse than bots.
 - Medals are distances (`REACH`), the same every day. It has its own book in the save (`DailyBook`, metres). `save.survival` is the furthest ever.
 - A go counts for the day it was started on. The row of days is worked out from the log, so a wrong clock can't spoil it.
 

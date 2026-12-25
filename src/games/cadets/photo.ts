@@ -60,7 +60,7 @@ export class Photo {
     };
     view.sync(run, 1e-4);
     view.craft!.root.visible = run.wreckT <= 0 && run.state !== 'dead';
-    Object.assign(view.post.feel, { speed: 0, hurt: 0, flash: 0, impact: 0, low: 0, dead: 0, white: 0 });
+    Object.assign(view.post.feel, { speed: 0, hurt: 0, flash: 0, low: 0, dead: 0, white: 0 });
     this.home.setFromMatrixPosition(view.craft!.root.matrixWorld);
     this.pos.copy(at);
     // Turn in the road's own idea of up, so a photo taken half way round a loop isn't sideways.

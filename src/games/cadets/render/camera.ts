@@ -7,7 +7,7 @@ import { FLY, type Run } from '../core/run.ts';
 import { newFrame } from '../core/track.ts';
 
 export const CAM = {
-  back: 11.6, high: 4.3, look: 26, fov: 66, fovFast: 92, fovOver: 100,
+  back: 13.8, high: 5.5, look: 30, fov: 66, fovFast: 78, fovOver: 82,
   /** Phones held upright get a taller picture: pull back and up so the road still fits. */
   tallBack: 5.5, tallHigh: 2.6,
 } as const;
@@ -74,7 +74,7 @@ export class Rig {
     this.atK = k;
   }
   kick(k: number) {
-    this.shake = Math.min(1.4, this.shake + k);
+    this.shake = Math.min(0.6, this.shake + k);
   }
   reset(run: Run) {
     this.x = run.x * 0.7;
@@ -96,7 +96,7 @@ export class Rig {
     const back = CAM.back + tall * CAM.tallBack - (run.boosting || run.padT > 0 ? -1.6 : 0) - (run.braking ? 2 : 0);
     this.back = damp(this.back, back, 3.2, dt);
     this.punch = damp(this.punch, 0, 5, dt);
-    const fov = lerp(CAM.fov, run.overT > 0 ? CAM.fovOver : CAM.fovFast, smooth(fast)) + this.punch * 14 + tall * 6;
+    const fov = lerp(CAM.fov, run.overT > 0 ? CAM.fovOver : CAM.fovFast, smooth(fast)) + this.punch * 6 + tall * 6;
     this.fov = damp(this.fov, fov, 4.5, dt);
     this.lean = damp(this.lean, run.bank * 0.16 + run.vx * 0.0012, 7, dt);
 
@@ -150,7 +150,7 @@ export class Rig {
     cam.lookAt(this.t);
     if (end < 1) this.keep(run, smooth(intro) * intro * (1 - end), dt);
     cam.rotateZ(-roll + smooth(run.flip) * Math.PI);
-    this.shakeIt(dt, fast * 0.05 + (run.overT > 0 ? 0.06 : 0) + (run.scraping ? 0.14 : 0));
+    this.shakeIt(dt, run.scraping ? 0.08 : 0);
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
