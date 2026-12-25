@@ -278,7 +278,7 @@ export class Action {
         P.burst(p, v, 7, BOSSES[e.id as 'aureon'].color, this.dens * 1.4);
         this.shock(p, 1.8);
         this.kick(0.8);
-        this.flash(p, BOSSES[e.id as 'aureon'].color, 1500, 0.6);
+        this.flash(p, BOSSES[e.id as 'aureon'].color, 500, 0.6);
         break;
       case 'crash':
       case 'wreck':
@@ -290,7 +290,7 @@ export class Action {
         this.shock(p, e.kind === 'crash' ? 0.6 : 1.4);
         this.kick(e.kind === 'crash' ? 0.75 : 1.3);
         this.feel.hurt = 1;
-        this.flash(p, '#ffa060', 420, 0.35);
+        this.flash(p, '#ffa060', 120, 0.35);
         break;
       }
       case 'hurt':
@@ -363,10 +363,10 @@ export class Action {
           this.q.copy(p);
           this.q.y += 150;
           this.q.x += R() * 30;
-          this.zap(BEAM.zap, this.q, p, DANGER, 8, 0.28);
+          this.zap(BEAM.zap, this.q, p, DANGER, 5, 0.24);
           for (let i = 0; i < 8 * this.dens; i++) P.add(FX.spark, p.x, p.y, p.z, v.x + R() * 50, v.y + 10 + Math.random() * 40, v.z + R() * 50, 0.3 + Math.random() * 0.3, 0.2, 0.05, 2, 0.6, 0.6, 1.2);
         }
-        this.flash(p, DANGER, 190, 0.2);
+        this.flash(p, DANGER, 50, 0.2);
         this.shock(p, 1.1);
         this.kick(0.42);
         break;
@@ -380,7 +380,7 @@ export class Action {
           P.burst(p, v, 2.8, DANGER, this.dens * 0.4);
         }
         this.shock(p, 1.8);
-        this.flash(p, DANGER, 160, 0.25);
+        this.flash(p, DANGER, 50, 0.25);
         break;
       }
       case 'rip':
