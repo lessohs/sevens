@@ -17,6 +17,8 @@ export interface Lens {
   pop: number;
   /** Huge letters behind the fighters (`sign.ts`), and how big: 0 for none, 1 as tall as the picture. Only shown on paint. */
   sign: THREE.Texture | null; signSize: number;
+  /** What's over the floor: where, and how dark a shadow it throws on the paint (x, z, 0 to 1). */
+  under: THREE.Vector3[];
   /** Where the middle of them is across the screen, 0 to 1. */
   signX: number;
   /** 0..1: the fighters turned to ink on paper. */
@@ -45,7 +47,7 @@ export interface Lens {
 }
 
 export class Post {
-  readonly lens: Lens = { paint: 0, paintAt: 3, burst: new THREE.Vector2(0.5, 0.5), sign: null, signSize: 0, signX: 0.5, pop: 0, ink: 0, lines: 0, ca: new THREE.Color(1, 0, 0), cb: new THREE.Color(1, 1, 0), cd: new THREE.Color(0, 0, 0), shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
+  readonly lens: Lens = { paint: 0, paintAt: 3, burst: new THREE.Vector2(0.5, 0.5), sign: null, signSize: 0, under: Array.from({ length: 6 }, () => new THREE.Vector3()), signX: 0.5, pop: 0, ink: 0, lines: 0, ca: new THREE.Color(1, 0, 0), cb: new THREE.Color(1, 1, 0), cd: new THREE.Color(0, 0, 0), shock: 0, hurt: 0, drama: 0, flash: 0, black: 0, tint: new THREE.Color(1, 1, 1), blur: 1, focus: 0, focusAt: 2 };
   private rt!: THREE.WebGLRenderTarget;
   private ao!: THREE.WebGLRenderTarget;
   private aoB!: THREE.WebGLRenderTarget;
@@ -73,7 +75,7 @@ export class Post {
       gl_FragColor = vec4( pow( clamp( 1. - o * .36, 0., 1. ), 1.35 ), -c.z / 30., 0., 1. ); }`);
   private aoS = pass({ t: { value: null }, dir: { value: new THREE.Vector2() } }, `varying vec2 vUv; uniform sampler2D t; uniform vec2 dir;
     void main() { vec4 c = texture2D( t, vUv ); float s = c.r, w = 1.; for ( int i = -3; i <= 3; i ++ ) if ( i != 0 ) { vec4 q = texture2D( t, vUv + dir * float( i ) ); float k = exp( - abs( q.g - c.g ) * 400. ); s += q.r * k; w += k; } gl_FragColor = vec4( s / w, c.g, 0., 1. ); }`);
-  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) }, iv: { value: new THREE.Matrix4() }, paint: { value: 0 }, paintAt: { value: 3 }, ink: { value: 0 }, lines: { value: 0 }, burst: { value: this.lens.burst }, pA: { value: this.lens.ca }, pB: { value: this.lens.cb }, pD: { value: this.lens.cd }, letters: { value: null }, signSize: { value: 0 }, signX: { value: 0.5 }, pop: { value: 0 } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt; uniform mat4 iv; uniform float paint, paintAt, ink, lines; uniform vec3 pA, pB, pD; uniform vec2 burst; uniform sampler2D letters; uniform float signSize, signX, pop; ${NOISE}
+  private final = pass({ t: { value: null }, d: { value: null }, bloom: { value: null }, ao: { value: null }, useAo: { value: 0 }, useBloom: { value: 1 }, re: { value: new THREE.Matrix4() }, blur: { value: 0 }, res: { value: new THREE.Vector2() }, time: { value: 0 }, shock: { value: 0 }, hurt: { value: 0 }, drama: { value: 0 }, flash: { value: 0 }, black: { value: 0 }, tint: { value: this.lens.tint }, expo: { value: 1.28 }, focus: { value: 0 }, focusAt: { value: 2 }, nf: { value: new THREE.Vector2(0.05, 300) }, iv: { value: new THREE.Matrix4() }, paint: { value: 0 }, paintAt: { value: 3 }, ink: { value: 0 }, lines: { value: 0 }, burst: { value: this.lens.burst }, pA: { value: this.lens.ca }, pB: { value: this.lens.cb }, pD: { value: this.lens.cd }, letters: { value: null }, signSize: { value: 0 }, signX: { value: 0.5 }, under: { value: this.lens.under }, pop: { value: 0 } }, `varying vec2 vUv; uniform sampler2D t, d, bloom, ao; uniform mat4 re; uniform vec2 res, nf; uniform vec3 tint; uniform float useAo, useBloom, blur, time, shock, hurt, drama, flash, black, expo, focus, focusAt; uniform mat4 iv; uniform float paint, paintAt, ink, lines; uniform vec3 pA, pB, pD; uniform vec2 burst; uniform sampler2D letters; uniform float signSize, signX, pop; uniform vec3 under[ 6 ]; ${NOISE}
     float ramp( float a, float x ) { float w = max( fwidth( x ), .004 ); return smoothstep( a - w, a + w, x ); }
     float n1( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * .1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
     vec3 agx( vec3 c ) { const mat3 A = mat3( .842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104 ); c = A * max( c, 0. ); c = clamp( ( log2( max( c, 1e-10 ) ) + 12.47393 ) / 16.5, 0., 1. );
@@ -113,6 +115,8 @@ export class Post {
         if ( signSize > .001 ) { vec2 su = ( vUv - vec2( signX, .575 ) ) * vec2( res.x / res.y, 1. ) / ( signSize * vec2( 1.6, 1. ) ), sh = su + vec2( -.012, .022 ); vec3 g = texture2D( letters, su + .5 ).rgb * step( max( abs( su.x ), abs( su.y ) ), .5 );
           float under = texture2D( letters, vec2( .5 - sh.x, sh.y + .5 ) ).b * step( max( abs( sh.x ), abs( sh.y ) ), .5 );
           bg = mix( bg, pD, max( under, smoothstep( .75, .2, length( su ) ) * .5 ) ); bg = mix( bg, pA * ( .92 + .16 * s2 ), g.b ); bg = mix( bg, pD * .4, max( g.g, g.r ) ); bg = mix( bg, vec3( 1., .98, .94 ), g.r ); }
+        float ground = 1. - smoothstep( .012, .03, wp.y / wp.w );
+        if ( ground > .01 ) { float sd = 0.; for ( int i = 0; i < 6; i ++ ) sd = max( sd, under[ i ].z * smoothstep( .52, .06, distance( wp.xz / wp.w, under[ i ].xy ) ) ); bg = mix( bg, pD * .55, ground * .88 * ramp( .3, sd + ( s3 - .5 ) * .22 ) ); }
         float rev = ramp( 0., paint * 2.1 - R - .22 + ( s2 - .5 ) * .55 + ( s3 - .5 ) * .2 ); hid = far * rev; col = mix( col, bg, hid ); }
         if ( ink > .001 ) { float L2 = dot( col, vec3( .30, .59, .11 ) ) + ( vn( vec3( vUv * res / 5., 3. ) ) - .5 ) * .07; vec3 two = mix( pD * .6, pA, ramp( .13, L2 ) ); two = mix( two, vec3( 1., .97, .90 ), ramp( .30, L2 ) ); col = mix( col, two, ink * ( 1. - hid ) ); }
         float edge2 = smoothstep( .62 - lines * .22, 1.02, R + ( n1( floor( vec2( atan( u3.y, u3.x ) * 30., time * 24. ) ) ) - .5 ) * .16 ), ln2 = lines > .001 && edge2 > 0. ? ramp( .60, vn( vec3( u3.xy * 21., floor( time * 24. ) * 7.3 ) ) ) * edge2 : 0.; col = mix( col, mix( vec3( 1. ), pA, .45 ), ln2 * lines * .75 );

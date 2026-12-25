@@ -4,7 +4,7 @@ import type { Device } from './input.ts';
 import { PAINT } from './ink.ts';
 import { POWERS } from './powers.ts';
 import { BIOS, type FighterId, STATS } from './roster.ts';
-import { type Ev, guarding, moveOf, type State, SUPER } from './sim.ts';
+import { type Ev, guarding, moveOf, type State, SUPER, TECH } from './sim.ts';
 import { WINNER } from './world.ts';
 
 /** Makes an element. Text always goes in as text, never as markup. */
@@ -210,7 +210,7 @@ export class Hud {
     const way = p && (p.st === 'blk' || p.st === 'bstun') ? guarding(p, p.prev) : '';
     if (this.aim.dataset.at !== way) this.aim.dataset.at = way;
     this.closeup = Math.max(0, this.closeup - dt);
-    this.root.classList.toggle('super', s.phase === 'fight' && s.p.some((q) => q.st === 'atk' && q.mv === 'sup'));
+    this.root.classList.toggle('super', s.phase === 'fight' && s.p.some((q) => (q.st === 'atk' && q.mv === 'sup') || (q.st === 'thr' && q.t > TECH)));
     this.root.classList.toggle('film', this.closeup > 0 || signed || s.phase === 'intro' || s.phase === 'over' || (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish')));
   }
 }

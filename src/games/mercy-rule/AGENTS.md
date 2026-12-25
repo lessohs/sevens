@@ -24,6 +24,8 @@ First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
 - `sign.ts` paints the giant letters (a knockout, or the name of a super on its last blow); `post.ts` puts them behind the fighters, in
   their colours. A super that's landing keeps the paint up until that last blow, which is seen from the side (`shot` 'side').
 - From the third hit a combo paints the cage behind whoever's taking it, further with every hit (`swell` and `roused` in `world.ts`).
+- Once a throw can't be escaped, Nightjar's and Last Rites' are seen from the side (`shot` 'grab', `CLOSE` in `world.ts`): too close to
+  read in first person. The other two stay in first person. `lens.under` brushes shadows onto painted floors.
 - In a fight `KEY` (`looks.ts`) is a lamp by the watcher's shoulder and `lens.pop` darkens the yard, so the other fighter always stands
   out. The lamp gives pale skin less light than dark: check all four after changing it.
 - First person must keep the other fighter in the clear part of the picture whatever is happening to you (the block in `world.ts` that

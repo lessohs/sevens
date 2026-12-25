@@ -12,7 +12,7 @@ import type { Quality } from './quality.ts';
 import { POWERS } from './powers.ts';
 import { Relics } from './relics.ts';
 import { type FighterId, STATS } from './roster.ts';
-import { type Ev, moveOf, type State } from './sim.ts';
+import { type Ev, moveOf, type State, TECH } from './sim.ts';
 import { sign } from './sign.ts';
 import { loadStage, type Stage } from './stage.ts';
 
@@ -24,6 +24,8 @@ const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxis
 /** While these last, your eyes go back to your opponent. */
 /** The name of their super, broken into lines for the big letters. */
 const shout = (id: FighterId) => { const w = moveOf(id, 'sup').name.toUpperCase().split(' '); return w.length > 2 ? `${w.slice(0, -1).join(' ')}|${w[w.length - 1]}` : w.join('|'); };
+/** Whose throws are seen from the side: chest to chest, there's nothing to see through your own eyes but a shoulder. */
+const CLOSE = new Set<FighterId>(['nightjar', 'cormac']);
 const REELING = new Set(['hit', 'stagger', 'crumple', 'air']);
 const DRAWN = new Set(['atk', 'cast', 'thr', 'thrown', 'hit', 'stagger', 'crumple', 'air', 'parry', 'ko', 'dizzy', 'win']);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -32,7 +34,7 @@ const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0]
 export interface Look { fov: number; shake: number; blur: boolean; gore: boolean; bright: number }
 /** How far into a knockout the picture turns to the winner, in steps. */
 export const WINNER = 80;
-type Shot = { kind: 'face' | 'side' | 'fall' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number; side?: number };
+type Shot = { kind: 'face' | 'side' | 'grab' | 'fall' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number; side?: number };
 
 export class World {
   readonly cam = new THREE.PerspectiveCamera(64, 16 / 9, 0.045, 320);
@@ -62,6 +64,8 @@ export class World {
   private painting = 0;
   private inking = 0;
   private painter = 0;
+  /** What a throw's camera is following, once it has something to follow. */
+  private hub = new THREE.Vector4();
   /** How much further the paint behind a combo jumps out, just after a hit. */
   private swell = 0;
   private lines = 0;
@@ -168,7 +172,7 @@ export class World {
   /** Fades from black. */
   /** Starts the next picture afresh, out of black (0: straight in). */
   fade(from = 1) { this.black = from; this.post.cut(); }
-  setShot(kind: Shot['kind'] | null, who = 0) { this.shot = kind ? { kind, who, t: 0 } : null; this.post.cut(); }
+  setShot(kind: Shot['kind'] | null, who = 0) { this.shot = kind ? { kind, who, t: 0 } : null; this.hub.w = 0; this.post.cut(); }
 
   private bump(pitch: number, yaw: number, roll: number) { this.kickV.x += pitch * this.look.shake; this.kickV.y += yaw * this.look.shake; this.kickV.z += roll * this.look.shake; }
 
@@ -300,6 +304,9 @@ export class World {
     if (this.shot) { this.shot.t += dt; if ((this.shot.kind === 'face' || this.shot.kind === 'side') && s.stop === 0) this.setShot(null); }
     if (s.phase === 'intro') { const who = s.t < 102 ? 1 - Math.max(0, me) : Math.max(0, me); if (this.shot?.kind !== 'show' || this.shot.who !== who) this.setShot('show', who); }
     else if (this.shot?.kind === 'show') { this.setShot(null); this.fade(); }
+    // A throw nobody can get out of any more.
+    if (this.shot?.kind === 'grab' && P[this.shot.who].st !== 'thr') this.setShot(null);
+    if (!this.shot && me >= 0) { const i = P.findIndex((p) => p.st === 'thr' && p.t > TECH + 1 && CLOSE.has(p.id)); if (i >= 0) { this.setShot('grab', i); this.post.lens.paint = Math.max(this.post.lens.paint, 0.7); } }
     // A knockout: the blow is held as one frame of ink, then seen from the side as they go down, then the one still standing.
     if (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish') && s.winner >= 0 && s.stop === 0 && s.t < WINNER && !this.shot && P[s.winner].st !== 'thr') { this.setShot('fall', 1 - s.winner); this.inking = 0.05; this.flash = 0.35; }
     if (this.shot?.kind === 'fall' && s.phase !== 'ko') this.setShot(null);
@@ -445,7 +452,7 @@ export class World {
       if (p.st === 'dash') fov += 5;
       if (this.drama > 0.3 && p.mv === 'sup') fov += 6;
       if (p.st === 'dizzy') Q3.setFromAxisAngle(B.set(0, 0, 1), Math.sin(this.time * 1.7) * 0.08), cam.quaternion.multiply(Q3);
-    } else fov = this.film(at);
+    } else fov = this.film(at, dt);
     this.fovNow = this.shot || me < 0 ? fov : damp(this.fovNow, fov, 9, dt);
     cam.fov = this.fovNow;
     cam.updateProjectionMatrix();
@@ -470,6 +477,7 @@ export class World {
     const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.15) || sk === 'win' || sk === 'fall' || sk === 'side';
     // A super that's landing keeps the paint up until its last blow.
     P.forEach((p, i) => { const o = P[1 - i]; if (o && p.st === 'atk' && p.mv === 'sup' && s.phase === 'fight' && REELING.has(o.st)) { this.painter = i; this.painting = Math.max(this.painting, 0.22); } });
+    P.forEach((p, i) => { if (p.st === 'thr' && p.t > TECH && (s.phase === 'fight' || s.phase === 'finish')) { this.painter = i; this.painting = Math.max(this.painting, 0.1); } });
     if (posed && this.shot) this.painter = sk === 'fall' ? 1 - this.shot.who : this.shot.who;
     this.painting = Math.max(0, this.painting - dt); this.inking = Math.max(0, this.inking - dt);
     // A long combo paints the cage by itself: a burst behind whoever's taking it, bigger with every hit.
@@ -493,9 +501,16 @@ export class World {
     const who = actors[Math.min(this.painter, actors.length - 1)]?.model.id;
     if (who) { const [c1, c2, c3] = PAINT[who]; L.ca.setHex(c1, THREE.LinearSRGBColorSpace); L.cb.setHex(c2, THREE.LinearSRGBColorSpace); L.cd.setHex(c3, THREE.LinearSRGBColorSpace); }
     // "Behind" starts just past whoever's furthest from the eye, if they're in the picture at all.
-    let deep = 0; for (const [i, ac] of actors.entries()) if (sk === 'side' || sk === 'orbit' || sk === 'fall' || (sk ? i === this.shot!.who : i !== me)) deep = Math.max(deep, B.copy(ac.chest).sub(this.cam.position).dot(this.cam.getWorldDirection(C)) + (sk === 'face' ? 0.55 : 0.85));
+    let deep = 0; for (const [i, ac] of actors.entries()) if (sk === 'side' || sk === 'grab' || sk === 'orbit' || sk === 'fall' || (sk ? i === this.shot!.who : i !== me)) deep = Math.max(deep, B.copy(ac.chest).sub(this.cam.position).dot(this.cam.getWorldDirection(C)) + (sk === 'face' ? 0.55 : 0.85));
     L.paintAt = deep || 3;
-    const lit = fp || sk === 'side' ? 1 : 0;
+    // Their shadows, brushed on: head, hips and feet.
+    L.under.forEach((u, k) => {
+      const B0 = actors[k > 2 ? 1 : 0]?.model.bones;
+      if (!B0) { u.set(0, 0, 0); return; }
+      if (k % 3 === 2) B.setFromMatrixPosition(B0.foot_l.matrixWorld).add(C.setFromMatrixPosition(B0.foot_r.matrixWorld)).multiplyScalar(0.5); else B.setFromMatrixPosition(B0[k % 3 ? 'pelvis' : 'head'].matrixWorld);
+      u.set(B.x, B.z, clamp(1.15 - B.y * (k % 3 === 2 ? 0.8 : 0.55), 0, 1));
+    });
+    const lit = fp || sk === 'side' || sk === 'grab' ? 1 : 0;
     L.pop = lit; KEY.value.set(0.96, 0.97, 1).multiplyScalar(1.05 * lit * (0.25 + 0.75 * this.dark));
     const mid = actors[sk ? Math.min(this.shot!.who, actors.length - 1) : fp ? 1 - me : 0];
     if (mid) { B.copy(mid.chest).lerp(mid.headAt, sk === 'face' ? 1 : 0.35).project(this.cam); L.burst.set(clamp(B.x * 0.5 + 0.5, 0.05, 0.95), clamp(B.y * 0.5 + 0.5, 0.1, 0.95)); }
@@ -541,7 +556,7 @@ export class World {
   }
 
   /** Film cameras, for everything that isn't first person. Returns the lens angle. */
-  private film(at: { x: number; y: number; z: number; fx: number; fz: number }[]): number {
+  private film(at: { x: number; y: number; z: number; fx: number; fz: number }[], dt: number): number {
     const cam = this.cam, sh = this.shot ?? { kind: 'orbit', who: 0, t: this.time }, L = this.post.lens, i = Math.min(sh.who, this.actors.length - 1), ac = this.actors[i], q = at[i], t = sh.t;
     L.focus = 0;
     if (!ac) return 50;
@@ -588,6 +603,19 @@ export class World {
       this.fence(cam.position, 4.42);
       D.set(mx - cam.position.x, 0, mz - cam.position.z).normalize(); const left = 0.36 * Math.min(1.8, cam.aspect);
       cam.lookAt(mx + D.z * left, 1.08, mz - D.x * left);
+      return 58;
+    }
+    if (sh.kind === 'grab') {
+      // Side on and low, swinging round them, going down with whoever goes down.
+      const o = this.actors[1 - i] ?? ac, lands = Math.sign(moveOf(ac.model.id, 'thr').end?.[0] || 1);
+      // (From the side they'll land on, unless that's the wrong side of the fence.)
+      const sd = (sh.side ??= Math.hypot(mx + r.x * lands * 2.3, mz + r.z * lands * 2.3) < 4.6 ? lands : -lands), a = 0.45 - t * 0.5, k = this.hub.w ? 1 - Math.exp(-9 * dt) : 1;
+      this.hub.x += (mx - this.hub.x) * k; this.hub.z += (mz - this.hub.z) * k; this.hub.y += (Math.max(0.55, (ac.chest.y + o.chest.y) * 0.46) - this.hub.y) * k; this.hub.w = 1;
+      const d = 2.2 + clamp((1.05 - this.hub.y) * 1.7, 0, 0.75);
+      cam.position.set(this.hub.x, 0, this.hub.z).addScaledVector(r, Math.cos(a) * d * sd).addScaledVector(f, -Math.sin(a) * d).setY(0.6 + this.hub.y * 0.25);
+      this.fence(cam.position, 4.42);
+      cam.lookAt(this.hub.x, this.hub.y, this.hub.z);
+      cam.quaternion.multiply(Q3.setFromEuler(E.set(this.kick.x * 0.3, this.kick.y * 0.3, this.kick.z * 0.4)));
       return 58;
     }
     const a = t * 0.12;

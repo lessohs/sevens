@@ -629,7 +629,8 @@ function fence(p: P) {
   }
 }
 
-const TECH = 11;
+/** How long, once grabbed, you can still press throw back and get out. */
+export const TECH = 11;
 function runThrow(s: State, i: number, held: readonly number[], ev: Ev[]) {
   const p = s.p[i], o = s.p[1 - i], m = moveOf(p.id, 'thr');
   // Pressed throw back in time: both let go.
