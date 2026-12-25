@@ -1,12 +1,15 @@
 // All the sound is made here, from noise and sine waves: no recordings. Each hit is a stack: a deep thump, the slap of
 // skin, a crack. Under it: rain, a crowd that follows the fight, and drums.
 
+import { FIGHTERS, type FighterId } from './roster.ts';
+import { BARS, BPM, loopLength } from './themes.ts';
+
 /** Sounds are made before the browser lets us open an audio device, so this stands in for one. */
 interface Ctx { sampleRate: number; createBuffer(ch: number, n: number, sr: number): AudioBuffer }
 const desk: Ctx = { sampleRate: 44100, createBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }) };
 const TAU = Math.PI * 2;
 
-export type Sound = 'light' | 'heavy' | 'body' | 'block' | 'blockH' | 'parry' | 'whoosh' | 'whooshH' | 'step' | 'splash' | 'slam' | 'cage' | 'zap' | 'blink' | 'super' | 'bell' | 'horn' | 'break' | 'tick' | 'select' | 'chain' | 'finish' | 'cheer' | 'gasp' | 'tech' | 'heart' | 'thunder' | 'summon' | 'drain' | 'fire' | 'flock';
+export type Sound = 'light' | 'heavy' | 'body' | 'block' | 'blockH' | 'parry' | 'whoosh' | 'whooshH' | 'step' | 'splash' | 'slam' | 'cage' | 'zap' | 'blink' | 'super' | 'bell' | 'horn' | 'break' | 'tick' | 'select' | 'chain' | 'finish' | 'cheer' | 'gasp' | 'tech' | 'heart' | 'thunder' | 'summon' | 'drain' | 'fire' | 'flock' | 'slash' | 'clang' | 'crunch' | 'shock';
 
 export class Audio {
   private ctx: AudioContext | null = null;
@@ -26,6 +29,21 @@ export class Audio {
   private energy = 0;
   private stems: AudioBuffer[] = [];
   private stemGain: GainNode[] = [];
+  /** Each fighter's own tune, as it gets made, and how loud it is now. */
+  private tunes = new Map<FighterId, AudioBuffer>();
+  private tuneGain = new Map<FighterId, GainNode>();
+  private band: Worker | null = null;
+  private players: AudioBufferSourceNode[] = [];
+  /** When the band started, or 0 if it isn't playing. */
+  private began = 0;
+  /** Everything that's playing music, on its way out: it dips under a blow (`bus`), and can be shut behind a door (`lid`). */
+  private bus!: GainNode;
+  private lid!: BiquadFilterNode;
+  private lead!: GainNode;
+  private on: FighterId | null = null;
+  private much = 0;
+  private shutTill = 0;
+  private dim = false;
 
   /** Makes every sound, a little at a time so the page keeps breathing. Done once, behind the loading screen. */
   async prepare() {
@@ -41,9 +59,77 @@ export class Audio {
         if (performance.now() - t > 12) { await new Promise((r) => setTimeout(r)); t = performance.now(); }
       }
       this.made = { room: room!, beds };
+      this.learn();
       if (this.wanted) this.start();
     } catch (e) { console.warn('No sound here:', e); }
   }
+
+  /** The four tunes are made in the background; each joins in when it's ready. No tunes? The drums and bass carry on without. */
+  private learn() {
+    try {
+      const w = this.band = new Worker(new URL('./themes.worker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e: MessageEvent<{ id: FighterId; out: Float32Array<ArrayBuffer> }>) => {
+        const b = desk.createBuffer(1, e.data.out.length, desk.sampleRate);
+        b.copyToChannel(e.data.out, 0);
+        this.tunes.set(e.data.id, b);
+        if (this.tunes.size === FIGHTERS.length) { w.terminate(); this.band = null; }
+        if (this.ctx) { this.seat(e.data.id); if (this.began) this.join(b, this.tuneGain.get(e.data.id)!, this.ctx.currentTime + 0.05); }
+      };
+      w.onerror = () => { w.terminate(); this.band = null; };
+      for (const id of FIGHTERS) w.postMessage({ id, sr: desk.sampleRate });
+    } catch { this.band = null; }
+  }
+  private seat(id: FighterId) { const g = this.ctx!.createGain(); g.gain.value = 0; g.connect(this.lead); this.tuneGain.set(id, g); }
+  /** Starts one part of the music in step with the rest. */
+  private join(b: AudioBuffer, to: AudioNode, at: number) {
+    const s = this.ctx!.createBufferSource();
+    s.buffer = b; s.loop = true; s.connect(to); s.start(at, Math.max(0, at - this.began) % b.duration);
+    this.players.push(s);
+  }
+
+  /** The band strikes up, from the top. */
+  strike() {
+    const c = this.ctx;
+    if (!c) return;
+    this.still();
+    this.began = c.currentTime + 0.06;
+    this.stems.forEach((b, i) => this.join(b, this.stemGain[i], this.began));
+    for (const [id, b] of this.tunes) this.join(b, this.tuneGain.get(id)!, this.began);
+  }
+  private still() { for (const s of this.players.splice(0)) { try { s.stop(); } catch { /* never started */ } s.disconnect(); } this.began = 0; }
+  /** A knockout: the music runs down like a tape with the power cut. Nothing plays until the next `strike()`. */
+  halt() {
+    const c = this.ctx;
+    if (!c || !this.began) return;
+    for (const s of this.players) { s.playbackRate.setValueAtTime(1, c.currentTime); s.playbackRate.exponentialRampToValueAtTime(0.03, c.currentTime + 1.1); s.stop(c.currentTime + 1.1); }
+    this.players = []; this.began = 0;
+  }
+  get playing() { return this.began > 0; }
+
+  /** Whose tune it is, and how much of it (0 to 1). */
+  theme(id: FighterId | null, much: number) {
+    if (!this.ctx || (id === this.on && Math.abs(much - this.much) < 0.03)) return;
+    this.on = id; this.much = id ? much : 0;
+    for (const [k, g] of this.tuneGain) g.gain.setTargetAtTime(k === id ? much * 0.95 : 0, this.ctx.currentTime, k === id ? 0.18 : 0.3);
+    this.balance();
+  }
+  /** The music gets out of the way of a blow. */
+  duck(to: number, sec: number) {
+    const c = this.ctx;
+    if (!c) return;
+    const g = this.bus.gain, t = c.currentTime;
+    g.cancelScheduledValues(t); g.setTargetAtTime(to, t, 0.008); g.setTargetAtTime(1, t + sec, 0.13);
+  }
+  /** The music as heard through a wall, for `sec`: time has stopped, or you can't see. */
+  muffle(sec: number) {
+    const c = this.ctx;
+    if (!c || c.currentTime + sec < this.shutTill) return;
+    const f = this.lid.frequency, t = c.currentTime;
+    this.shutTill = t + sec;
+    f.cancelScheduledValues(t); f.setTargetAtTime(340, t, 0.02); f.setTargetAtTime(18000, t + sec, 0.09);
+  }
+  /** Blinded: it stays that way until you can see. */
+  blind(on: boolean) { if (on) this.muffle(0.6); else if (this.dim) this.muffle(0); this.dim = on; }
 
   /** Browsers only allow sound after a click or key press; call this on the first one. */
   start() {
@@ -69,9 +155,16 @@ export class Audio {
     [this.crowd, this.crowdHi, this.rain].forEach((g, i) => this.loop(this.made!.beds[i], g));
     this.rain.gain.setTargetAtTime(0.16, c.currentTime, 1);
     this.crowd.gain.setTargetAtTime(0.12, c.currentTime, 1);
-    this.stemGain = this.stems.map((_, i) => { const g = c.createGain(); g.gain.value = i ? 0 : 1; g.connect(this.music); return g; });
-    const at = c.currentTime + 0.1;
-    this.stems.forEach((b, i) => { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(this.stemGain[i]); s.start(at); });
+    this.bus = c.createGain(); this.lid = c.createBiquadFilter(); this.lead = c.createGain();
+    this.lid.type = 'lowpass'; this.lid.frequency.value = 18000; this.lid.Q.value = 0.8;
+    this.bus.connect(this.lid).connect(this.music); this.lead.connect(this.bus);
+    // The tunes echo from side to side, three sixteenths apart: in time with everything else.
+    const step = 60 / BPM / 4, away = c.createDelay(1), back = c.createDelay(1), left = c.createStereoPanner(), right = c.createStereoPanner(), again = c.createGain(), send = c.createGain();
+    away.delayTime.value = back.delayTime.value = step * 3; left.pan.value = -0.7; right.pan.value = 0.7; again.gain.value = 0.34; send.gain.value = 0.26;
+    this.lead.connect(send).connect(away); away.connect(left).connect(this.bus); away.connect(back); back.connect(right).connect(this.bus); back.connect(again).connect(away);
+    this.stemGain = this.stems.map((_, i) => { const g = c.createGain(); g.gain.value = i ? 0 : 1; g.connect(this.bus); return g; });
+    for (const id of this.tunes.keys()) this.seat(id);
+    this.strike();
   }
 
   levels(master: number, sfx: number, music: number) { this.vol = { master, sfx, music }; this.apply(); }
@@ -87,8 +180,10 @@ export class Audio {
     if (!c) return;
     this.crowd.gain.setTargetAtTime(0.10 + hype * 0.16, c.currentTime, 0.4);
     this.crowdHi.gain.setTargetAtTime(Math.max(0, hype - 0.35) * 0.42, c.currentTime, 0.25);
-    if (Math.abs(energy - this.energy) > 0.02) { this.energy = energy; this.stemGain.forEach((g, i) => g.gain.setTargetAtTime([1, energy > 0.3 ? 1 : 0, energy > 0.65 ? 1 : 0][i], c.currentTime, 0.35)); }
+    if (Math.abs(energy - this.energy) > 0.02) { this.energy = energy; this.balance(); }
   }
+  /** The drums always play, the bass once it's a fight, and the wall of noise when it's nearly over, unless there's a tune to leave room for. */
+  private balance() { const e = this.energy; this.stemGain.forEach((g, i) => g.gain.setTargetAtTime([1 - this.much * 0.1, e > 0.3 ? 1 - this.much * 0.3 : 0, e > 0.65 ? 1 - this.much * 0.55 : 0][i], this.ctx!.currentTime, 0.3)); }
 
   play(s: Sound, vol = 1, pan = 0, rate = 1, delay = 0) {
     const c = this.ctx, b = this.bank.get(s);
@@ -120,6 +215,7 @@ export class Audio {
 
   dispose() {
     this.gone = true;
+    this.band?.terminate(); this.band = null;
     this.ctx?.close().catch(() => {});
     this.ctx = null;
   }
@@ -180,6 +276,11 @@ export class Audio {
     add('drain', 1, () => { const vs = Array.from({ length: 9 }, () => ({ f: 150 + Math.random() * 260, p: 0, a: bp(620 + Math.random() * 500, 6), v: 3 + Math.random() * 3 })), air = bp(1400, 1.1); return buf(1.6, (t) => (vs.reduce((s, v) => { v.p += (v.f * (1 + t * 0.35 + 0.03 * Math.sin(TAU * v.v * t))) / sr; return s + v.a((v.p % 1) * 2 - 1); }, 0) * 0.13 + air(nz(), 0.5 + t) * 0.5) * Math.min(1, t * 5) * Math.min(1, (1.6 - t) * 3)); });
     add('fire', 1, () => { const l = lp(0.03), m = lp(0.2); let c = 0; return buf(1.7, (t) => { c = Math.random() < 0.004 ? nz() : c * 0.96; return (l(nz()) * 5 * e(Math.abs(t - 0.16), 5) + m(nz()) * 0.35 * Math.min(1, t * 4) + c * 0.5) * Math.min(1, (1.7 - t) * 2); }, 1.3); });
     add('flock', 1, () => { const a = bp(1500, 1.1), l = lp(0.1); return buf(0.9, (t) => (a(nz(), 0.7 + t) * 0.8 + l(nz())) * (0.25 + 0.75 * Math.max(0, Math.sin(TAU * (15 + t * 6) * t)) ** 3) * Math.min(1, t * 14) * e(t, 3.4) * 1.5); });
+    // What a weapon sounds like when it lands: a blade parts the air and rings; brass bongs and spits fire; the hammer is a building coming down; the batons crack.
+    add('slash', 3, () => { const a = bp(5200 + Math.random() * 1200, 1.1), b = bp(1500, 1), fs = [2870, 4310, 6120, 7930].map((f) => f * (0.96 + Math.random() * 0.08)); return buf(0.6, (t) => a(nz(), 1.25 - Math.min(0.75, t * 5)) * Math.min(1, t * 400) * e(t, 26) * 1.7 + (t > 0.03 ? b(nz()) * e(t - 0.03, 44) * 1.1 : 0) + fs.reduce((s, f, i) => s + Math.sin(TAU * f * t + i) * e(t, 8 + i * 3), 0) * 0.075, 1.6); });
+    add('clang', 3, () => { const fs = [392, 587, 947, 1361, 1987, 2833].map((f) => f * (0.95 + Math.random() * 0.1)), th = thump(190, 70, 20), l = lp(0.16); return buf(0.9, (t) => fs.reduce((s, f, i) => s + Math.sin(TAU * f * t + i * 2) * e(t, 6 + i * 4), 0) * 0.16 + th(t) * 0.8 + nz() * e(t, 160) * 0.5 + l(nz()) * Math.min(1, t * 12) * e(t, 9) * 0.55, 1.4); });
+    add('crunch', 3, () => { const th = thump(105, 31, 6), a = bp(330, 1.2), l = lp(0.05), fs = [238, 521, 803, 1290].map((f) => f * (0.94 + Math.random() * 0.12)); let r = 0; return buf(1.2, (t) => { r = Math.random() < 0.02 * e(t, 3) ? nz() : r * 0.9; return th(t) * 1.7 + a(nz()) * e(t, 18) * 1.3 + l(nz()) * e(t, 10) * 2 + fs.reduce((s, f, i) => s + Math.sin(TAU * f * t + i) * e(t, 9 + i * 3), 0) * 0.13 + r * 0.45 * e(t, 4); }, 2); });
+    add('shock', 3, () => { const a = bp(3600, 0.9); let hold = 0; const k = 23 + Math.floor(Math.random() * 14); return buf(0.42, (t, i) => { if (i % k === 0) hold = Math.random() < 0.5 * e(t, 5) ? nz() : 0; return hold * 1.1 * e(t, 6) + a(nz()) * e(t, 48) * 1.3 + Math.sign(Math.sin(TAU * 100 * t + Math.sin(TAU * 31 * t))) * 0.3 * e(t, 12); }, 1.8); });
     const shout = (f0: number, len: number, rise: number) => () => { const vs = Array.from({ length: 26 }, () => ({ f: f0 * (0.6 + Math.random() * 1.3), p: Math.random(), a: bp(560 + Math.random() * 420, 4), b: bp(1000 + Math.random() * 800, 5), at: Math.random() * 0.22, v: 4 + Math.random() * 3 })); return buf(len, (t) => { let s = 0; for (const v of vs) { if (t < v.at) continue; const u = t - v.at; v.p = (v.p + (v.f * (1 + rise * Math.min(1, u * 3) + 0.015 * Math.sin(u * v.v * TAU))) / sr) % 1; const x = (v.p * 2 - 1) * 0.6 + nz() * 0.5; s += (v.a(x) + v.b(x) * 0.6) * Math.min(1, u * 9); } return s * 0.06 * Math.min(1, (len - t) * 1.6) * e(t, 0.7); }); };
     add('cheer', 2, shout(190, 2.3, 0.25)); add('gasp', 2, shout(230, 1.1, -0.18));
   }
@@ -214,7 +315,7 @@ export class Audio {
 
   /** The music: eight bars in three layers (drums; bass; the wall of noise on top), looped in step. */
   private score(c: Ctx) {
-    const sr = c.sampleRate, bpm = 142, spb = 60 / bpm, bars = 8, n = Math.floor(bars * 4 * spb * sr), step = spb / 4;
+    const sr = c.sampleRate, spb = 60 / BPM, bars = BARS, n = loopLength(sr), step = spb / 4;
     const L = Array.from({ length: 3 }, () => new Float32Array(n));
     const put = (k: number, at: number, len: number, f: (t: number) => number) => { const s = Math.floor(at * sr), m = Math.floor(len * sr); for (let i = 0; i < m; i++) L[k][(s + i) % n] += f(i / sr) * Math.min(1, (m - i) / 120); };
     const kick = (at: number, a = 1) => { let p = 0; put(0, at, 0.34, (t) => { p += (TAU * (44 + 130 * Math.exp(-t * 42))) / sr; return Math.tanh(Math.sin(p) * 1.8) * Math.exp(-t * 9) * 0.8 * a; }); };

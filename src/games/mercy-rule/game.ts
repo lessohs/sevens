@@ -11,8 +11,8 @@ import { LEVELS, type Quality } from './quality.ts';
 import { AHEAD, Rollback, type Wire } from './rollback.ts';
 import { BIOS, FIGHTERS, type FighterId, STATS } from './roster.ts';
 import { POWERS } from './powers.ts';
-import { B, clone, type Ev, type MoveKey, moveOf, newMatch, POWER, type Rules, RULES, RULES_VERSION, type State, step, SUPER } from './sim.ts';
-import { World } from './world.ts';
+import { armed, B, clone, type Ev, type MoveKey, moveOf, newMatch, POWER, type Rules, RULES, RULES_VERSION, type State, step, SUPER } from './sim.ts';
+import { WINNER, World } from './world.ts';
 import './style.css';
 
 
@@ -38,6 +38,8 @@ interface Fight {
 }
 interface Lesson { title: string; how: (k: Record<string, string>, id: FighterId) => string; dummy: 'stand' | 'swing' | 'jab' | 'block'; done: (e: Ev, s: State) => boolean; need?: number }
 
+/** What a drawn weapon sounds like when it lands. */
+const STEEL: Record<FighterId, Sound> = { cormac: 'clang', nightjar: 'slash', anvil: 'crunch', blackout: 'shock' };
 const PITCH: Record<FighterId, number> = { cormac: 118, nightjar: 215, anvil: 88, blackout: 162 };
 const LESSONS: Lesson[] = [
   { title: 'Throw a jab', how: (k) => `Press ${k.light}${k.light === 'M1' ? ', the left mouse button' : ''}. Walk in with ${k.fwd} if you're too far away. Look around with ${k.look}.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'l1' },
@@ -248,15 +250,28 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     if (lesson >= 0 && lessonWait <= 0 && LESSONS[lesson].done(e, s)) { lessonN++; if (lessonN >= (LESSONS[lesson].need ?? 1)) { lessonWait = 1.5; task.classList.add('ok'); taskT.textContent = 'That’s it'; audio.play('select', 0.8); } }
   }
 
+  /** Whose music is it? Whoever's walking in, whoever's winning (louder the further ahead they are), and then whoever won. */
+  function tune(f: Fight): [FighterId | null, number] {
+    const s = f.state, me = Math.max(0, f.me), k = s.p[0].hp / STATS[s.p[0].id].hp - s.p[1].hp / STATS[s.p[1].id].hp;
+    if (f.mode === 'attract' || s.phase === 'ready') return [null, 0];
+    if (s.phase === 'intro') return [s.p[s.t < 102 ? 1 - me : me].id, 0.9];
+    if (s.phase !== 'fight') return s.winner < 0 ? [null, 0] : [s.p[s.winner].id, 1];
+    return Math.abs(k) < 0.05 ? [null, 0] : [s.p[k > 0 ? 0 : 1].id, Math.min(1, 0.45 + Math.abs(k) * 1.2)];
+  }
+
   function sounds(f: Fight, e: Ev) {
     const s = f.state, id = e.who >= 0 ? s.p[e.who].id : 'cormac', oid = e.who >= 0 ? s.p[1 - e.who].id : 'cormac', me = e.who === f.me, big = id === 'anvil';
     const P = (n: Sound, v = 1, r = 1, d = 0) => audio.play(n, v, 0, r, d);
     switch (e.k) {
       case 'move': { const m = moveOf(id, e.mv!), hv = m.d >= 60 || m.limb.endsWith('f'); audio.play(hv ? 'whooshH' : 'whoosh', me ? 0.5 : 0.7, 0, big ? 0.8 : 1.05, Math.max(0, (m.hits?.[0] ?? m.s) - 7) / 60); if (hv && !m.throw) audio.voice(PITCH[id], 'throw'); if (big && (e.mv === 's2' || e.mv === 'h')) P('chain', 0.7); break; }
-      case 'hit': case 'counter': { const m = e.mv ? moveOf(id, e.mv) : null; P(e.heavy ? 'heavy' : m?.v === 'M' || m?.v === 'L' ? 'body' : 'light', me ? 0.95 : 1.05, big ? 0.85 : id === 'nightjar' ? 1.1 : 1); if (e.heavy || Math.random() < 0.35) audio.voice(PITCH[oid], 'hurt'); if (m?.zap) P('zap', 0.7); if (e.heavy && Math.random() < 0.6) P(me ? 'cheer' : 'gasp', 0.35, 1, 0.12); if (!me && s.p[f.me]?.hp < STATS[oid].hp * 0.2) P('heart', 0.9, 1, 0.2); break; }
+      case 'hit': case 'counter': {
+        const m = e.mv ? moveOf(id, e.mv) : null;
+        if (m && armed(s.p[e.who], m)) { P(STEEL[id], e.heavy ? 1.1 : 0.85, e.heavy ? 0.9 : 1.05); if (id === 'cormac') P('fire', 0.4, 1.7); }
+        if (e.heavy) audio.duck(0.35, 0.16);
+        P(e.heavy ? 'heavy' : m?.v === 'M' || m?.v === 'L' ? 'body' : 'light', me ? 0.95 : 1.05, big ? 0.85 : id === 'nightjar' ? 1.1 : 1); if (e.heavy || Math.random() < 0.35) audio.voice(PITCH[oid], 'hurt'); if (m?.zap) P('zap', 0.7); if (e.heavy && Math.random() < 0.6) P(me ? 'cheer' : 'gasp', 0.35, 1, 0.12); if (!me && s.p[f.me]?.hp < STATS[oid].hp * 0.2) P('heart', 0.9, 1, 0.2); break; }
       case 'armor': P('blockH', 1, 0.8); break;
       case 'block': P(e.heavy ? 'blockH' : 'block', 1); if (e.n) P('parry', 0.35, 0.8); break;
-      case 'parry': P('parry', 1); P('tech', 0.5); P('cheer', 0.4, 1.05, 0.1); break;
+      case 'parry': audio.duck(0.5, 0.1); audio.muffle(0.5); P('parry', 1); P('tech', 0.5); P('cheer', 0.4, 1.05, 0.1); break;
       case 'throw': P('tech', 0.9); audio.voice(PITCH[id], 'throw'); break;
       case 'tech': P('tech', 1); P('parry', 0.4, 0.8); break;
       case 'slam': P('slam', 1.1); audio.voice(PITCH[oid], 'hurt'); P('gasp', 0.5, 1, 0.1); break;
@@ -287,11 +302,11 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
       case 'zap': P('zap', 1); break;
       case 'blink': P('blink', e.n ? 0.8 : 0.5, e.n ? 1.2 : 1); break;
       case 'break': P('break', 1); break;
-      case 'super': P('super', 1.1); audio.voice(PITCH[id], 'die'); break;
+      case 'super': audio.duck(0.55, 0.5); audio.muffle(0.8); P('super', 1.1); audio.voice(PITCH[id], 'die'); break;
       case 'fight': P('bell', 0.9); P('cheer', 0.6); break;
       case 'round': if (e.n === 1) P('horn', 0.55); break;
       case 'finish': P('finish', 1.1); P('cheer', 0.8); break;
-      case 'finished': case 'ko': P('finish', 1.2); P('cheer', 1, 1, 0.3); P('bell', 0.7, 1, 0.9); audio.voice(PITCH[oid], 'die'); break;
+      case 'finished': case 'ko': audio.halt(); P('finish', 1.2); P('cheer', 1, 1, 0.3); P('bell', 0.7, 1, 0.9); audio.voice(PITCH[oid], 'die'); break;
       case 'mercy': P('gasp', 0.7); P('bell', 0.6, 1, 0.5); break;
       case 'time': P('bell', 1); break;
     }
@@ -329,6 +344,10 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
       beat = 0;
       const g = fight, hp = g ? Math.min(g.state.p[0].hp / STATS[g.state.p[0].id].hp, g.state.p[1].hp / STATS[g.state.p[1].id].hp) : 1;
       audio.mood(w.stage.hype.value, !g || g.mode === 'attract' ? 0.1 : g.state.phase === 'fight' ? (hp < 0.4 ? 1 : 0.5) : g.state.phase === 'finish' ? 1 : 0.35);
+      const [whose, much] = g ? tune(g) : [null, 0];
+      audio.theme(whose, much); audio.blind(!!g && g.me >= 0 && g.state.phase === 'fight' && g.state.p[g.me].dark > 0);
+      // After a knockout there's nothing to hear until the winner turns round.
+      if (!audio.playing && !(g && g.state.phase === 'ko' && g.state.t < WINNER)) audio.strike();
     }
     // Can't keep up? Draw a little less.
     if (set.quality < 0 && auto > 0 && !document.hidden && now - was < 600) {
