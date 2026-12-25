@@ -206,7 +206,7 @@ export class World {
     else if (this.shot?.kind === 'show') { this.setShot(null); this.fade(); }
     if (s.phase === 'ko' && s.winner >= 0 && s.t > (me === s.winner || me < 0 ? 62 : 96) && this.shot?.kind !== 'win') this.setShot('win', s.winner);
     if (s.phase === 'over' && this.shot?.kind !== 'win' && this.shot?.kind !== 'pose') this.setShot('win', Math.max(0, s.winner));
-    const fp = me >= 0 && !this.shot;
+    const fp = me >= 0 && !this.shot && actors.length > 1;
 
     actors.forEach((ac, i) => {
       const o = actors[1 - i], see = o ? (this.shot?.kind === 'win' || this.shot?.kind === 'show' || this.shot?.kind === 'pose' ? this.cam.position : 1 - i === me && fp ? this.eyeP : o.eye) : this.cam.position;
