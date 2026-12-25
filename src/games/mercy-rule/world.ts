@@ -116,7 +116,7 @@ export class World {
       if (this.cache.size <= this.q.keep) break;
       const a = await p.catch(() => null);
       if (my !== this.casting) return;
-      if (a && !this.actors.includes(a)) { this.cache.delete(k); a.dispose(); }
+      if (a && !this.actors.includes(a)) { this.cache.delete(k); this.relics.drop(a); a.dispose(); }
     }
     for (const a of list) a.model.detail(this.q.full);
     for (const a of list) { this.stage.scene.add(a.group); this.relics.equip(a); }
@@ -496,7 +496,7 @@ export class World {
         for (const v of Object.values(u ?? {})) if (v?.value instanceof THREE.Texture) v.value.dispose();
       }
     });
-    for (const a of this.cache.values()) void a.then((x) => x.dispose()).catch(() => {});
+    for (const a of this.cache.values()) void a.then((x) => { this.relics.drop(x); x.dispose(); }).catch(() => {});
     this.relics.dispose();
     this.fx.dispose();
     this.post.dispose();

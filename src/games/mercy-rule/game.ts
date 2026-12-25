@@ -540,7 +540,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   }
 
   // ------------------------------------------------------------------ online
-  type Msg = { t: 'pick'; id: FighterId; v?: number } | { t: 'go'; ids: [FighterId, FighterId] } | { t: 'ready' } | { t: 'start' } | { t: 'again' } | { t: 'r'; m: Wire };
+  type Msg = { t: 'pick'; id: FighterId; v?: number } | { t: 'go'; ids: [FighterId, FighterId] } | { t: 'ready' } | { t: 'start' } | { t: 'again' } | { t: 'old' } | { t: 'r'; m: Wire };
   let picks: (FighterId | null)[] = [null, null], ready = [false, false], wantAgain = [false, false], pending: { ids: [FighterId, FighterId]; loader: ReturnType<typeof loader> } | null = null, early: Wire[] = [], offs: (() => void)[] = [];
   const other = () => party?.members.find((m) => m.id !== party!.id);
   const isId = (x: unknown): x is FighterId => typeof x === 'string' && (FIGHTERS as string[]).includes(x);
@@ -624,7 +624,10 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   }
   function heard(d: Msg) {
     if (!d || typeof d !== 'object') return;
-    if (d.t === 'pick' && d.v !== RULES_VERSION) { gone('One of you has an older version of the game open. Both reload the page, then try again.'); return; }
+    const old = d.t === 'pick' && d.v !== RULES_VERSION;
+    // Whoever notices tells the other, so both know why.
+    if (old) party?.send({ t: 'old' });
+    if (old || d.t === 'old') { gone('One of you has an older version of the game open. Both reload the page, then try again.'); return; }
     if (d.t === 'pick' && isId(d.id)) { picks[1 - mySide()] = d.id; go(); }
     if (d.t === 'go' && !party!.isHost && Array.isArray(d.ids) && d.ids.length === 2 && d.ids.every(isId)) void prepare(d.ids);
     if (d.t === 'ready') { ready[1 - mySide()] = true; launch(); }

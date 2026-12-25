@@ -324,10 +324,17 @@ export class Relics {
     if (Math.random() < 30 * dt) this.fx.burst('glow', to, UP, 1, 0.1, 0.4, 0.05, 0.14, 0x7fb894, 0, 0);
   }
 
+  /** Lets go of a fighter's weapons. */
+  drop(ac: Actor) {
+    const k = this.kits.get(ac);
+    if (!k) return;
+    this.kits.delete(ac);
+    for (const o of [...k.arms.map((h) => h.root), k.plate]) { o?.removeFromParent(); o?.traverse((c) => { if (c instanceof THREE.Mesh) c.geometry.dispose(); }); }
+  }
   dispose() {
     this.group.removeFromParent();
     this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-    for (const s of this.slots) s.mat.dispose();
+    for (const s of this.slots) { s.mat.dispose(); (s.beam.material as THREE.Material).dispose(); }
   }
 }
 const STRANDS = 6, LEAN = 0.35, BIRDS = 34;
