@@ -252,7 +252,7 @@ export class World {
       }
       this.eyeWas.copy(eye); this.rootWas.set(q.x, 0, q.z);
       eye.add(this.slip);
-      this.outside(eye, op);
+      this.outside(eye, op, q);
       const br = Math.sin(this.time * 2.2) * 0.004;
       eye.y += br;
       // Look at them: mostly the face and chest, following a body that goes down.
@@ -272,7 +272,7 @@ export class World {
       this.head.x = Math.max(this.head.x, -0.82);
       const bow = Math.max(0, -Math.sin(this.head.x) - 0.18);
       eye.x += q.fx * bow * 0.3; eye.z += q.fz * bow * 0.3; eye.y -= bow * 0.05;
-      this.outside(eye, op);
+      this.outside(eye, op, q);
       Q1.setFromEuler(this.head);
       Q2.copy(ac.headQ).multiply(FLIP);
       Q3.copy(Q1);
@@ -294,7 +294,7 @@ export class World {
     cam.fov = this.fovNow;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    if (fp) actors[me].clear(cam, P[me].st === 'atk');
+    if (fp) actors[me].clear(cam, P[me].st === 'atk' || P[me].st === 'thr');
 
     // ---- mood
     const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
@@ -312,12 +312,17 @@ export class World {
 
   private velSide(a: State, b: State, i: number) { const p = a.p[i], q = b.p[i]; return ((q.x - p.x) * -q.fz + (q.z - p.z) * q.fx) * 60; }
   /** Keeps the camera out of their body when the two of you are tangled up. */
-  private outside(p: THREE.Vector3, o: Actor) {
-    const lo = A.setFromMatrixPosition(o.model.bones.pelvis.matrixWorld), ax = D.copy(o.headAt).sub(lo), k = clamp(B.copy(p).sub(lo).dot(ax) / Math.max(ax.lengthSq(), 1e-4), 0, 1.15);
-    const away = B.copy(p).sub(lo.addScaledVector(ax, k)), d = away.length(), r = 0.36 * o.scale;
-    if (d > r) return;
-    if (d < 0.02) away.set(0, 1, 0);
-    p.addScaledVector(away.normalize(), r - d);
+  private outside(p: THREE.Vector3, o: Actor, q: { fx: number; fz: number }) {
+    const lo = A.setFromMatrixPosition(o.model.bones.pelvis.matrixWorld), ax = D.copy(o.headAt).sub(lo), n = Math.max(ax.lengthSq(), 1e-4), r = 0.36 * o.scale;
+    for (let i = 0; i < 4; i++) {
+      const away = B.copy(p).sub(lo).addScaledVector(ax, -clamp(B.dot(ax) / n, 0, 1.15)), d = away.length();
+      if (d > r - 0.005) return;
+      // Never backwards, or you'd be looking at the back of your own neck: up and over instead.
+      const back = Math.min(0, away.x * q.fx + away.z * q.fz);
+      if (d < 0.02) away.set(0, 1, 0); else away.set(away.x - q.fx * back, Math.max(away.y, 0) - back, away.z - q.fz * back);
+      if (away.lengthSq() < 1e-6) away.set(0, 1, 0);
+      p.addScaledVector(away.normalize(), r - d);
+    }
   }
   /** Keeps the camera inside the fence. */
   private fence(p: THREE.Vector3, r = 4.5) {
