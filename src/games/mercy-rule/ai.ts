@@ -17,17 +17,17 @@ interface Skill {
 const SKILL: Skill[] = [
   { see: 26, push: 0.012, block: 0.18, parry: 0, dodge: 0, combo: 0.25, tech: 0, brk: 0, read: 0 },
   { see: 20, push: 0.024, block: 0.38, parry: 0.03, dodge: 0.04, combo: 0.5, tech: 0.12, brk: 0.05, read: 0.12 },
-  { see: 15, push: 0.040, block: 0.56, parry: 0.09, dodge: 0.08, combo: 0.72, tech: 0.3, brk: 0.2, read: 0.6 },
-  { see: 11, push: 0.060, block: 0.66, parry: 0.17, dodge: 0.1, combo: 0.88, tech: 0.5, brk: 0.45, read: 0.84 },
-  { see: 8, push: 0.085, block: 0.66, parry: 0.26, dodge: 0.08, combo: 0.98, tech: 0.7, brk: 0.8, read: 0.97 },
+  { see: 14, push: 0.040, block: 0.56, parry: 0.09, dodge: 0.08, combo: 0.72, tech: 0.3, brk: 0.2, read: 0.75 },
+  { see: 10, push: 0.060, block: 0.6, parry: 0.14, dodge: 0.1, combo: 0.88, tech: 0.5, brk: 0.45, read: 0.84 },
+  { see: 7, push: 0.085, block: 0.66, parry: 0.26, dodge: 0.08, combo: 0.98, tech: 0.7, brk: 0.8, read: 0.97 },
 ];
 
-/** Temper: how eager, how close they like to be, how often they throw, parry and circle; and their favourite strings. */
-const STYLE: Record<FighterId, { eager: number; near: number; grab: number; parry: number; circle: number; far: number; strings: string[] }> = {
-  cormac: { eager: 0.7, near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l', 'l l k', 'dl h', 'fh', 'k S', 'l S'] },
-  nightjar: { eager: 1.1, near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k', 'k S', 'l l h', 'l l l S', 'dk', 'dl k', 'fh', 'bS'] },
-  anvil: { eager: 0.8, near: 1.7, grab: 1.7, parry: 0.6, circle: 0.4, far: 1.3, strings: ['l l h', 'l h', 'k', 'h', 'l l k', 'fh', 'dk', 'l bS'] },
-  blackout: { eager: 1, near: 1.6, grab: 1, parry: 1.2, circle: 1.4, far: 0.8, strings: ['l l k', 'k S', 'dk', 'l l l', 'h', 'l l h', 'fh', 'bS', 'l bS'] },
+/** Temper: how eager (and how much more or less so on the easy levels, where nobody parries), how close they like to be, how often they throw, parry and circle; and their favourite strings. */
+const STYLE: Record<FighterId, { eager: number; soft: number; near: number; grab: number; parry: number; circle: number; far: number; strings: string[] }> = {
+  cormac: { eager: 0.7, soft: 2.2, near: 1.5, grab: 0.8, parry: 1.5, circle: 1, far: 0, strings: ['l l h S', 'l l l', 'l l k', 'dl h', 'fh', 'k S', 'l S'] },
+  nightjar: { eager: 1.1, soft: 0.9, near: 1.55, grab: 1.2, parry: 1, circle: 0.8, far: 0.8, strings: ['l l k', 'k S', 'l l h', 'l l l S', 'dk', 'dl k', 'fh', 'bS'] },
+  anvil: { eager: 0.7, soft: 0.95, near: 1.6, grab: 2.4, parry: 1.3, circle: 0.4, far: 0.7, strings: ['l l h', 'l l k', 'k', 'fh', 'l h', 'dl', 'l bS'] },
+  blackout: { eager: 1, soft: 0.8, near: 1.6, grab: 1, parry: 1.2, circle: 1.4, far: 0.8, strings: ['l l k', 'k S', 'dk', 'l l l', 'h', 'l l h', 'fh', 'bS', 'l bS'] },
 };
 const CODE: Record<string, number> = { l: B.light, h: B.heavy, k: B.kick, S: B.special, t: B.throw, U: B.super };
 const bitsOf = (w: string) => { let n = 0; for (const c of w) n |= c === 'd' ? B.duck : c === 'f' ? B.F : c === 'b' ? B.B : CODE[c]; return n; };
@@ -56,9 +56,12 @@ export class Brain {
   private was = 'free';
   private sawT = 99;
   private sawMv = '';
+  private late: number;
+  private swingT = 99;
 
   constructor(level: number, private id: FighterId, seed = 1) {
     this.skill = SKILL[Math.min(level, SKILL.length - 1)];
+    this.late = this.skill.see;
     this.seed = (seed * 7919 + 17) >>> 0;
   }
 
@@ -72,7 +75,10 @@ export class Brain {
     const p = s.p[me], o = s.p[1 - me], dist = Math.hypot(o.x - p.x, o.z - p.z), k = this.skill, st = STYLE[this.id];
     this.seen.push({ st: o.st, mv: o.mv, t: o.t, dist, y: o.y, gT: o.gT });
     if (this.seen.length > 40) this.seen.shift();
-    const v = this.seen[Math.max(0, this.seen.length - 1 - k.see)];
+    // Nobody reacts at exactly the same speed every time, so no punch is always seen, or never.
+    if (o.st === 'atk' && o.t < 2 && o.t < this.swingT) this.late = k.see - 1 + Math.floor(this.rnd() * 5);
+    this.swingT = o.st === 'atk' ? o.t : 99;
+    const v = this.seen[Math.max(0, this.seen.length - 1 - this.late)];
     this.learn(p, o, v);
     // A press lasts a couple of frames, then lets go, so the next one counts as new.
     if (this.hold > 0) { this.hold--; return this.held; }
@@ -88,9 +94,9 @@ export class Brain {
     this.queue = p.st === 'free' || p.st === 'duck' || p.st === 'blk' ? this.queue : [];
 
     // Someone's swinging: decide once per swing what to do about it.
-    const m = v.st === 'atk' && v.mv ? moveOf(o.id, v.mv) : null, now = v.t + k.see;
-    if (m && v.st === 'atk' && o.st === 'atk' && s.f - v.t !== this.answered && Math.abs(s.f - k.see - v.t - this.answered) > 3) {
-      this.answered = s.f - k.see - v.t;
+    const m = v.st === 'atk' && v.mv ? moveOf(o.id, v.mv) : null, now = v.t + this.late;
+    if (m && v.st === 'atk' && o.st === 'atk' && s.f - v.t !== this.answered && Math.abs(s.f - this.late - v.t - this.answered) > 3) {
+      this.answered = s.f - this.late - v.t;
       const start = m.hits ? m.hits[0] : m.s, near = dist < m.rch + 0.5, r = this.rnd(), len = (m.hits ? m.hits[m.hits.length - 1] : m.s) + m.a;
       if (near && !m.counter) {
         const pr = k.parry * st.parry * (m.throw ? 0 : 1);
@@ -144,7 +150,7 @@ export class Brain {
     }
     if (o.st === 'down' || o.st === 'getup') return this.roam(s, dist, 1.9, 1);
     // Pick a fight.
-    if (this.rnd() < k.push * st.eager * (o.hp < p.hp ? 0.9 : 1.15)) {
+    if (this.rnd() < k.push * st.eager * (1 + (st.soft - 1) * Math.sqrt(1 - k.read)) * (o.hp < p.hp ? 0.9 : 1.15)) {
       if (dist < st.near + 0.1) {
         if (v.st === 'blk' || v.st === 'bstun') return this.rnd() < 0.55 * st.grab ? press(B.throw) : this.begin(['dk', 'fh', 'dl'][Math.floor(this.rnd() * 3)], press);
         if (dist < 1.25 && this.rnd() < 0.16 * st.grab) return press(B.throw);
@@ -159,7 +165,7 @@ export class Brain {
 
   /** Keeps track of what they do. */
   private learn(p: P, o: P, v: Seen) {
-    if (v.st === 'atk' && v.mv && (v.mv !== this.sawMv || v.t < this.sawT)) {
+    if (v.st === 'atk' && v.mv && (v.mv !== this.sawMv || v.t < this.sawT - 5)) {
       const m = moveOf(o.id, v.mv as MoveKey), h = this.habit;
       if (v.mv !== 'l2' && v.mv !== 'l3' && v.mv !== 'e1' && v.mv !== 'e2') {
         for (const k of Object.keys(h) as (keyof typeof h)[]) h[k] *= 0.8;
