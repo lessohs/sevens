@@ -187,6 +187,7 @@ export class Hud {
   private passT = 0;
   private nearT = 0;
   private survival = false;
+  private placed = new Float32Array(TAGS * 2);
   /** How far friends got on today's road, nearest first, and which is next. */
   private marksAt: { name: string; v: number }[] = [];
   private markI = 0;
@@ -321,7 +322,8 @@ export class Hud {
     }
     this.feed.replaceChildren();
     for (const e of [this.call, this.banner, this.card, this.bossBox, this.warn, this.teach]) show(e, false);
-    this.callT = this.bannerT = this.cardT = 0;
+    this.callT = this.bannerT = 0;
+    this.cardT = -1;
     this.bossId = '';
     this.shownScore = run.score;
     this.shLag = 1;
@@ -607,7 +609,7 @@ export class Hud {
         this.rack.classList.add('no');
         break;
       case 'warp':
-        this.announce('STAGE CLEAR', 'WARP OPENING', 'win', 2.6);
+        this.announce(`WORLD ${e.a} CLEAR`, 'WARP OPENING', 'win', 2.6);
         break;
       case 'dead':
         for (const x of [this.card, this.call, this.bossBox]) show(x, false);
@@ -672,7 +674,7 @@ export class Hud {
         if (run.state === 'go') this.announce(`PAST ${m.name}`, `THEY GOT ${fmtKm(m.v)}`, 'win', 1.6);
       }
       const next = this.marksAt[this.markI];
-      say(this.delta, next && (this.best <= run.dist || next.v < this.best) ? `${next.name} ${fmtKm(next.v)}` : this.best > 0 ? (run.dist > this.best ? 'NEW BEST' : `BEST ${fmtKm(this.best)}`) : `STRETCH ${run.stage + 1}`);
+      say(this.delta, next && (this.best <= run.dist || next.v < this.best) ? `${next.name} ${fmtKm(next.v)}` : this.best > 0 ? (run.dist > this.best ? 'NEW BEST' : `BEST ${fmtKm(this.best)}`) : `WORLD ${run.stage + 1}`);
       this.delta.className = `cx-delta ${run.dist > this.best && this.best > 0 ? 'good' : ''}`;
     }
     const L = run.track.length;
@@ -828,6 +830,8 @@ export class Hud {
     if (this.bannerT <= 0) show(this.banner, false);
     this.cardT -= dt;
     if (this.cardT <= 0) show(this.card, false);
+    // The card slides across where the streak sits: that waits its turn.
+    this.root.classList.toggle('carded', this.cardT > -0.35 && this.card.childElementCount > 0);
     this.streakT -= dt;
     this.nearT -= dt;
     this.passT -= dt;
@@ -947,7 +951,7 @@ export class Hud {
   /** Names over the ghosts in front, and a word when you go by one. */
   private company(run: Run, chasers: readonly Chaser[], project: (p: THREE.Vector3) => boolean, at: (s: number, x: number, y: number, o: THREE.Vector3) => THREE.Vector3) {
     let n = 0;
-    let ly = 1e9;
+    const put = this.placed;
     for (const c of chasers) {
       if (!c.at) continue;
       const d = c.at[0] - run.s;
@@ -962,10 +966,17 @@ export class Hud {
       tag.i = -2;
       say(tag.t, c.name);
       tag.e.style.setProperty('--c', c.color);
-      if (Math.abs(v.y - ly) < 25) v.y = ly - 25;
-      ly = v.y;
+      // Names never print over each other: this one steps up until it's clear.
+      for (let i = 0; i < n - 1; i++) if (Math.abs(v.x - put[i * 2]) < 96 && Math.abs(v.y - put[i * 2 + 1]) < 26) {
+        v.y = put[i * 2 + 1] - 26;
+        i = -1;
+      }
+      put[n * 2 - 2] = v.x;
+      put[n * 2 - 1] = v.y;
       this.put(tag.e, v.x, v.y, clamp(1.05 - d / 500, 0.6, 1));
-      tag.e.style.opacity = String(clamp((420 - d) / 80, 0, 1) * clamp((d - 14) / 10, 0, 1) * 0.92);
+      // Whoever you're aiming at comes first.
+      const aim = this.lock > 0 && Math.abs(v.x - this.rx) < this.lock + 40 && Math.abs(v.y - this.ry) < this.lock + 16 ? 0.25 : 0.92;
+      tag.e.style.opacity = String(clamp((420 - d) / 80, 0, 1) * clamp((d - 14) / 10, 0, 1) * aim);
       show(tag.e, true);
     }
     for (; n < TAGS; n++) {

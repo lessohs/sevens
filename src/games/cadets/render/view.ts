@@ -30,6 +30,10 @@ export class View {
   private ghosts: CraftView[] = [];
   private tunnel: THREE.Mesh | null = null;
   private warping = false;
+  /** The last world, until this one is up. (Not a closure: `show`'s would hold on to every world before it.) */
+  private old: { stage: Stage | null; action: Action | null } | null = null;
+  /** Everyone in the next world, made ahead of time. */
+  private nextAction: Action | null = null;
   private evAt = 0;
   private lastCam = new THREE.Vector3();
   private camV = new THREE.Vector3();
@@ -113,8 +117,14 @@ export class View {
   }
   show(stage: Stage) {
     this.warping = false;
-    this.stage?.dispose();
+    // The old world and everyone in it goes only once the new one has been drawn (`prime`, `warm`): the shaders they
+    // share then carry straight over, where dropping them first meant building every one again, with the screen frozen.
+    this.sweep();
+    this.old = { stage: this.stage, action: this.action };
+    this.stage?.group.removeFromParent();
+    this.action?.group.removeFromParent();
     this.stage = stage;
+    stage.group.visible = true;
     this.scene.add(stage.group);
     // The lowest level works its reflections out from the sky's colours instead (materials.ts): a fifth less work a pixel.
     this.scene.environment = this.tier === 'low' ? null : stage.env.texture;
@@ -122,8 +132,8 @@ export class View {
     applyMood(this.shared, this.sun, this.fill, stage.world, TIERS[this.tier].view);
     this.post.setGrade(stage.world.mood.grade);
     this.post.cut();
-    this.action?.dispose();
-    this.action = new Action(this.mats, this.shared, stage.def, this.tier, this.post.feel);
+    this.action = this.nextAction ?? new Action(this.mats, this.shared, stage.def, this.tier, this.post.feel);
+    this.nextAction = null;
     this.action.scenes = stage.scenes;
     const cue = stage.scenes.cue;
     const act = this.action;
@@ -133,6 +143,16 @@ export class View {
     this.action.shock = (p, k) => this.post.addShock(p, k);
     this.action.kick = (k) => this.rig.kick(k);
     this.scene.add(this.action.group);
+  }
+  private sweep() {
+    this.old?.action?.dispose();
+    this.old?.stage?.dispose();
+    this.old = null;
+  }
+  /** Lets go of whoever was made for a world that won't be flown after all. */
+  drop() {
+    this.nextAction?.dispose();
+    this.nextAction = null;
   }
   /** Forget everything in the air (a restart). */
   reset(run: Run) {
@@ -167,6 +187,7 @@ export class View {
     this.action?.prime(false);
     this.tunnelMesh().visible = false;
     this.post.cut();
+    this.sweep();
   }
 
   /** Milliseconds to draw what's in front of us, waiting for the graphics card to really finish: the middle of three. */
@@ -184,9 +205,22 @@ export class View {
     return t.sort((a, b) => a - b)[1];
   }
 
-  /** Shaders for a world that isn't on screen yet (Survival builds the next one inside the warp). */
+  /** Shaders for a world that isn't on screen yet, and for everyone in it (the Daily builds its next one inside the warp). */
   async prepare(stage: Stage) {
+    this.drop();
     await this.renderer.compileAsync(stage.group, this.rig.cam, this.scene);
+    // Left in the meantime: nobody to make anyone for.
+    if (!stage.group.children.length) return;
+    const act = (this.nextAction = new Action(this.mats, this.shared, stage.def, this.tier, this.post.feel));
+    await this.renderer.compileAsync(act.group, this.rig.cam, this.scene);
+    // A shader's first use waits for it to be finished. Browsers that can't say when that is would do all that waiting in
+    // one frozen frame, so each gets its first use here, a frame apart, while the tunnel is streaming.
+    for (const p of [...(this.renderer.info.programs ?? [])]) {
+      if (this.nextAction !== act) return;
+      const at = performance.now();
+      p.getUniforms();
+      if (performance.now() - at > 3) await new Promise((r) => setTimeout(r, 16));
+    }
   }
   /** One frame with every villain in it, drawn while the screen is white, so none of them hitches later. */
   prime(dt: number) {
@@ -194,6 +228,7 @@ export class View {
     this.whole(() => this.render(dt));
     this.action?.prime(false);
     this.post.cut();
+    this.sweep();
   }
   /**
    * Draws with the entire world in it, however far off, one triangle of each: every piece of road and scenery reaches the
@@ -250,13 +285,13 @@ export class View {
   }
 
   /** See-through craft flying earlier runs: yours, your friends'. */
-  setGhosts(list: { craft: CraftId; paint: string }[]) {
+  setGhosts(list: { craft: CraftId; paint: string; color: string }[]) {
     for (const g of this.ghosts) {
       g.root.removeFromParent();
       g.dispose();
     }
     this.ghosts = list.map((g) => {
-      const v = new CraftView(g.craft, this.mats, this.shared, g.paint, true);
+      const v = new CraftView(g.craft, this.mats, this.shared, g.paint, g.color);
       v.root.visible = false;
       v.root.matrixAutoUpdate = false;
       this.scene.add(v.root);
@@ -267,6 +302,8 @@ export class View {
   clearStage() {
     this.setWarp(false);
     this.setGhosts([]);
+    this.drop();
+    this.sweep();
     this.action?.dispose();
     this.action = null;
     this.stage?.dispose();
@@ -356,14 +393,17 @@ export class View {
     this.action?.sync(run, dt, time, TIERS[this.tier].view, this.m, c.glow, this.camV, this.rig.cam.position);
 
     for (let i = 0; i < this.ghosts.length; i++) {
-      // See-through up close, so they never hide the road.
       const g = this.ghosts[i];
       const at = ghosts[i];
       const near = at ? Math.abs(at[0] - run.s) : 0;
-      g.root.visible = !!at && near < 700 && near > 3;
+      g.root.visible = !!at && near < 700 && at[0] - run.s > -9;
       if (!at || !g.root.visible) continue;
       trackMatrix(st.track, at[0], at[1], at[2], g.root.matrix, this.f);
-      g.root.matrix.multiply(this.r.makeRotationZ(-at[3]));
+      // A touch larger with distance, so one well ahead is still a craft; thinner as you come up on it, and gone in the lens.
+      const d = at[0] - run.s;
+      const size = 1 + clamp((d - 10) / 62, 0, 1.15);
+      g.root.matrix.multiply(this.r.makeRotationZ(-at[3])).multiply(this.r.makeScale(size, size, size));
+      g.fade.value = clamp((Math.abs(d) - 3) / 22, 0.12, 1);
       g.root.matrixWorldNeedsUpdate = true;
       g.drive(dt, 0.9, 0, 0, 0, 0);
     }

@@ -3,11 +3,14 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as THREE from 'three';
 import { bot } from '../src/games/cadets/core/bot.ts';
 import { loadout, NO_LEVELS } from '../src/games/cadets/core/craft.ts';
 import { Glide } from '../src/games/cadets/core/glide.ts';
 import { DT, newInput, Run } from '../src/games/cadets/core/run.ts';
+import { newFrame } from '../src/games/cadets/core/track.ts';
 import { trackById } from '../src/games/cadets/core/tracks.ts';
+import { Rig } from '../src/games/cadets/render/camera.ts';
 
 const KIT = loadout('kestrel', 'pulse', 'none', NO_LEVELS);
 const race = () => new Run(trackById('skyline')!, KIT, 'race', false, 1);
@@ -62,4 +65,34 @@ test('drawing between ticks never changes the race', () => {
   const all = (r: Run) => JSON.stringify([r.s, r.x, r.y, r.time, r.clock, r.score, r.shield, r.foes, r.bodies, r.bolts, r.field!.rivals.map((q) => [q.s, q.x, q.y, q.bank, q.spinT])]);
   assert.ok(a.stats.shots > 0);
   assert.equal(all(a), all(b));
+});
+
+test('diving from high up never snaps the camera, or loses the craft', () => {
+  const r = race();
+  const o = newInput();
+  while (r.state === 'intro') r.step(DT, o);
+  const rig = new Rig();
+  rig.scale = 0;
+  rig.cam.aspect = 16 / 9;
+  rig.reset(r);
+  const last = new THREE.Quaternion();
+  const turn = new THREE.Quaternion();
+  const was = new THREE.Quaternion();
+  const at = new THREE.Vector3();
+  let worst = 0;
+  r.s = 200;
+  for (let i = 0; i < 150; i++) {
+    // Up to twenty metres, then slammed down.
+    r.y = i < 60 ? 1.6 + i * 0.33 : Math.max(1.6, 21.4 - (i - 60) * 1.25);
+    r.air = r.y > 1.6;
+    rig.follow(r, 1 / 60);
+    turn.copy(last).invert().multiply(rig.cam.quaternion);
+    if (i > 12) worst = Math.max(worst, turn.angleTo(was));
+    was.copy(turn);
+    last.copy(rig.cam.quaternion);
+    const f = r.track.frame(r.s, newFrame());
+    at.set(f.px + f.rx * r.x + f.ux * r.y, f.py + f.ry * r.x + f.uy * r.y, f.pz + f.rz * r.x + f.uz * r.y).project(rig.cam);
+    assert.ok(Math.abs(at.y) < 0.82, `in the picture at frame ${i}: ${at.y}`);
+  }
+  assert.ok(worst < 0.035, `the turn changed by ${((worst * 180) / Math.PI).toFixed(2)} degrees in a frame`);
 });

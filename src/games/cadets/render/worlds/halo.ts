@@ -202,6 +202,7 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
   tw.ball(0.45, HOT('#ff5a2a', 9), 0, 10.9, 0, { seg: 8 });
   tw.box(0.3, 5, 0.3, HOT('#5fc4ff', 5), -0.8, 5, 0, { b: 0.05 });
   const towers = new Field(tw.build(), hull, { back: 40, front: 800 });
+  yield 0.6;
   const box = new Kit();
   for (let i = 0; i < 8; i++) box.box(3 + ((i * 7) % 5), 2 + ((i * 3) % 4), 5 + ((i * 5) % 7), i % 3 === 1 ? RUST : i % 2 ? DARK : HULL, 4 + ((i * 11) % 9), -3 + ((i * 5) % 4), -16 + i * 4.4, { b: 0.45 });
   box.cyl(0.9, 0.9, 38, DARK, 1, -0.6, 0, { rx: Math.PI / 2, seg: 8 });
@@ -221,6 +222,8 @@ export function* buildHalo(ctx: Ctx): WorldBuilder {
       if (s % 80 === 0) towers.addMatrix(s, trackMatrix(track, s, side * (f.half + 3.6), 0, mm, f), [1, 1, 1], r());
     }
   fields.push(towers.done(root), clutter.done(root));
+
+  yield 0.65;
 
   // Tunnels: down the throat of the ring, hexagonal, with blue light between the frames.
   const hx = new Kit();

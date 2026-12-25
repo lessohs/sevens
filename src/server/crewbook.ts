@@ -16,6 +16,8 @@ interface Member {
 interface Score {
   v: number;
   ghost: boolean;
+  /** When it was set (missing on the oldest). */
+  at?: number;
 }
 
 /** Why something was refused, in words a player can be shown. */
@@ -36,11 +38,14 @@ export class CrewBook {
   async info(): Promise<CrewInfo> {
     const members = [...(await this.store.list<Member>({ prefix: 'm:' }))].map(([k, m]) => ({ id: k.slice(2), name: m.name }));
     const boards: CrewInfo['boards'] = {};
+    const when = new Map<string, number>();
     for (const [k, s] of await this.store.list<Score>({ prefix: 's:' })) {
       const [, board, id] = k.split(':');
       (boards[board] ??= []).push({ id, v: s.v, ghost: s.ghost });
+      when.set(`${board}:${id}`, s.at ?? 0);
     }
-    for (const b of Object.keys(boards)) boards[b].sort((x, y) => (beats(b, x.v, y.v) ? -1 : beats(b, y.v, x.v) ? 1 : 0));
+    // A dead heat goes to whoever got there first.
+    for (const b of Object.keys(boards)) boards[b].sort((x, y) => (beats(b, x.v, y.v) ? -1 : beats(b, y.v, x.v) ? 1 : when.get(`${b}:${x.id}`)! - when.get(`${b}:${y.id}`)!));
     return { code: this.code, members, boards };
   }
 
@@ -59,7 +64,7 @@ export class CrewBook {
   }
 
   /** Keeps it if it beats what they had. */
-  async score(p: Partial<Player>, board: unknown, v: unknown, blob: unknown): Promise<boolean> {
+  async score(p: Partial<Player>, board: unknown, v: unknown, blob: unknown, now = Date.now()): Promise<boolean> {
     const id = await this.known(p);
     if (!isBoard(board) || typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 1e8) throw new Refused('That didn’t look right.');
     if (blob !== undefined && (typeof blob !== 'string' || blob.length > CREW.blob)) throw new Refused('That recording is too big.');
@@ -69,7 +74,7 @@ export class CrewBook {
     if (!old) await this.room(board);
     if (blob) await this.store.put(`g:${board}:${id}`, blob);
     else if (old?.ghost) await this.store.delete([`g:${board}:${id}`]);
-    await this.store.put<Score>(key, { v, ghost: !!blob });
+    await this.store.put<Score>(key, { v, ghost: !!blob, at: now });
     return true;
   }
   /** Old days make way for new ones; anything else past the limit is refused. */

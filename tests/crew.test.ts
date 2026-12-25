@@ -42,6 +42,16 @@ test('times: the best is kept, sorted, and days go by distance', async () => {
   assert.ok(beats('skyline', 1, 2) && beats('day-1', 2, 1));
 });
 
+test('a dead heat goes to whoever got there first', async () => {
+  const b = new CrewBook(store(), 'ABCDE');
+  await b.create(1);
+  for (const n of [1, 2, 3]) await b.join(p(n));
+  await b.score(p(3), 'skyline', 66, undefined, 100);
+  await b.score(p(1), 'skyline', 66, undefined, 300);
+  await b.score(p(2), 'skyline', 66, undefined, 200);
+  assert.deepEqual((await b.info()).boards.skyline.map((r) => r.id), [p(3).id, p(2).id, p(1).id]);
+});
+
 test('nobody can post, rename or leave as somebody else, or without joining', async () => {
   const b = new CrewBook(store(), 'ABCDE');
   await b.create(1);

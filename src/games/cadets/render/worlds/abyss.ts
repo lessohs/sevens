@@ -164,7 +164,11 @@ export function* buildAbyss(ctx: Ctx): WorldBuilder {
 
   const inks = [['#2f9c94', '#35ffd0'], ['#7450b8', '#b06aff'], ['#a84c82', '#ff5ac0']] as const;
   const near = 240;
-  const trees = inks.map(([a, b], i) => new Field(tree([7, 41, 133][i], a, b), live, { back: 120, front: near }, true));
+  const trees: Field[] = [];
+  for (const [i, [a, b]] of inks.entries()) {
+    trees.push(new Field(tree([7, 41, 133][i], a, b), live, { back: 120, front: near }, true));
+    yield 0.05 + i * 0.05;
+  }
   const farT = inks.map(([a, b]) => new Field(farTree(a, b), live, { back: 0, near, front: Math.min(view, 1500) }));
   yield 0.2;
   for (const [x0, x1, gap] of [[74, 120, 105], [150, 260, 95], [290, 560, 90]] as const)

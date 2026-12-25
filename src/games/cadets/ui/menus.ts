@@ -264,7 +264,7 @@ export class Menus {
     const med = (m: 1 | 2 | 3) => el('div', `cx-mt m${m} ${did && did.m >= m ? 'got' : ''}`, '', icon('gold') as unknown as Node, el('span', '', MEDALS[m].toUpperCase()), el('b', '', `${REACH[m - 1]} km`));
     const craft = CRAFT.find((c) => c.id === D.craft)!;
     const perk = PERKS.find((p) => p.id === kit.perk)!;
-    const fly = btn('cx-go small', '', () => h.flyDaily(), el('b', '', did ? 'AGAIN' : 'FLY IT'), el('span', '', did ? 'GO AS OFTEN AS YOU LIKE. YOUR BEST COUNTS' : 'IT ENDS WHEN YOU DO'));
+    const fly = btn('cx-go small', '', () => h.flyDaily(), el('b', '', did ? 'AGAIN' : 'FLY IT'), el('span', '', did ? 'YOUR BEST ONE COUNTS' : 'IT ENDS WHEN YOU DO'));
     fly.dataset.autofocus = '';
     const left = el('b');
     const stat = (name: string, v: string | HTMLElement) => el('div', '', '', el('small', '', name), typeof v === 'string' ? el('b', '', v) : v);
@@ -415,7 +415,8 @@ export class Menus {
   crewChanged() {
     this.live = this.live.filter((q) => q.box.isConnected);
     for (const q of this.live) this.fill(q.box, q.board);
-    if (this.screen === 'friends' && !this.body.contains(document.activeElement instanceof HTMLInputElement ? document.activeElement : null)) this.open('friends');
+    // Not while they're typing, or being asked if they're sure.
+    if (this.screen === 'friends' && !this.body.querySelector('[data-asking]') && !this.body.contains(document.activeElement instanceof HTMLInputElement ? document.activeElement : null)) this.open('friends');
   }
   /** Opened from somebody's invitation. */
   invited(code: string) {
@@ -503,6 +504,7 @@ export class Menus {
     const leave = btn('cx-text', 'LEAVE THIS CREW', () => {
       if (!sure) {
         sure = true;
+        leave.dataset.asking = '';
         leave.firstElementChild!.textContent = 'SURE? YOUR TIMES COME OFF THEIR BOARD';
         return;
       }
@@ -536,7 +538,8 @@ export class Menus {
     const h = this.host;
     const s = h.save;
     const tall = innerHeight > innerWidth;
-    h.viewAt('craft', tall ? 0 : 0.17, tall ? -0.24 : 0);
+    // Clear of the list: on a phone held sideways that takes up more of the screen.
+    h.viewAt('craft', tall ? 0 : innerHeight < 480 ? 0.235 : 0.17, tall ? -0.24 : 0);
     const list = el('div', 'cx-list');
     const tabs = el('div', 'cx-tabs');
     const draw = () => {
@@ -763,7 +766,7 @@ export class Menus {
     b.style.setProperty('--c', accentOf(o.def.world, o.def.mood));
     this.loadBar = el('i');
     const tips = ['Let go of the air brake after a corner for a free kick of speed.', 'Put the bubble up just before you’re hit: a perfect parry is ready again almost at once.', 'Dive in mid-air to slam: it clears the mines around you.', 'Scraping past things fills your boost.', 'Hold the hop to float a little further.', 'Overdrive flies straight through walls. Save it for the ugly bit.', 'Hold boost as the count hits GO.', 'Anything breaks on the bubble: walls, barriers, whatever they throw.', 'Five takedowns without wrecking and the Sparrows are yours.', 'Hold fire to empty the rack. It loads itself again in seconds.'];
-    b.append(c, el('div', 'cx-lt', '', el('small', '', o.sub), el('h2', '', o.title), el('p', '', o.def.kind === 'hunt' || !o.def.blurb ? o.def.blurb || tips[Math.floor(Math.random() * tips.length)] : tips[Math.floor(Math.random() * tips.length)]), el('div', 'cx-lb', '', this.loadBar)));
+    b.append(c, el('div', 'cx-lt', '', el('small', '', o.sub.toUpperCase()), el('h2', '', o.title), el('p', '', o.def.kind === 'hunt' || !o.def.blurb ? o.def.blurb || tips[Math.floor(Math.random() * tips.length)] : tips[Math.floor(Math.random() * tips.length)]), el('div', 'cx-lb', '', this.loadBar)));
   }
   progress(v: number) {
     if (this.loadBar) this.loadBar.style.transform = `scaleX(${v.toFixed(3)})`;
@@ -866,9 +869,10 @@ export class Menus {
         h.restart();
       }, el('small', '', 'SAME ROAD, HARDER')));
     if (nx && unlocked(s, nx)) foot.append(btn('cx-nb', 'NEXT', () => h.fly(nx), el('small', '', nx.name)));
+    foot.append(btn('cx-nb', 'MENU', () => h.quit(), el('small', '', `${fmtInt(s.credits)} CR`)));
+    // Last, so there's no hole in the row while it's being checked.
     this.repBtn = btn('cx-nb off', 'REPLAY', () => h.replay(), el('small', '', 'WATCH IT BACK'));
     foot.append(this.repBtn);
-    foot.append(btn('cx-nb', 'HANGAR', () => h.quit(), el('small', '', `${fmtInt(s.credits)} CR`)));
     b.append(el('div', 'cx-res', '', left, right), foot);
     // The time runs up, then everything else lands.
     const t0 = performance.now() - (r.seen ? 9000 : 0);

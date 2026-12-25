@@ -181,14 +181,15 @@ void main(){
     float cr = fbm2(q * 4. + 2.) * .6 + fbm2(q * 11.) * .4;
     vec3 p = mix(vec3(.42, .62, .70), vec3(.92, 1., .95), cr) * li;
     p += vec3(.15, 1., .8) * smoothstep(.56, .62, fbm2(q * 7. + 20.)) * (1. - li) * .5;
-    c = mix(c, p * 1.25, (1. - storm * .8));
+    // The air in front of it is lit too: its night side is sky, not a hole.
+    c = mix(c, p * 1.25 + c * .82, (1. - storm * .8));
   } else {
     float a = acos(clamp(dot(d, pc), -1., 1.)) - .183;
     c += vec3(.25, .7, .75) * (exp(-a * 16.) * .32 + exp(-a * 60.) * .4) * (1. - storm * .7);
   }
   vec3 pc2 = normalize(vec3(-.62, .27, -.74));
   o = orb(d, pc2, .055, q);
-  if (o.w > .5) c = vec3(1., .55, .75) * (clamp(dot(o.xyz, normalize(vec3(.6, .4, .5))), 0., 1.) * 1.1 + .04) * (.7 + .5 * fbm2(q * 5.));
+  if (o.w > .5) c = c * .8 + vec3(1., .55, .75) * (clamp(dot(o.xyz, normalize(vec3(.6, .4, .5))), 0., 1.) * 1.1 + .04) * (.7 + .5 * fbm2(q * 5.));
   // Aurora: curtains folding down the sky.
   if (d.y > .02 && storm < .5) {
     vec3 a = vec3(0.);
@@ -277,6 +278,9 @@ void main(){
 
 const FRAG: Record<WorldId, string> = { halcyon: HALCYON, halo: HALO, abyss: ABYSS, ember: EMBER };
 
+/** One per renderer, kept: its shaders would otherwise be built again for every world. */
+const bakers = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
+
 export class Sky {
   readonly mesh: THREE.Mesh;
   readonly mat: THREE.ShaderMaterial;
@@ -297,13 +301,13 @@ export class Sky {
 
   /** Reflections for glossy things: this sky, seen from the middle, blurred for every roughness. */
   bake(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
-    const pm = new THREE.PMREMGenerator(renderer);
+    let pm = bakers.get(renderer);
+    if (!pm) bakers.set(renderer, (pm = new THREE.PMREMGenerator(renderer)));
     const sc = new THREE.Scene();
     const was = this.mesh.parent;
     sc.add(this.mesh);
     const rt = pm.fromScene(sc, 0, 0.1, 10, { size: 128 });
     was?.add(this.mesh);
-    pm.dispose();
     return rt;
   }
 

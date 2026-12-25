@@ -66,7 +66,7 @@ export const FOES: Record<FoeId, FoeDef> = {
     hp: 600, hold: 64, height: 13, w: 4.8, h: 6.8, score: 1650, xp: 90, stay: 30, attacks: ['strikes', 'gust', 'strikes'], every: 3.0,
   },
   specula: {
-    id: 'specula', name: 'SPECULA', title: 'Look Again', tip: 'Mirrors send your shots back. Find the gap', color: '#ff8adf',
+    id: 'specula', name: 'SPECULA', title: 'Look Again', tip: 'Break her mirrors, or fly between them', color: '#ff8adf',
     hp: 540, hold: 58, height: 10, w: 4.6, h: 6.6, score: 1700, xp: 90, stay: 32, attacks: ['mirrors', 'blink', 'volley'], every: 2.7,
   },
 };

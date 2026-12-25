@@ -315,7 +315,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
     root.add(q);
     tiles.set(all[t], q);
     own.push(g);
-    if (t % 40 === 39) yield 0.1 + 0.25 * (t / all.length);
+    if (t % 10 === 9) yield 0.1 + 0.25 * (t / all.length);
   }
   const groundAt = (x: number, z: number) => height(x, z);
   yield 0.4;
@@ -351,6 +351,8 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   }
   fields.push(...gates.map((q) => q.done(root)), crash.done(root));
 
+  yield 0.59;
+
   // Boulders and shards strewn along the road.
   const bo = new Kit();
   const rb = rndOf(5);
@@ -369,6 +371,8 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   }
   fields.push(bould.done(root), hoodoo.done(root));
 
+  yield 0.63;
+
   const gems = [crystals('#35d8ff', 3), crystals('#ff5a9a', 19), crystals('#ffb030', 51)].map((g) => new Field(g, glass, { back: 60, front: view }));
   for (let s = -300; s < L + 1100; s += 44 / dense) {
     const side = r() < 0.5 ? -1 : 1;
@@ -380,12 +384,15 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
   }
   fields.push(...gems.map((q) => q.done(root)));
 
+  yield 0.67;
+
   const arches = [arch(4), arch(9)].map((g) => new Field(g, rock, { back: 60, front: view }, true));
   for (let s = 260; s < L + 1000; s += range(r, 330, 560)) {
     if (place.isOpen(s) || showy(s, 130) || track.within(track.tunnels, s, 40)) continue;
     const o = place.at(s, 0, -4);
     pick(r, arches).add(s, o.x, o.y, o.z, o.yaw + range(r, -0.2, 0.2), [track.halfAt(s) > 18 ? 1.35 : range(r, 1, 1.2), range(r, 0.95, 1.4), range(r, 1, 1.5)], stone(range(r, 0.9, 1.15)), r());
   }
+  yield 0.71;
   // Slot canyons: rib after rib of rock with daylight between.
   const sl = new Kit();
   sl.both(() => {
@@ -402,6 +409,7 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
 
   // The dead: ships and older things.
   const hulks = new Field(hulk(), metal, { back: 260, front: view + 500 }, true);
+  yield 0.8;
   const bones = new Field(titan(), rock, { back: 200, front: view + 200 }, true);
   for (let s = 380, i = 0; s < L + 1200; s += range(r, 300, 460), i++) {
     const side = i % 2 ? 1 : -1;
@@ -420,6 +428,8 @@ export function* buildEmber(ctx: Ctx): WorldBuilder {
     else bones.add(s, o.x, y - 6, o.z, yaw, k, [1, 1, 1], r());
   }
   fields.push(hulks.done(root), bones.done(root));
+
+  yield 0.86;
 
   // The road stands on cut stone.
   const pi = new Kit();
