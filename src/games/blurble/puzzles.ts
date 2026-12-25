@@ -456,6 +456,97 @@ Our Korean style is often metal and paired with a spoon.
 Standing us upright in rice can be a serious breach of etiquette.
 We’re a pair of utensils often used to eat noodles.
 We’re the two thin sticks you might use instead of a fork at a sushi restaurant.
+
+Platypus|platypuses|platypi|duck billed platypus|duckbill platypus
+My best shopping trips happen with the shutters down.
+A piece of my ancient cousin’s jaw turned to opal, three teeth and all.
+I have a pair of lunch bags built into my cheeks.
+I often start my shift around dusk and work through the night.
+My mother can seal the nursery with plugs of earth when she goes out.
+By adulthood I grind my meals between tough pads where you might expect teeth.
+I keep a reserve of fat in my tail for lean times.
+I do most of my paddling with my front feet. The back pair steer.
+I go hunting on the riverbed with my eyes shut.
+My soft, broad bill can pick up the tiny electrical signals of moving prey.
+I’m the Australian mammal that lays eggs and has a bill like a duck’s.
+
+Rubik's Cube|rubik cube|rubiks|rubix cube|rubik's magic cube|magic cube|3x3 rubik's cube
+I can make a mess without losing a single thing.
+Google donated about 35 years of spare computer time to settle a question about me.
+My creator grew up with a poet for a mother and a glider designer for a father.
+An early version of me took shape in a school workshop with wood and elastic bands.
+A trip to a toy fair in Germany helped me cross the Iron Curtain.
+I earned a place in New York’s Museum of Modern Art.
+I took my inventor’s surname when I went global in 1980.
+My first world championship took place just two years later.
+You can rearrange my pieces over and over without taking a single one out.
+Every legal scramble of my six coloured faces can be solved in 20 twists or fewer, counting half-turns as one.
+I’m the twisty puzzle with nine little squares per side. Make each side a single colour.
+
+Aurora|auroras|aurorae|aurora borealis|aurora australis|northern lights|southern lights|polar lights
+My best performances need the audience to be in the dark.
+A spacecraft caught an invisible version of me in the gas around a comet.
+I can spend hours blinking on and off in the early morning.
+I work a bit like a neon sign, though nobody plugs me in.
+Mark my usual haunts on a globe and you’ll draw two ovals.
+A storm can bring me much closer to the equator than usual.
+Sometimes I stretch all the way from one horizon to the other.
+Most of me forms at least 80 kilometres above the ground.
+On a busy night I can grow from an arc to fill the sky.
+I ripple like luminous curtains across the night sky near either pole.
+I’m the natural light show that dances in green over Alaska and has a twin near the South Pole.
+
+Golden Gate Bridge|golden gate|san francisco golden gate bridge
+I borrowed my name from the opening I cover.
+Nineteen workers earned membership in the same club by falling into a net.
+My builders borrowed a trick from weavers, sending a shuttle back and forth.
+Enormous steel saddles carry part of my load without a horse in sight.
+A machine nicknamed the zipper moves my dividing line to suit the rush.
+For decades even people on foot had to put a coin in a turnstile to use me.
+There’s enough steel wire in my two main cables to circle Earth three times.
+I opened to pedestrians the day before I opened to cars.
+Ships can tell which part of me they’re near by the pitch of a horn.
+My two towers rise out of the fog in a shade called International Orange.
+I’m the orange suspension bridge that links San Francisco to Marin County.
+
+Hiccup|hiccups|hiccough|hiccoughs
+I can give a perfectly good sentence extra punctuation.
+A record bout of me started when a man lifted a hog in 1922. It finally stopped in 1990.
+A sudden change in temperature can set me off.
+I sometimes turn up after a general anaesthetic.
+Even a burst of excitement can invite me in.
+I’m common in babies. Most bouts of me last only a few minutes.
+Sometimes you feel a brief tightening in your throat or chest.
+Swallowing air as you chew gum can bring me on.
+A big meal or a fizzy drink can start a whole series of me.
+A spasm of your diaphragm makes you suck in air, then your vocal cords snap shut.
+I’m the repeated squeaky gulp that interrupts your speech and makes you try holding your breath.
+
+Mount Everest|everest|mt everest|sagarmatha|chomolungma|qomolangma
+My claim to fame depends on where you put the zero.
+I still hold fossils of animals that lived in a warm, shallow sea some 450 million years ago.
+A survey once labelled me with the Roman numeral XV.
+My English name honours a man who once oversaw the mapping of a whole country.
+A stripe of limestone across me is known as the Yellow Band.
+Three major ridges meet at my crown.
+Even in July the average daytime temperature at my top is well below freezing.
+Winds from the jet stream can hit me at over 160 kilometres an hour.
+The first pair confirmed to have reached my summit spent about 15 minutes there.
+Edmund Hillary and Tenzing Norgay reached my top together in 1953.
+I’m the Himalayan peak on the Nepal–Tibet border that rises highest above sea level.
+
+Cotton candy|candy floss|fairy floss|cotton candies
+I look dressed for winter, but damp weather is my undoing.
+Researchers copied the way I’m made to build tiny channels like blood vessels in lab-grown tissue.
+An early machine for making me had a foot pedal and a little lamp.
+The machine that introduced me to a crowd in 1904 won a prize for novelty.
+At the St. Louis fair, a little wooden box of me cost half the price of admission.
+One of the inventors behind my big break was a dentist.
+I can start as a pile of crystals poured through a funnel.
+My main ingredient melts, then slips through tiny holes.
+I turn solid in midair before anyone can take a bite.
+I’m a pink or blue cloud of spun sugar that melts on your tongue at the fair.
+I’m the fluffy carnival sweet made by winding fine sugar threads around a paper cone.
 `;
 
 export const puzzles = book
