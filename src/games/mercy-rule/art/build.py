@@ -26,7 +26,7 @@ nb = len(names); wide = lambda w: np.concatenate([w, np.zeros((len(w), nb - w.sh
 B.names, B.pos = names, np.array(pos); B.wide = wide; W = wide(twist(W, B.P)); B.SW = W
 
 # ---- face shapes
-u = 'expression/units/caucasian/'; T_ = base.target
+u = 'expression/units/caucasian/'; T_ = lambda p: base.target(p) * (.15 if who == 'blackout' and '/mouth-' in p else 1)    # a mouth behind a mask stays behind it
 lr = lambda n: T_(u + n.replace('*', 'left')) + T_(u + n.replace('*', 'right'))
 FACE = {
  'blink': lr('eye-*-closure') * 1.0,

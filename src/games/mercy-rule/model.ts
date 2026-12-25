@@ -90,7 +90,7 @@ function thin(g: THREE.BufferGeometry, n: number): THREE.BufferAttribute {
   }
   return new THREE.BufferAttribute(count > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1);
 }
-const SMALL = /^(eye_|teeth|tongue|lash|bead)/;
+const SMALL = /^(eye_|teeth|tongue|lash|bead)|_edge$/;
 
 export async function loadModel(id: FighterId): Promise<Model> {
   const state = skinState();
@@ -128,7 +128,7 @@ export async function loadModel(id: FighterId): Promise<Model> {
     if (o instanceof THREE.SkinnedMesh) {
       const n = (o.material as THREE.Material).name;
       o.material = mats[n] ??= make(n);
-      o.castShadow = !SMALL.test(n);
+      o.castShadow = !SMALL.test(n) && !SMALL.test(o.name);
       o.receiveShadow = true;
       o.frustumCulled = false;
       meshes[o.name] = o;
