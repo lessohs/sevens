@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { LIGHT } from './ink.ts';
 import { LIVE, Live } from './live.ts';
 import type { Quality } from './quality.ts';
 import { retry } from './retry.ts';
@@ -221,7 +222,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   fg.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(FIRES.flat()), 3));
   fg.instanceCount = FIRES.length;
   const fire = new THREE.Mesh(fg, keep(new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: time },
+    transparent: true, depthWrite: false, ...LIGHT, uniforms: { uTime: time },
     vertexShader: 'attribute vec3 at; varying vec2 vUv; varying float vS; void main() { vUv = uv; vS = at.x + at.z * 3.; vec2 f = normalize( ( cameraPosition - at ).xz ); vec3 p = at + vec3( f.y, 0., -f.x ) * position.x + vec3( 0., position.y - .06, 0. ); gl_Position = projectionMatrix * viewMatrix * vec4( p, 1. ); }',
     fragmentShader: `uniform float uTime; varying vec2 vUv; varying float vS; ${NOISE} void main() { vec2 p = vUv; float t = uTime * 1.7 + vS; float n = fbm( vec2( p.x * 4., p.y * 3. - t * 1.6 ) ), n2 = fbm( vec2( p.x * 9. + 5., p.y * 6. - t * 2.9 ) ); float x = ( p.x - .5 ) + ( n - .5 ) * .55 * p.y; float w = .30 * ( 1. - p.y * .85 ) * smoothstep( 0., .08, p.y ); float f = smoothstep( w, w * .25, abs( x ) ) * smoothstep( 1., .1, p.y + ( n2 - .4 ) * 1.1 ); vec3 c = mix( vec3( 1.2, .16, .02 ), vec3( 3.4, 1.7, .5 ), smoothstep( .3, 1., f * ( 1.2 - p.y ) ) ); gl_FragColor = vec4( c * f * 1.7, 1. ); }`,
   })));
@@ -230,7 +231,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
 
   // ---- light you can see in the wet air
   const beamM = keep(new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: time, uK: lightK },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, ...LIGHT, uniforms: { uTime: time, uK: lightK },
     vertexShader: 'varying vec3 vN, vV, vW; varying float vY; attribute vec3 tint; varying vec3 vT; void main() { vY = uv.y; vT = tint; vec4 w = modelMatrix * vec4( position, 1. ); vW = w.xyz; vec4 mv = viewMatrix * w; vV = -mv.xyz; vN = normalize( normalMatrix * normal ); gl_Position = projectionMatrix * mv; }',
     fragmentShader: `uniform float uTime, uK; varying vec3 vN, vV, vW, vT; varying float vY; ${NOISE} void main() { float e = abs( dot( normalize( vN ), normalize( vV ) ) ); float a = pow( e, 2.2 ) * pow( vY, 1.6 ) * smoothstep( .4, 2.5, length( vV ) ); a *= .55 + .7 * fbm( vW.xy * .9 + vW.z * .7 + vec2( 0., uTime * .22 ) ); gl_FragColor = vec4( vT * a * uK, 1. ); }`,
   }));
@@ -254,7 +255,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   rg.setIndex([0, 1, 2, 0, 2, 3]);
   rg.setAttribute('drop', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: 3600 * 4 }, () => Math.random())), 4));
   const rain = new THREE.Mesh(rg, keep(new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: time, uK: lightK },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, ...LIGHT, uniforms: { uTime: time, uK: lightK },
     vertexShader: `attribute vec4 drop; uniform float uTime; varying float vA; varying vec2 vP;
       void main() { vec3 box = vec3( 22., 13., 22. ); float v = 8.5 + drop.w * 3.; vec3 p = vec3( drop.x * box.x + uTime * .7, drop.y * box.y - uTime * v, drop.z * box.z ); vec3 o = cameraPosition - box * .5; p = mod( p - o, box ) + o; vec3 dir = normalize( vec3( .08, -1., 0. ) ); vec3 to = cameraPosition - p; float d = length( to ); vec3 side = normalize( cross( dir, to ) ); p += side * position.x * ( .0016 + d * .00055 ) - dir * position.y * ( .22 + drop.w * .12 ); vP = position.xy;
         float lit = exp( - dot( p.xz, p.xz ) * .035 ) * .8 + .25; vA = lit * smoothstep( .5, 1.6, d ) * smoothstep( 12., 5., d ) * step( -1.3, p.y ); gl_Position = projectionMatrix * viewMatrix * vec4( p, 1. ); }`,

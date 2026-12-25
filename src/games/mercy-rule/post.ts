@@ -85,7 +85,7 @@ export class Post {
     vec3 px( vec2 u ) { return min( texture2D( t, u ).rgb, vec3( 14. ) ); }
     float body( vec4 p ) { return smoothstep( 1.3, 3.4, p.a ); }
     void main() { vec2 c = vUv - .5; float r2 = dot( c, c ); vec3 col; float z = texture2D( d, vUv ).r;
-      vec4 q = re * vec4( vec3( vUv, z ) * 2. - 1., 1. ); vec2 vel = ( vUv - ( q.xy / q.w * .5 + .5 ) ) * blur; float vl = length( vel ); vel *= min( 1., .03 / max( vl, 1e-5 ) ); vel *= smoothstep( .35, 1.1, lin( vUv ) ); vel += c * shock * .055 * smoothstep( .02, .3, r2 );
+      vec4 q = re * vec4( vec3( vUv, z ) * 2. - 1., 1. ); vec2 vel = ( vUv - ( q.xy / q.w * .5 + .5 ) ) * blur; float vl = length( vel ); vel *= min( 1., .02 / max( vl, 1e-5 ) ); vel *= smoothstep( .35, 1.1, lin( vUv ) ); vel += c * shock * .055 * smoothstep( .02, .3, r2 );
       // Fighters stay sharp; only what's behind them smears.
       vec4 me4 = texture2D( t, vUv ); float hero = body( me4 ); vel *= 1. - hero;
       float jit = n1( gl_FragCoord.xy + time * 61. ) - .5;
@@ -99,7 +99,7 @@ export class Post {
       if ( useAo > .5 ) col *= mix( 1., texture2D( ao, vUv ).r, .85 );
       if ( useBloom > .5 ) { vec3 b = texture2D( bloom, vUv ).rgb; col += b * ( .085 + drama * .05 ); }
       col *= expo * mix( 1.06, .66, smoothstep( 4.6, 9., lin( vUv ) ) ); col = mix( col, tint * 1.6, flash * .85 );
-      col *= mix( 1., mix( .58, 1.16, hero ), pop );
+      col *= mix( 1., mix( .84, 1.16, hero ), pop );
       float l = dot( col, vec3( .2126, .7152, .0722 ) );
       col = mix( vec3( l ), col, 1.08 + pop * ( hero * .08 - .06 ) - hurt * .45 - drama * .22 ); col *= mix( vec3( 1. ), vec3( .80, .95, 1.20 ), drama * .6 );
       float v = smoothstep( .95, .18, sqrt( r2 ) * ( 1. + drama * .35 ) ); col *= mix( .42, 1., v );
@@ -117,7 +117,7 @@ export class Post {
           bg = mix( bg, pD, max( under, smoothstep( .75, .2, length( su ) ) * .5 ) ); bg = mix( bg, pA * ( .92 + .16 * s2 ), g.b ); bg = mix( bg, pD * .4, max( g.g, g.r ) ); bg = mix( bg, vec3( 1., .98, .94 ), g.r ); }
         float ground = 1. - smoothstep( .012, .03, wp.y / wp.w );
         if ( ground > .01 ) { float sd = 0.; for ( int i = 0; i < 6; i ++ ) sd = max( sd, under[ i ].z * smoothstep( .52, .06, distance( wp.xz / wp.w, under[ i ].xy ) ) ); bg = mix( bg, pD * .55, ground * .88 * ramp( .3, sd + ( s3 - .5 ) * .22 ) ); }
-        float rev = ramp( 0., paint * 2.1 - R - .22 + ( s2 - .5 ) * .55 + ( s3 - .5 ) * .2 ); hid = far * rev; col = mix( col, bg, hid ); }
+        float rev = ramp( 0., paint * 2.1 - R - .22 + ( s2 - .5 ) * .55 + ( s3 - .5 ) * .2 ); hid = far * rev * ( 1. - hero ); col = mix( col, bg, hid ); }
         if ( ink > .001 ) { float L2 = dot( col, vec3( .30, .59, .11 ) ) + ( vn( vec3( vUv * res / 5., 3. ) ) - .5 ) * .07; vec3 two = mix( pD * .6, pA, ramp( .13, L2 ) ); two = mix( two, vec3( 1., .97, .90 ), ramp( .30, L2 ) ); col = mix( col, two, ink * ( 1. - hid ) ); }
         float edge2 = smoothstep( .62 - lines * .22, 1.02, R + ( n1( floor( vec2( atan( u3.y, u3.x ) * 30., time * 24. ) ) ) - .5 ) * .16 ), ln2 = lines > .001 && edge2 > 0. ? ramp( .60, vn( vec3( u3.xy * 21., floor( time * 24. ) * 7.3 ) ) ) * edge2 : 0.; col = mix( col, mix( vec3( 1. ), pA, .45 ), ln2 * lines * .75 );
       }

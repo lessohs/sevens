@@ -1,6 +1,7 @@
 // Everything that flies: sweat, blood, sparks, water, dust, electricity, and the streaks behind a fast fist.
 
 import * as THREE from 'three';
+import { LIGHT } from './ink.ts';
 
 const N = 700, DECALS = 48;
 type Kind = 'sweat' | 'blood' | 'spark' | 'water' | 'dust' | 'arc' | 'glow' | 'ring';
@@ -69,7 +70,7 @@ export class Fx {
 
     this.boltGeo.setAttribute('position', new THREE.BufferAttribute(this.boltPos, 3).setUsage(THREE.DynamicDrawUsage));
     this.boltGeo.setDrawRange(0, 0);
-    const bm = new THREE.Mesh(this.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 6.5, 10), side: THREE.DoubleSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+    const bm = new THREE.Mesh(this.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 6.5, 10), side: THREE.DoubleSide, ...LIGHT, transparent: true, depthWrite: false, fog: false }));
     bm.frustumCulled = false; bm.renderOrder = 8;
 
     for (let i = 0; i < 4; i++) this.trails.push({ p: Array.from({ length: 16 }, () => new THREE.Vector3()), on: 0, col: new THREE.Color(), w: 0.05 });
@@ -78,7 +79,7 @@ export class Fx {
     const ix: number[] = [];
     for (let k = 0; k < 4; k++) for (let i = 0; i < 15; i++) { const a = (k * 16 + i) * 3; for (const e of [0, 1]) ix.push(a + e, a + e + 1, a + e + 3, a + e + 1, a + e + 4, a + e + 3); }
     this.trailGeo.setIndex(ix);
-    const tm = new THREE.Mesh(this.trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+    const tm = new THREE.Mesh(this.trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, ...LIGHT, transparent: true, depthWrite: false, fog: false }));
     tm.frustumCulled = false; tm.renderOrder = 6;
     this.flare.position.set(0, 1.5, 0);
     this.group.add(m, this.decals, bm, tm, this.flare);

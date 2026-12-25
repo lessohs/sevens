@@ -11,6 +11,9 @@ export const PAINT: Record<FighterId, [number, number, number]> = {
   anvil: [0xff6a12, 0xc4140c, 0x140805],
   blackout: [0x19d3ff, 0x7a35ff, 0x040a16],
 };
+/** For anything made of light. It adds colour and leaves the picture's fourth channel alone, which is where `marked()` says what's a
+ * fighter: with three's own AdditiveBlending a few beams on top of each other would turn the yard into one. */
+export const LIGHT = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
 const N = 72;
 export type Mark = 'stroke' | 'splash' | 'ring' | 'rays' | 'star';
 const MARK: Record<Mark, number> = { stroke: 0, splash: 1, ring: 2, rays: 3, star: 4 };

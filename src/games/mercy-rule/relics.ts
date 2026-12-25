@@ -5,8 +5,11 @@ import * as THREE from 'three';
 import type { Actor } from './actor.ts';
 import { FORGE, HANDS, HEAT, join, type Loose, ORB, rimOf, stuff, TIP } from './forge.ts';
 import type { Fx } from './fx.ts';
+import { LIGHT, PAINT } from './ink.ts';
+import { marked } from './looks.ts';
 import { POWERS } from './powers.ts';
 import { armed, moveOf, type Prop, type State } from './sim.ts';
+import { Ghost, Spirits } from './spirits.ts';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const A = V(), B = V(), C = V(), D = V(), E = V(), S = V(), UP = V(0, 1, 0), Q = new THREE.Quaternion(), QH = new THREE.Quaternion(), QI = new THREE.Quaternion(), M = new THREE.Matrix4();
@@ -26,7 +29,9 @@ function mesh(mat: THREE.Material, ...parts: [THREE.BufferGeometry, number[]?, n
 const rod = (r: number, l: number, r2 = r, n = 12) => new THREE.CylinderGeometry(r2, r, l, n);
 const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
 
-interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number; up: number; room: number; loose: Loose; was: THREE.Vector3 }[]; plate: THREE.Object3D | null; on: number; shut: number }
+interface Kit { arms: { root: THREE.Group; tip: THREE.Object3D; base: THREE.Quaternion; side: string; lean: number; up: number; room: number; loose: Loose; was: THREE.Vector3 }[]; plate: THREE.Object3D | null; on: number; shut: number;
+  /** Two pale copies of them: a soul on its way out, or what's left behind by moving too fast. */
+  ghosts: Ghost[]; pull: number; lag: THREE.Vector3[] }
 
 function plate(): THREE.Object3D {
   const g = new THREE.CylinderGeometry(0.42, 0.42, 0.44, 9, 1, true, -0.38, 0.76), inner = g.clone(), rim: [THREE.BufferGeometry, number[], number[]?][] = [];
@@ -65,12 +70,15 @@ export class Relics {
   private nest = V();
   private clock = 0;
   private owed = 0;
+  private spirits = new Spirits();
+  /** For each fighter: their bell (t: seconds since it struck, 9 for never), wings, window, and the count against them. */
+  private calls = [0, 1].map(() => ({ bell: 9, at: V(), face: 0, wing: 0, rose: 0, n: 0, since: 0, tally: 0 }));
 
   constructor(private fx: Fx) {
     const flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), tube = new THREE.CylinderGeometry(1, 1, 2.6, 48, 8, true).translate(0, 1.3, 0), col: number[] = [];
     for (let i = 0; i < tube.attributes.position.count; i++) { const v = (1 - tube.attributes.position.getY(i) / 2.6) ** 3; col.push(v, v, v); }
     tube.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const glow = () => new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const glow = () => new THREE.MeshBasicMaterial({ vertexColors: true, ...LIGHT, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
     const anchor = mesh(iron, [rod(0.05, 1.35, 0.045), [0, 0.8, 0]], [box(0.62, 0.075, 0.075), [0, 1.25, 0]], [new THREE.TorusGeometry(0.11, 0.028, 8, 18), [0, 1.58, 0]], [new THREE.TorusGeometry(0.5, 0.062, 8, 20, Math.PI), [0, 0.62, 0], [0, 0, Math.PI]], [new THREE.ConeGeometry(0.13, 0.26, 4), [0.5, 0.68, 0]], [new THREE.ConeGeometry(0.13, 0.26, 4), [-0.5, 0.68, 0]]);
     const links: [THREE.BufferGeometry, number[], number[]][] = [];
     for (let i = 0; i < 16; i++) links.push([new THREE.TorusGeometry(0.06, 0.018, 6, 10), [0, 1.74 + i * 0.105, 0], [0, i % 2 ? Math.PI / 2 : 0, 0]]);
@@ -82,7 +90,7 @@ export class Relics {
       const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: { kind: { value: 0 }, k: { value: 0 }, t: { value: 0 }, tint: { value: new THREE.Color() } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }', fragmentShader: FLOOR });
       const disc = new THREE.Mesh(flat, mat), beam = new THREE.Mesh(tube, glow()), a = new THREE.Group(), ball = new THREE.Mesh(core, ORB), blade = new THREE.Group(), v = new THREE.Mesh(vane, new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.4, metalness: 0.5, side: THREE.DoubleSide })), edge = new THREE.Mesh(vane, ember);
       edge.scale.set(1.25, 1, 1.12); edge.position.y = -0.003;
-      const a1 = new THREE.Mesh(anchor.geometry, stuff('rust', 'anvil')), a2 = new THREE.Mesh(chain.geometry, stuff('rust', 'anvil')); a1.castShadow = true; a.scale.setScalar(1.4);
+      const a1 = new THREE.Mesh(anchor.geometry, stuff('rust', 'anvil')), a2 = new THREE.Mesh(chain.geometry, stuff('rust', 'anvil')); a1.castShadow = true; a.scale.setScalar(1.75);
       a.add(a1, a2); blade.add(v, edge);
       disc.position.y = 0.012; disc.renderOrder = 2; beam.renderOrder = 5; ball.renderOrder = 6; ball.frustumCulled = false;
       const s: Slot = { q: null, key: '', disc, mat, beam, anchor: a, ball, blade, t: 0, was: V(), spin: 0 };
@@ -95,38 +103,41 @@ export class Relics {
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(STRANDS * 25 * 9), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(STRANDS * 25 * 9), 3).setUsage(THREE.DynamicDrawUsage));
     for (let s = 0; s < STRANDS; s++) for (let i = 0; i < 24; i++) { const o = (s * 25 + i) * 3; for (const e of [0, 1]) ix.push(o + e, o + e + 1, o + e + 3, o + e + 1, o + e + 4, o + e + 3); }
     g.setIndex(ix);
-    this.soul = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    this.soul = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, ...LIGHT, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     this.soul.frustumCulled = false; this.soul.visible = false; this.soul.renderOrder = 7;
     this.group.add(this.soul);
     // A flock: each bird is two wings that beat.
     const f = new THREE.BufferGeometry();
     f.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BIRDS * 18), 3).setUsage(THREE.DynamicDrawUsage));
-    this.flock = new THREE.Mesh(f, new THREE.MeshBasicMaterial({ color: 0x120a0a, side: THREE.DoubleSide }));
+    const coat: number[] = [], one = new THREE.Color();
+    for (let i = 0; i < BIRDS; i++) for (let j = 0; j < 6; j++) { one.setHex(PAINT.nightjar[i % 3]).multiplyScalar(i % 3 === 2 ? 1 : j % 3 ? 1.3 : 0.7); coat.push(one.r, one.g, one.b); }
+    f.setAttribute('color', new THREE.Float32BufferAttribute(coat, 3));
+    this.flock = new THREE.Mesh(f, marked(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
     this.flock.frustumCulled = false; this.flock.visible = false;
-    this.group.add(this.flock);
+    this.group.add(this.flock, this.spirits.group);
   }
 
   private hide(s: Slot) { s.q = null; s.key = ''; s.disc.visible = s.beam.visible = s.anchor.visible = s.ball.visible = s.blade.visible = false; }
   /** Birds, all at once, from where someone was standing. */
   scatter(x: number, z: number) { this.nest.set(x, 0, z); this.flown = 0; }
-  private fly(dt: number) {
+  private fly(dt: number, eye: THREE.Vector3) {
     this.flown += dt;
     const t = this.flown, P = this.flock.geometry.attributes.position as THREE.BufferAttribute;
     this.flock.visible = t < 1.5;
     if (t >= 1.5) return;
     for (let n = 0; n < BIRDS; n++) {
       const h = (n * 0.618) % 1, g = (n * 0.377 + 0.13) % 1, late = h * 0.22, u = Math.max(0, t - late), w = n * 2.4 + u * (3 + g * 3) * (n % 2 ? 1 : -1), r = 0.25 + u * (0.9 + g * 1.7), y = 0.15 + g * 1.3 + u * (1.6 + h * 2.4), x = this.nest.x + Math.cos(w) * r, z = this.nest.z + Math.sin(w) * r;
-      const s = (0.13 + 0.09 * h) * Math.min(1, u * 9) * clamp((1.5 - t) * 4, 0, 1), dx = -Math.sin(w) * (n % 2 ? 1 : -1), dz = Math.cos(w) * (n % 2 ? 1 : -1), beat = Math.sin(t * (26 + g * 9) + n * 1.7), up = s * 0.75 * beat, sx = dz * s, sz = -dx * s, o = n * 6;
+      const s = (0.17 + 0.13 * h) * Math.min(1, u * 9) * clamp((1.5 - t) * 4, 0, 1) * clamp((Math.hypot(x - eye.x, y - eye.y, z - eye.z) - 0.7) / 0.9, 0, 1), dx = -Math.sin(w) * (n % 2 ? 1 : -1), dz = Math.cos(w) * (n % 2 ? 1 : -1), beat = Math.sin(t * (26 + g * 9) + n * 1.7), up = s * 0.75 * beat, sx = dz * s, sz = -dx * s, o = n * 6;
       for (const [k, q] of [[0, 1], [3, -1]] as const) { P.setXYZ(o + k, x + dx * s * 0.75, y + s * 0.1, z + dz * s * 0.75); P.setXYZ(o + k + 1, x + sx * q - dx * s * 0.2, y + up, z + sz * q - dz * s * 0.2); P.setXYZ(o + k + 2, x - dx * s * 0.45, y, z - dz * s * 0.45); }
     }
     P.needsUpdate = true;
   }
-  clear() { this.flown = 9; this.flock.visible = false; this.slots.forEach((s) => this.hide(s)); this.soul.visible = false; this.soulAt = 0; }
+  clear() { this.spirits.begin(); this.spirits.end(); for (const c of this.calls) { c.bell = 9; c.wing = c.rose = c.n = c.tally = 0; } this.flown = 9; this.flock.visible = false; this.slots.forEach((s) => this.hide(s)); this.soul.visible = false; this.soulAt = 0; }
 
   /** Puts a fighter's weapons in their hands, out of sight until they're called for. */
   equip(ac: Actor) {
     if (this.kits.has(ac)) return;
-    const id = ac.model.id, { bones, rest: R } = ac.model, kit: Kit = { arms: [], plate: null, on: 0, shut: 0 };
+    const id = ac.model.id, { bones, rest: R } = ac.model, kit: Kit = { arms: [], plate: null, on: 0, shut: 0, ghosts: [new Ghost(ac.model.twin()), new Ghost(ac.model.twin())], pull: 0, lag: [ac.chest.clone(), ac.chest.clone()] };
     const frame = (k: string) => {
       const al = R['middle_01_' + k].clone().sub(R['hand_' + k]).normalize(), up = R['index_01_' + k].clone().sub(R['pinky_01_' + k]);
       up.addScaledVector(al, -up.dot(al)).normalize();
@@ -158,7 +169,8 @@ export class Relics {
   /** Puts everything there is on show, and hands back a way to undo it. */
   show(actors: Actor[]): () => void {
     const was: [THREE.Object3D, boolean, boolean][] = [], on = (o: THREE.Object3D) => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.traverse((c) => { if (c !== o) was.push([c, c.visible, c.frustumCulled]); c.frustumCulled = false; }); };
-    for (const a of actors) { const k = this.kits.get(a)!; for (const h of k.arms) on(h.root); if (k.plate) on(k.plate); }
+    for (const a of actors) { const k = this.kits.get(a)!; for (const h of k.arms) on(h.root); if (k.plate) on(k.plate); for (const g of k.ghosts) g.meshes.forEach(on); }
+    this.spirits.group.children.forEach(on);
     for (const s of this.slots) for (const o of [s.disc, s.beam, s.anchor, s.ball, s.blade]) on(o);
     on(this.soul); on(this.flock);
     return () => { for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } };
@@ -194,7 +206,8 @@ export class Relics {
   update(prev: State, s: State, a: number, actors: Actor[], cam: THREE.Camera, own: number, dt: number) {
     const fx = this.fx, some = (n: number) => Math.random() < n * dt * fx.amount;
     this.clock += dt; HEAT.uTime.value = this.clock % 600;
-    if (this.flown < 1.6) this.fly(dt);
+    if (this.flown < 1.6) this.fly(dt, cam.position);
+    this.spirits.begin();
     actors.forEach((ac, i) => {
       const p = s.p[i], kit = this.kits.get(ac), o = actors[1 - i];
       if (!kit || s.phase === 'over' && actors.length < 2) return;
@@ -226,6 +239,7 @@ export class Relics {
         if (p.id === 'cormac') { if (some(9)) fx.burst('spark', A, UP, 1, 0.9, 0.9, 0.003, 0.7, 0xff9a40, -0.6, 0.02); } else if (p.id === 'blackout' && some(6)) { const b = B.copy(A).add(C.set(Math.random() - 0.5, Math.random() - 0.7, Math.random() - 0.5).multiplyScalar(0.5)).clone(), t = h.tip; fx.bolt(() => V().setFromMatrixPosition(t.matrixWorld), () => b, 0.07, 0.005); if (n) fx.burst('spark', A, UP, 3, 1.6, 1, 0.005, 0.3, 0x60d0ff, 5, 0.03); }
       }
       if (kit.plate) { kit.plate.visible = kit.shut > 0; if (kit.shut) kit.plate.scale.setScalar(Math.max(0.001, ease(kit.shut))); if (p.steel && kit.shut < 0.2) fx.spray(ac.chest, UP, 16); }
+      this.call(s, i, ac, o, kit, cam, own, dt);
       // What's been done to them.
       if (p.burn > 0) for (const at of i === own ? [ac.tip.lf, ac.tip.rf] : [ac.chest, ac.tip.lf, ac.tip.rf]) if (some(34)) fx.burst('glow', A.copy(at).add(B.set((Math.random() - 0.5) * 0.3, (Math.random() - 0.4) * 0.5, (Math.random() - 0.5) * 0.3)), UP, 1, 1.1, 0.3, 0.1, 0.4, 0xff6a18, -2, 0);
       if (p.fast) for (const at of [ac.tip.lf, ac.tip.rf]) if (some(26)) fx.burst('spark', at, UP, 2, 1.2, 1.2, 0.005, 0.35, 0x60d0ff, 5, 0.03);
@@ -252,10 +266,12 @@ export class Relics {
       } else if (w.kind === 'light') {
         floor(1, w.size, 0.9 * Math.min(end, born), 1.9, 1.35, 0.55);
         x.beam.visible = true; x.beam.position.set(px, 0, pz); x.beam.scale.set(w.size * 0.97, 0.35 + 0.65 * Math.min(end, born), w.size * 0.97); (x.beam.material as THREE.MeshBasicMaterial).color.setRGB(0.2, 0.135, 0.05).multiplyScalar(end);
+        this.spirits.lay('arch', q.from, s.p[q.from].id, A.set(px, 0, pz), w.size, 1.25, Math.min(end, born), this.clock);
         if (some(18)) { const u = Math.random() * 6.283, r = Math.sqrt(Math.random()) * w.size; fx.burst('glow', A.set(px + Math.cos(u) * r, 0.1, pz + Math.sin(u) * r), UP, 1, 0.8, 0.1, 0.03, 1.3, 0xffd080, -0.3, 0); }
       } else if (w.kind === 'fire') {
         floor(2, w.size * 1.12, 2.2 * Math.min(end, born), 3.4, 1.05, 0.18);
-        for (let j = 0; j < 4; j++) if (some(34 * end)) { const u = Math.random() * 6.283, r = Math.sqrt(Math.random()) * w.size * 0.9; fx.burst('glow', A.set(px + Math.cos(u) * r, 0.06, pz + Math.sin(u) * r), UP, 1, 1.5, 0.12, 0.17, 0.5, j ? 0xff6a18 : 0xffa040, -1.6, 0); }
+        this.spirits.burn(q.from, s.p[q.from].id, A.set(px, 0, pz).clone(), w.size, 0.95, Math.min(end, born), this.clock, cam.position);
+        for (let j = 0; j < 2; j++) if (some(20 * end)) { const u = Math.random() * 6.283, r = Math.sqrt(Math.random()) * w.size * 0.9; fx.burst('glow', A.set(px + Math.cos(u) * r, 0.06, pz + Math.sin(u) * r), UP, 1, 1.5, 0.12, 0.17, 0.5, j ? 0xff6a18 : 0xffa040, -1.6, 0); }
         if (some(12)) fx.burst('spark', A.set(px, 0.2, pz), UP, 2, 2.4, 0.6, 0.005, 0.7, 0xffa040, 1, 0.03);
       } else if (w.kind === 'drop') {
         if (t < w.n) floor(3, w.size, 0.8 * born, 3.2, 0.45, 0.3, clamp(t / w.n, 0, 1));
@@ -263,6 +279,7 @@ export class Relics {
         const left = w.n - t, y = left > 0 ? left * 0.36 : t - w.n > 26 ? (t - w.n - 26) * -0.035 : 0;
         x.anchor.visible = left < 26;
         x.anchor.position.set(px, y - 0.12, pz); x.anchor.rotation.set(0.07, x.spin, 0.12);
+        if (left < 26) this.spirits.lay('streak', q.from, s.p[q.from].id, A.set(px, 0, pz).sub(cam.position).setY(0).normalize().multiplyScalar(0.4).add(B.set(px, Math.max(0, y) + 0.4, pz)), 0.7, 5.2, 1 - clamp(-left / 9, 0, 1), this.clock);
       } else if (w.kind === 'shot') {
         const y = 1.32;
         A.set(px, y, pz);
@@ -278,6 +295,42 @@ export class Relics {
         x.was.copy(A);
       }
     });
+    this.spirits.end();
+  }
+
+  /** What they've called up, and what's been called up against them. */
+  private call(s: State, i: number, ac: Actor, o: Actor | undefined, kit: Kit, cam: THREE.Camera, own: number, dt: number) {
+    const p = s.p[i], c = this.calls[i], sp = this.spirits, w = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null, k = w ? clamp(p.t / w.s, 0, 1) : 0, t = this.clock;
+    // Whoever the watcher has in front of them, and the way past them.
+    const seen = i !== own ? ac : o ?? ac, past = (from: Actor, d: number) => { const v = V().copy(from.chest).sub(cam.position).setY(0).normalize(); return v.multiplyScalar(d).add(from.chest); };
+    if (w?.kind === 'ring' && p.t <= w.s) {
+      if (c.bell > 0) { c.at.copy(past(seen, 3.2)).setY(3.5); c.face = Math.atan2(cam.position.x - c.at.x, cam.position.z - c.at.z); }
+      c.bell = Math.min(0, (p.t - w.s) / 60);
+    } else if (c.bell < 0 && !w) c.bell = 9; else if (c.bell < 2) c.bell += dt;
+    if (c.bell < 1.7) { const b = Math.max(0, c.bell), a = c.bell < 0 ? -0.9 * ease(k) : -0.9 * Math.cos(b * 7) * Math.exp(-1.1 * b); sp.bell(i, p.id, c.at, 1.75, c.face, a, -a * 0.9 - 0.5 * Math.sin(b * 7) * Math.exp(-b), c.bell < 0 ? ease(k * 1.6) : 1 - ease((b - 0.75) / 0.8), t); }
+    c.rose = w?.kind === 'light' ? 1.5 * Math.max(k, c.rose / 1.5) : Math.max(0, c.rose - dt);
+    if (c.rose) { const mine = i === own, r = mine ? 2 : 1.3; sp.lay('rose', i, p.id, past(seen, mine ? 2.8 : 0.5).setY((mine ? 2.15 : 1.72) - r), r, r * 2, w ? k : ease(c.rose / 0.6), t); }
+    c.wing = w?.kind === 'rise' ? 0.75 : Math.max(0, c.wing - dt);
+    if (c.wing && i !== own) { const at = past(ac, 0.32); at.y -= 0.72; sp.lay('wings', i, p.id, at, 1.75, 1.9, ease(c.wing / 0.35), t, 0, w ? ease(p.t / 9) : 1); }
+    // The count hangs behind whoever's in front of you, whichever of you is being counted.
+    if (p.cuts > c.n) c.since = 0;
+    c.n = p.mark ? p.cuts : c.n; c.since += dt; c.tally = p.mark ? 1 : Math.max(0, c.tally - dt * 2.6);
+    if (c.tally && c.n) sp.lay('tally', i, s.p[1 - i]?.id ?? p.id, past(seen, 0.5).setY(seen.headAt.y - 0.22), 1.45, 0.98, c.tally, t, c.n, ease(c.since / 0.11)); else if (!c.tally) c.n = 0;
+    if (i === own) {
+      for (const g of kit.ghosts) g.set(A.set(0, 0, 0), 0, 0, 0, 0);
+      // On fire yourself: it comes up from the bottom corners.
+      if (p.burn > 0) { const f = cam.getWorldDirection(V()).setY(0).normalize(), at = (x: number, y: number, z: number) => V().copy(cam.position).addScaledVector(f, z).add(A.set(-f.z * x, y, f.x * x)); sp.burn(2 + i, s.p[1 - i]?.id ?? p.id, A, 0, 0.62, Math.min(1, p.burn / 12), t, cam.position, [at(-0.95, -0.95, 1.15), at(0.95, -0.95, 1.15), at(-0.62, -1.08, 1.2), at(0.62, -1.08, 1.2), at(0, -1.2, 1.25)]); }
+      return;
+    }
+    if (p.burn > 0) { const b = past(ac, 0.42), l = b.clone(), h = b.clone(); l.y -= 0.42; h.y += 0.18; sp.burn(2 + i, s.p[1 - i]?.id ?? p.id, b, 0, 0.74, Math.min(1, p.burn / 12), t, cam.position, [b, l, h]); } // behind them, so their face stays clear
+    if (p.dark) { const at = V().copy(cam.position).sub(ac.headAt).setY(0).normalize().multiplyScalar(0.2).add(ac.headAt); at.y -= 0.21; sp.lay('static', i, s.p[1 - i]?.id ?? p.id, at, 0.36, 0.46, Math.min(1, p.dark / 8), t); }
+    // Their soul, coming away; or where a very quick man was a moment ago.
+    kit.pull = clamp(kit.pull + (o && this.pulling(s, 1 - i) ? dt * 3 : -dt * 7), 0, 1);
+    if (kit.pull && o) {
+      const way = V().copy(o.chest).sub(ac.chest).setY(0), l = Math.min(0.95, way.length() * 0.45);
+      way.normalize();
+      kit.ghosts.forEach((g, n) => g.set(A.copy(way).multiplyScalar(l * ease(kit.pull) * (n ? 0.5 : 1) * (0.92 + 0.08 * Math.sin(t * 9))).setY(0.1 * kit.pull), kit.pull * (n ? 0.5 : 1.25), 0.035, 0x8fffc8, t));
+    } else kit.ghosts.forEach((g, n) => { if (!p.fast) { g.set(A.set(0, 0, 0), 0, 0, 0, 0); kit.lag[n].copy(ac.chest); return; } kit.lag[n].lerp(ac.chest, 1 - Math.exp(-(n ? 6 : 13) * dt)); const f = Math.floor(t * 20 + n * 3); A.copy(kit.lag[n]).sub(ac.chest).clampLength(0, 0.9); A.x += Math.sin(f * 12.9) * 0.07; A.z += Math.sin(f * 78.2) * 0.07; g.set(A, (n ? 0.8 : 1.1) * Math.min(1, p.fast / 20), 0.008, PAINT[p.id][n ? 1 : 0], t); });
   }
 
   private pulling(s: State, i: number) { const p = s.p[i], w = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null; return w?.kind === 'drain' && p.touch === 1 && p.t >= w.s && p.t <= w.s + w.n; }
@@ -310,10 +363,12 @@ export class Relics {
     const k = this.kits.get(ac);
     if (!k) return;
     this.kits.delete(ac);
+    for (const g of k.ghosts) g.dispose();
     for (const o of [...k.arms.map((h) => h.root), k.plate]) { o?.removeFromParent(); o?.traverse((c) => { if (c instanceof THREE.Mesh) c.geometry.dispose(); }); }
   }
   dispose() {
     this.group.removeFromParent();
+    this.spirits.dispose();
     this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     for (const s of this.slots) { s.mat.dispose(); (s.beam.material as THREE.Material).dispose(); }
   }

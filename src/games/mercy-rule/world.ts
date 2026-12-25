@@ -68,6 +68,8 @@ export class World {
   private hub = new THREE.Vector4();
   /** How much further the paint behind a combo jumps out, just after a hit. */
   private swell = 0;
+  /** Seconds of paint left behind an ability that's just gone off. */
+  private surge = 0;
   private lines = 0;
   private punch = 0;
   private black = 1;
@@ -245,18 +247,19 @@ export class World {
       case 'power': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1], c = a.chest;
         this.wave(p, e.who, 0.6);
+        this.painter = e.who; this.surge = 0.42; if (!mine) this.ink.put('splash', C.copy(c).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), -0.4), 1.1, 1.1, 0, 0.45, p[e.who].id, true);
         if (w.kind === 'arm') { fx.light(c, p[e.who].id === 'blackout' ? 0x46c8ff : 0xffa050, 26, 0.3); this.hype = Math.min(1, this.hype + 0.15); }
         else if (w.kind === 'ring') { fx.light(c, 0xffc060, 40, 0.4); fx.ring(c, 1.3, 0.35, 0xffc870); this.shock = Math.max(this.shock, 0.5); this.bump(-1.5, 0, 0); }
         else if (w.kind === 'fast') { fx.light(c, 0x46c8ff, 26, 0.3); fx.spray(c, UP, 30, 0x60d0ff); if (mine) this.flash = 0.1; }
         else if (w.kind === 'dark') { fx.light(o.headAt, 0x9fb4c0, 40, 0.3); if (mine || !this.fp) fx.spray(o.headAt, UP, 40, 0xcfe0ea); else { this.flash = 0.4; this.shock = 1; } }
         else if (w.kind === 'mark') { fx.ring(o.chest, 0.9, 0.35, 0xff3038); fx.light(o.chest, 0xff3038, 20, 0.35); }
-        else if (w.kind === 'rise') { this.relics.scatter(p[e.who].x, p[e.who].z); for (let n = 0; n < 3; n++) fx.burst('dust', C.set(p[e.who].x, 0.2 + n * 0.5, p[e.who].z), UP, 10, 3, 0.7, 0.16, 0.6, 0x15100d, -1, 0); fx.burst('spark', C.set(p[e.who].x, 0.6, p[e.who].z), UP, 30, 3.6, 0.7, 0.008, 0.6, 0xc02830, 2, 0.04); this.bump(mine ? -5 : 0, 0, 0); }
+        else if (w.kind === 'rise') { { const q = p[e.who], z = p[1 - e.who], f = mine && this.fp ? 0.75 : 0; this.relics.scatter(q.x + (z.x - q.x) * f, q.z + (z.z - q.z) * f); } for (let n = 0; n < 3; n++) fx.burst('dust', C.set(p[e.who].x, 0.2 + n * 0.5, p[e.who].z), UP, 10, 3, 0.7, 0.16, 0.6, 0x15100d, -1, 0); fx.burst('spark', C.set(p[e.who].x, 0.6, p[e.who].z), UP, 30, 3.6, 0.7, 0.008, 0.6, 0xc02830, 2, 0.04); this.bump(mine ? -5 : 0, 0, 0); }
         else if (w.kind === 'steel') this.bump(mine ? -1 : 0, 0, mine ? 2 : 0);
         else if (w.kind === 'light') fx.light(C.set(p[e.who].x, 1, p[e.who].z), 0xffd080, 34, 0.6);
         break;
       }
       case 'drain': if (!mine && this.fp) { this.bump((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2); this.hurt = Math.min(0.7, this.hurt + 0.14); } fx.light(C.copy(a.tip.rh).lerp(o.chest, 0.5), 0xb8ffd0, 1.6, 0.12); break;
-      case 'burst': fx.ring(C.set(e.x!, e.y!, e.z!), 1.5, 0.4, 0xff3038); fx.light(C, 0xff3038, 60, 0.35); fx.burst('spark', C, UP, 12 * Math.min(8, e.n ?? 1), 4.5, 1.3, 0.008, 0.6, 0xff4048, 4, 0.05); this.shock = Math.max(this.shock, 0.8); this.drama = 0.35; break;
+      case 'burst': C.set(e.x!, e.y!, e.z!); this.painter = e.who; this.surge = 0.55; this.lines = 1; for (let n = 0; n < Math.min(6, 1 + (e.n ?? 1)); n++) this.ink.put('stroke', B.copy(C).add(D.set((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.3)), 0.9, 0.14, 0.7 + n * 1.1 + Math.random() * 0.5, 0.42, p[e.who].id, n % 2 > 0); this.ink.put('rays', C, 2, 2, 0, 0.3, p[e.who].id); fx.ring(C.set(e.x!, e.y!, e.z!), 1.5, 0.4, 0xff3038); fx.light(C, 0xff3038, 60, 0.35); fx.burst('spark', C, UP, 12 * Math.min(8, e.n ?? 1), 4.5, 1.3, 0.008, 0.6, 0xff4048, 4, 0.05); this.shock = Math.max(this.shock, 0.8); this.drama = 0.35; break;
       case 'fizz': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1];
         if (w.kind === 'drop') {
@@ -352,7 +355,7 @@ export class World {
     cam.layers.set(0);
     if (!fp) cam.layers.enable(1);
     let fov = this.look.fov;
-    this.punch = damp(this.punch, 0, 9, dt); this.lines = damp(this.lines, 0, 5.5, dt);
+    this.punch = damp(this.punch, 0, 9, dt); this.lines = Math.max(fp && P[me].fast ? 0.42 : 0, damp(this.lines, 0, 5.5, dt));
     fov -= this.punch * 5 * this.look.shake;
     if (cam.aspect < 1) fov = Math.min(96, fov * 1.12);
     this.post.lens.focus = 0;
@@ -484,7 +487,8 @@ export class World {
     const full = posed || this.painting > 0, prey = s.phase === 'fight' && !full && P.length > 1 ? P.findIndex((p) => p.combo > 2 && REELING.has(p.st)) : -1;
     if (prey >= 0) this.painter = 1 - prey;
     this.swell = damp(this.swell, 0, 7, dt);
-    const roused = prey < 0 ? 0 : Math.min(0.7, 0.3 + 0.06 * (P[prey].combo - 3)) + this.swell;
+    const combo = prey < 0 ? 0 : Math.min(0.7, 0.3 + 0.06 * (P[prey].combo - 3)) + this.swell, called = s.phase === 'fight' && this.surge > 0 ? 0.62 : 0; this.surge = Math.max(0, this.surge - dt);
+    const roused = Math.max(combo, called);
     L.paint = damp(L.paint, full ? 1 : roused, full ? 9 : roused > L.paint ? 14 : 4.5, dt); if (L.paint < 0.03 && !full && !roused) L.paint = 0;
     L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
     L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
