@@ -7,8 +7,8 @@ const channel: GameChannel = {
   id: 'mercy-rule',
   title: 'MERCY RULE',
   tagline: 'First-person cage fighting. There isn’t one.',
-  about: 'Four fighters, one cage, and you’re looking out of your own eyes. Parry a punch in the instant before it lands, string combos, break out of throws, and decide what happens when they can’t stand up. Climb the ladder, train, or fight a friend online with a room code.',
-  facts: ['1 player', '2 players online', 'Keyboard and mouse', 'Controller', 'Touch'],
+  about: 'Four fighters, one cage, and you’re looking out of your own eyes. Parry a punch in the instant before it lands, string together long combos, jump, break out of throws, and decide what happens when they can’t stand up. Climb the ladder, train, or fight a friend online with a room code.',
+  facts: ['1 player', '2 players online', 'Keyboard and mouse', 'Controller'],
   order: 5,
   banner,
   mount(root, api) {

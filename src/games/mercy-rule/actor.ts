@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { type ClipSet, CLIP_FPS, mixPose, type Pose, readClips, samplePose } from './clips.ts';
 import { loadModel, type Model } from './model.ts';
 import { GRIP } from './movedata.ts';
+import { POWERS } from './powers.ts';
 import { file } from './retry.ts';
 import { type FighterId, STATS } from './roster.ts';
-import { CAGE, moveLen, moveOf, type P, type State } from './sim.ts';
+import { armed, B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './sim.ts';
 
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
 
@@ -21,7 +22,7 @@ export const damp = (a: number, b: number, k: number, dt: number) => b + (a - b)
 
 const LIMB: Record<string, [string, string, string]> = { h: ['upperarm_', 'lowerarm_', 'hand_'], f: ['thigh_', 'calf_', 'foot_'] };
 /** How fast one kind of movement blends into another, in seconds. */
-const FADE: Record<string, number> = { atk: 0.05, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
+const FADE: Record<string, number> = { atk: 0.05, cast: 0.07, jump: 0.07, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
 
 export class Actor {
   readonly group = new THREE.Group();
@@ -37,6 +38,7 @@ export class Actor {
   private from: Pose;
   private tmp: Pose;
   private key = '';
+  private wasKind = '';
   private fade = 0;
   private fadeT = 0;
   private clock = Math.random() * 5;
@@ -109,14 +111,18 @@ export class Actor {
     });
   }
 
+  /** Looking away from the opponent (only ever you, in first person): the body stays turned the way you're looking. */
+  astray = false;
+
   /** Which clip, how far in (seconds), and whether it loops. */
   private clip(p: P, o: P, t: number): [string, number, boolean] {
     const s = t / 60, len = (c: string) => (this.set.clips[c].n - 1) / CLIP_FPS;
     switch (p.st) {
       case 'atk': return [p.mv || 'idle', s, false];
+      case 'cast': { const w = POWERS[p.id][p.pw - 1], [c, a, b] = w.clip; return [c, a + (b - a) * clamp(t / (w.kind === 'drain' ? w.s + 10 : w.len), 0, 1), false]; }
       case 'thr': return ['thr', s, false];
       case 'thrown': return ['v_' + o.id, s, false];
-      case 'blk': return ['blk', 0, false];
+      case 'blk': return p.gd & B.B || p.prev & B.duck ? ['duck', this.clock, true] : ['blk', 0, false];
       case 'bstun': return ['bh', Math.min(s, 0.33), false];
       case 'parry': return ['par', s, false];
       case 'tech': return ['bh', s, false];
@@ -133,6 +139,7 @@ export class Actor {
       case 'ko': return t >= 200 ? ['kd', len('kd'), false] : ['ko', s, false];
       case 'win': return ['win', s, false];
       case 'intro': return ['intro', s, false];
+      case 'jump': return [t < 5 || t >= LANDED ? 'duck' : 'idle', this.clock, true];
       case 'duck': return ['duck', this.clock, true];
       default: return ['idle', this.clock, true];
     }
@@ -150,7 +157,9 @@ export class Actor {
     if (key.replace(/n$/, '') !== this.key || (key.endsWith('n') && this.fadeT > 0.09 && at.t < 1)) {
       this.key = key.replace(/n$/, '');
       this.from.set(this.pose);
-      this.fade = FADE[kind] ?? 0.14;
+      // One blow flowing into the next, rather than snapping to it.
+      this.fade = kind === 'atk' && this.wasKind === 'atk' ? 0.095 : FADE[kind] ?? 0.14;
+      this.wasKind = kind;
       this.fadeT = 0;
     }
     this.fadeT += dt;
@@ -163,7 +172,7 @@ export class Actor {
     let want = Math.atan2(at.fx, at.fz);
     // Someone suddenly behind you: the body is seen to come round quicker than the rules turn it, so a parry is never made facing away.
     const foe = s.p[1 - i];
-    if (foe && ROUND.has(p.st)) { const off = wrap(Math.atan2(foe.x - at.x, foe.z - at.z) - want); if (Math.abs(off) > 0.6) want += off - Math.sign(off) * 0.6; }
+    if (foe && !this.astray && ROUND.has(p.st)) { const off = wrap(Math.atan2(foe.x - at.x, foe.z - at.z) - want); if (Math.abs(off) > 0.6) want += off - Math.sign(off) * 0.6; }
     // Knocked round from behind: the body whips round quickly instead of being suddenly back to front.
     const turned = wrap(want - this.yaw);
     if (Math.hypot(at.x - this.last.x, at.z - this.last.z) > 0.7) this.twist = 0; else if (Math.abs(turned) > 0.5) this.twist = wrap(this.twist - turned);
@@ -180,7 +189,7 @@ export class Actor {
     this.set.bones.forEach((b, k) => { const e = 3 + k * 4; bones[b].quaternion.set(P0[e], P0[e + 1], P0[e + 2], P0[e + 3]); });
 
     // ---- leaning into a walk, and breathing
-    const walking = p.st === 'free' || p.st === 'dash' || p.st === 'blk' || p.st === 'bstun' || p.st === 'tech' || p.st === 'parry';
+    const walking = p.st === 'free' || p.st === 'cast' || p.st === 'dash' || p.st === 'blk' || p.st === 'bstun' || p.st === 'tech' || p.st === 'parry';
     q1.copy(g.quaternion).invert();
     v1.copy(this.vel).applyQuaternion(q1).multiplyScalar(walking ? 0.035 : 0);
     this.lean.x = damp(this.lean.x, clamp(v1.x, -0.16, 0.16), 9, dt); this.lean.z = damp(this.lean.z, clamp(v1.z, -0.12, 0.2), 9, dt);
@@ -192,9 +201,33 @@ export class Actor {
 
     this.contain(!walking);
     this.walk(walking && at.y < 0.02, dt);
+    this.tuck = damp(this.tuck, p.st === 'jump' && at.y > 0.1 ? Math.min(1, at.y * 1.6) : 0, 14, dt);
+    // The guard: forearms up either side of the face with a gap to see through, or raised, or swung across to one side.
+    const held = p.st === 'blk' || p.st === 'bstun', aim2 = held ? p.gd : 0;
+    this.shield.x = damp(this.shield.x, aim2 & B.L ? 1 : aim2 & B.R ? -1 : 0, 22, dt); this.shield.y = damp(this.shield.y, aim2 & B.F ? 1 : 0, 22, dt);
+    this.shield.z = damp(this.shield.z, held && name === 'blk' ? (p.st === 'bstun' ? 0.7 : 0.9) : 0, 22, dt);
+    if (this.shield.z > 0.02) for (const k of 'lr') {
+      const { x: X, y: Y, z: W } = this.shield, S = this.scale, out = k === 'l' ? 1 : -1, lead = Math.max(0, X * out), trail = Math.max(0, -X * out);
+      const hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld), eye = v2.setFromMatrixPosition(bones.head.matrixWorld);
+      // Metres from the eyes: forward, to this hand's own side, and up.
+      const f = (0.36 - 0.03 * Y - 0.04 * lead) * S, a = out * (0.15 + 0.02 * Y + 0.09 * lead - 0.2 * trail) * S, u = (-0.08 + 0.19 * Y + 0.09 * lead - 0.01 * trail) * S;
+      this.bend(LIMB.h, k, hand.lerp(v3.set(eye.x + at.fx * f + at.fz * a, eye.y + u, eye.z + at.fz * f - at.fx * a), W).clone());
+    }
+    // Reaching out for them: a drain, a mark, a finger on the switch.
+    const w0 = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null, out = w0 && (w0.kind === 'drain' ? at.t > w0.s - 9 && at.t < w0.s + w0.n : (w0.kind === 'mark' || w0.kind === 'dark') && at.t > 4 && at.t < w0.s + 9);
+    this.point = damp(this.point, out ? 1 : 0, out ? 15 : 11, dt);
+    if (this.point > 0.02) {
+      const from = new THREE.Vector3().setFromMatrixPosition(bones.upperarm_r.matrixWorld), hand = new THREE.Vector3().setFromMatrixPosition(bones.hand_r.matrixWorld), to = new THREE.Vector3().copy(aim).sub(from).setY((aim.y - from.y) * 0.5).normalize().multiplyScalar(0.5 * this.scale).add(from);
+      this.bend(LIMB.h, 'r', hand.lerp(to, this.point));
+    }
+    if (this.tuck > 0.02) for (const k of [0, 1]) {
+      // Knees up in the air, one higher than the other.
+      const foot = v1.setFromMatrixPosition(bones[k ? 'foot_r' : 'foot_l'].matrixWorld);
+      this.bend(LIMB.f, k ? 'r' : 'l', new THREE.Vector3(foot.x - at.fx * 0.08 * this.tuck, foot.y + (k ? 0.2 : 0.32) * this.tuck, foot.z - at.fz * 0.08 * this.tuck));
+    }
     if (mark && p.st === 'atk' && p.mv) this.reach(p, at.t, mark);
     this.gaze(p, aim, dt);
-    this.hands(name, dt);
+    this.hands(name, p.arm > 0, dt);
     this.twists();
     if (this.braid.length) this.swing(frozen ? 0 : dt);
 
@@ -206,7 +239,7 @@ export class Actor {
     state.uTime.value += dt;
     this.flash = damp(this.flash, 0, 14, dt);
     state.uFlash.value = this.flash;
-    state.uGlow.value = damp(state.uGlow.value, p.id !== 'blackout' ? 0 : 0.2 + (p.meter / 100) * 0.7 + (p.st === 'atk' && p.mv && moveOf(p.id, p.mv).zap ? 2.4 : 0) + (p.st === 'thr' ? 2 : 0), 10, dt);
+    state.uGlow.value = damp(state.uGlow.value, p.id !== 'blackout' ? 0 : 0.2 + (p.meter / 100) * 0.7 + (p.fast ? 1.4 : 0) + (p.arm ? 0.6 : 0) + (p.st === 'cast' ? 1.6 : 0) + (p.st === 'atk' && p.mv && moveOf(p.id, p.mv).zap ? 2.4 : 0) + (p.st === 'thr' ? 2 : 0), 10, dt);
     this.mood(p, name, dt);
 
     // ---- landmarks
@@ -245,6 +278,9 @@ export class Actor {
   }
 
   private yaw = 0;
+  private tuck = 0;
+  private point = 0;
+  private shield = new THREE.Vector3();
   private twist = 0;
   /** Which way the body is turned right now. */
   get facing() { return this.yaw + this.twist; }
@@ -312,7 +348,8 @@ export class Actor {
   /** Steers a landing punch or kick onto what it's hitting. */
   private reach(p: P, t: number, mark: (level: string) => THREE.Vector3) {
     const m = moveOf(p.id, p.mv), limb = m.limb;
-    if (!/^[lr][hf]$/.test(limb) || (m.rch > 3)) return;
+    // (With something in the fist it's the end of that which should land, not the knuckles.)
+    if (!/^[lr][hf]$/.test(limb) || m.rch > 3 || armed(p, m)) return;
     const hits = m.hits ?? [m.s];
     let w = 0, side = limb[0], n = 0;
     hits.forEach((h, k) => { const q = ease((t - h + 5) / 5) * (1 - ease((t - h - m.a - 1) / 6)); if (q > w) { w = q; n = k; } });
@@ -347,7 +384,7 @@ export class Actor {
     }
   }
 
-  private hands(name: string, dt: number) {
+  private hands(name: string, full: boolean, dt: number) {
     const G = GRIP[this.model.id], g = name.startsWith('v_') || name === 'ko' || name === 'kd' || name === 'la' || name === 'gu' || name === 'st' ? [0.35, 0.35] : (G[name] ?? G['*']);
     const { bones: B, rest: R } = this.model;
     for (const s of [0, 1]) {
@@ -356,7 +393,7 @@ export class Actor {
       v1.copy(R['hand_' + k]).sub(R['lowerarm_' + k]).normalize();
       twistOf(h.quaternion, v1, q1);
       h.quaternion.slerp(q1, 0.82 * clamp((this.grip[s] - 0.4) / 0.4, 0, 1));
-      this.grip[s] = damp(this.grip[s], g[s], 14, dt);
+      this.grip[s] = damp(this.grip[s], full && (s || this.model.id !== 'anvil') ? 1 : s && this.point > 0.3 ? 0.12 : g[s], 14, dt);
       const w = this.grip[s];
       const done = new Set<THREE.Bone>();
       for (const c of this.curl[s]) { q1.setFromAxisAngle(c.axis, c.a * (0.14 + 0.86 * w)); if (done.has(c.bone)) c.bone.quaternion.multiply(q1); else c.bone.quaternion.copy(q1); done.add(c.bone); }
@@ -378,6 +415,7 @@ export class Actor {
     const low = p.hp / STATS[p.id].hp < 0.35;
     if (p.st === 'hit' || p.st === 'stagger' || p.st === 'crumple' || p.st === 'thrown') f.pain = 1;
     else if (p.st === 'air') { f.pain = 0.6; f.open = 0.6; } else if (p.st === 'atk' || p.st === 'thr') f.rage = p.t < moveLen(moveOf(p.id, p.mv || 'l1')) * 0.7 ? (moveOf(p.id, p.mv || 'l1').d > 60 ? 1 : 0.65) : 0.3;
+    else if (p.st === 'cast') f.rage = 0.8;
     else if (p.st === 'bstun') f.pain = 0.6;
     else if (p.st === 'ko') { f.open = 0.5; f.blink = 0.8; } else if (p.st === 'dizzy') { f.open = 0.45; f.blink = 0.45; f.pain = 0.2; } else if (p.st === 'down') f.pain = 0.8;
     else if (p.st === 'win') f.smirk = 0.8;

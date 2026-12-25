@@ -40,7 +40,7 @@ export interface Stats {
 }
 
 export const STATS: Record<FighterId, Stats> = {
-  anvil: { hp: 1170, walk: 1.6, dash: 3.6, parry: 9, soft: 0.92, meter: 0.9, eye: 1.78 },
+  anvil: { hp: 1110, walk: 1.6, dash: 3.6, parry: 9, soft: 0.92, meter: 0.9, eye: 1.78 },
   nightjar: { hp: 950, walk: 2.15, dash: 4.9, parry: 10, soft: 0.96, meter: 1.05, eye: 1.5 },
   cormac: { hp: 980, walk: 1.85, dash: 4.2, parry: 14, soft: 1.05, meter: 1, eye: 1.66 },
   blackout: { hp: 950, walk: 2.45, dash: 5.6, parry: 10, soft: 0.93, meter: 1.15, eye: 1.56 },

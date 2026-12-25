@@ -6,7 +6,7 @@ interface Ctx { sampleRate: number; createBuffer(ch: number, n: number, sr: numb
 const desk: Ctx = { sampleRate: 44100, createBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }) };
 const TAU = Math.PI * 2;
 
-export type Sound = 'light' | 'heavy' | 'body' | 'block' | 'blockH' | 'parry' | 'whoosh' | 'whooshH' | 'step' | 'splash' | 'slam' | 'cage' | 'zap' | 'blink' | 'super' | 'bell' | 'horn' | 'break' | 'tick' | 'select' | 'chain' | 'finish' | 'cheer' | 'gasp' | 'tech' | 'heart' | 'thunder';
+export type Sound = 'light' | 'heavy' | 'body' | 'block' | 'blockH' | 'parry' | 'whoosh' | 'whooshH' | 'step' | 'splash' | 'slam' | 'cage' | 'zap' | 'blink' | 'super' | 'bell' | 'horn' | 'break' | 'tick' | 'select' | 'chain' | 'finish' | 'cheer' | 'gasp' | 'tech' | 'heart' | 'thunder' | 'summon' | 'drain' | 'fire' | 'flock';
 
 export class Audio {
   private ctx: AudioContext | null = null;
@@ -176,6 +176,10 @@ export class Audio {
     add('tech', 1, () => { const a = bp(1300, 1.2), th = thump(240, 100, 26); return buf(0.3, (t) => a(nz()) * e(t, 34) + th(t) * 0.8, 1.6); });
     add('heart', 1, () => { const a = thump(75, 42, 16), b = thump(66, 38, 18); return buf(0.6, (t) => a(t) + (t > 0.2 ? b(t - 0.2) * 0.75 : 0)); });
     add('thunder', 1, () => { const l = lp(0.012), m = lp(0.05); return buf(5, (t) => (l(nz()) * 6 * (0.5 + 0.5 * Math.sin(t * 7 + Math.sin(t * 3) * 3)) + m(nz()) * e(t, 4) * 1.4) * Math.min(1, t * 6) * e(t, 0.8), 1.3); });
+    add('summon', 2, () => { const fs = [1460, 2210, 3140, 4380].map((f) => f * (0.96 + Math.random() * 0.08)), a = bp(1900, 0.9), th = thump(140, 60, 9); return buf(1, (t) => a(nz(), 0.4 + t * 3) * Math.min(1, t * 8) * e(t, 7) * 0.7 + fs.reduce((s, f, i) => s + Math.sin(TAU * f * t * (1 + t * 0.02)) * Math.min(1, t * 22) * e(t, 5 + i * 1.6) * 0.12, 0) + th(t) * 0.5, 1.2); });
+    add('drain', 1, () => { const vs = Array.from({ length: 9 }, () => ({ f: 150 + Math.random() * 260, p: 0, a: bp(620 + Math.random() * 500, 6), v: 3 + Math.random() * 3 })), air = bp(1400, 1.1); return buf(1.6, (t) => (vs.reduce((s, v) => { v.p += (v.f * (1 + t * 0.35 + 0.03 * Math.sin(TAU * v.v * t))) / sr; return s + v.a((v.p % 1) * 2 - 1); }, 0) * 0.13 + air(nz(), 0.5 + t) * 0.5) * Math.min(1, t * 5) * Math.min(1, (1.6 - t) * 3)); });
+    add('fire', 1, () => { const l = lp(0.03), m = lp(0.2); let c = 0; return buf(1.7, (t) => { c = Math.random() < 0.004 ? nz() : c * 0.96; return (l(nz()) * 5 * e(Math.abs(t - 0.16), 5) + m(nz()) * 0.35 * Math.min(1, t * 4) + c * 0.5) * Math.min(1, (1.7 - t) * 2); }, 1.3); });
+    add('flock', 1, () => { const a = bp(1500, 1.1), l = lp(0.1); return buf(0.9, (t) => (a(nz(), 0.7 + t) * 0.8 + l(nz())) * (0.25 + 0.75 * Math.max(0, Math.sin(TAU * (15 + t * 6) * t)) ** 3) * Math.min(1, t * 14) * e(t, 3.4) * 1.5); });
     const shout = (f0: number, len: number, rise: number) => () => { const vs = Array.from({ length: 26 }, () => ({ f: f0 * (0.6 + Math.random() * 1.3), p: Math.random(), a: bp(560 + Math.random() * 420, 4), b: bp(1000 + Math.random() * 800, 5), at: Math.random() * 0.22, v: 4 + Math.random() * 3 })); return buf(len, (t) => { let s = 0; for (const v of vs) { if (t < v.at) continue; const u = t - v.at; v.p = (v.p + (v.f * (1 + rise * Math.min(1, u * 3) + 0.015 * Math.sin(u * v.v * TAU))) / sr) % 1; const x = (v.p * 2 - 1) * 0.6 + nz() * 0.5; s += (v.a(x) + v.b(x) * 0.6) * Math.min(1, u * 9); } return s * 0.06 * Math.min(1, (len - t) * 1.6) * e(t, 0.7); }); };
     add('cheer', 2, shout(190, 2.3, 0.25)); add('gasp', 2, shout(230, 1.1, -0.18));
   }

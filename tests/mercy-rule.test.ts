@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Brain } from '../src/games/mercy-rule/ai.ts';
+import { POWERS } from '../src/games/mercy-rule/powers.ts';
 import { FIGHTERS, type FighterId, STATS } from '../src/games/mercy-rule/roster.ts';
 import { B, CAGE, clone, type Ev, hash, MOVES, moveLen, moveOf, newMatch, type State, step } from '../src/games/mercy-rule/sim.ts';
 
@@ -287,4 +288,130 @@ test('mashing light punches beats a beginner, not the hardest computer', () => {
   const easy = won(0), hard = won(4);
   assert.ok(easy >= 14, `won only ${easy} of 16 on the easiest level`);
   assert.ok(hard <= 4, `won ${hard} of 16 on the hardest level`);
+});
+
+test('any attack that lands can flow into any other, each once, and a jump follows them up', () => {
+  for (const id of FIGHTERS) {
+    const s = ready(id, 'anvil', 1.1);
+    // Light, light, kick, heavy: pressed as each one lands.
+    const plan = [B.light, B.light, B.kick, B.heavy], done: string[] = [];
+    let next = 0, held = 0, wait = 0;
+    const ev = run(s, 160, (_, q) => {
+      if (held) { held--; return plan[next - 1]; }
+      const p = q.p[0];
+      if (wait-- > 0) return 0;
+      if (next < plan.length && (next === 0 || (p.st === 'atk' && p.touch))) { held = 2; next++; wait = 5; return plan[next - 1]; }
+      return 0;
+    });
+    for (const e of ev) if (e.k === 'hit' && e.who === 0) done.push(e.mv ?? '');
+    assert.ok(done.length >= 3, `${id} chained ${done}`);
+    assert.ok(new Set(done).size === done.length, `${id} never repeats a move inside a chain: ${done}`);
+  }
+});
+
+test('jumping clears low attacks and floor waves, and always comes back down', () => {
+  for (const id of FIGHTERS) {
+    const s = ready('blackout', id, 1.2), hp = s.p[1].hp;
+    const ev = run(s, 70, tap(B.light | B.duck, 8), tap(B.jump, 0));
+    assert.equal(s.p[1].hp, hp, `${id} jumped the low`);
+    assert.ok(kinds(ev, 1).includes('jump'));
+    assert.equal(s.p[1].y, 0, `${id} landed`);
+  }
+  const s = ready('cormac', 'nightjar', 2.2), hp = s.p[1].hp;
+  run(s, 90, tap(B.p3), tap(B.jump, 16));
+  assert.equal(s.p[1].hp, hp, 'jumped the bell');
+  const t = ready('cormac', 'nightjar', 2.2);
+  run(t, 90, tap(B.p3));
+  assert.ok(t.p[1].hp < STATS.nightjar.hp, 'the bell reaches someone who stands there');
+});
+
+test('aiming the guard the right way costs nothing; the wrong way still blocks, but chips', () => {
+  const chip = (aim: number) => { const s = ready('anvil', 'cormac', 1.2); run(s, 60, tap(B.heavy), () => B.guard | aim); return STATS.cormac.hp - s.p[1].hp; };
+  const loose = chip(0), best = Math.min(chip(B.F), chip(B.L), chip(B.R));
+  assert.ok(loose > 0, 'a plain block of a heavy still stings');
+  assert.equal(best, 0, 'an aimed one does not');
+});
+
+test('every ability does something, recharges, and cannot be used again until it has', () => {
+  for (const id of FIGHTERS)
+    for (const n of [1, 2, 3, 4] as const) {
+      const w = POWERS[id][n - 1], s = ready(id, 'cormac', w.kind === 'drain' || w.kind === 'rise' ? 1.4 : 2), bit = B[`p${n}`];
+      s.p[0].hp -= 200;
+      const ev = run(s, w.s + 4, tap(bit));
+      assert.ok(kinds(ev, 0).includes('cast'), `${id} ${w.name}`);
+      assert.ok(s.p[0].cd[n - 1] > 0 && s.p[0].cd[n - 1] <= w.cd, `${id} ${w.name} is recharging`);
+      const again = run(s, w.len + 60, tap(bit, w.len + 5));
+      assert.ok(!again.some((e) => e.k === 'cast' && e.who === 0), `${id} ${w.name} twice`);
+      run(s, w.cd, () => 0);
+      if (s.phase === 'fight') assert.equal(s.p[0].cd[n - 1], 0, `${id} ${w.name} is ready again`);
+    }
+});
+
+test('taking a confession heals him as it hurts them, and hitting him stops it', () => {
+  const s = ready('cormac', 'anvil', 1.8), was = (s.p[0].hp -= 300);
+  run(s, 110, tap(B.p2));
+  assert.ok(s.p[0].hp > was && s.p[1].hp < STATS.anvil.hp);
+  const t = ready('cormac', 'anvil', 1.3);
+  run(t, 110, tap(B.p2), tap(B.light, 30));
+  assert.ok(t.p[0].hp < STATS.cormac.hp, 'he was hit');
+  assert.ok(STATS.anvil.hp - t.p[1].hp < STATS.anvil.hp - s.p[1].hp, 'and drew out less');
+});
+
+test('a thrown blade can be ducked, blocked, or parried straight back', () => {
+  const at = (b: (f: number) => number) => { const s = ready('nightjar', 'anvil', 3); const ev = run(s, 120, tap(B.p2), b); return { s, ev }; };
+  const hit = STATS.anvil.hp - at(() => 0).s.p[1].hp;
+  assert.ok(hit > 40);
+  assert.equal(at(() => B.duck).s.p[1].hp, STATS.anvil.hp);
+  assert.ok(STATS.anvil.hp - at(() => B.guard).s.p[1].hp < hit / 2);
+  let back = false;
+  for (let f = 14; f < 40 && !back; f++) back = at(tap(B.guard, f)).s.p[0].hp < STATS.nightjar.hp;
+  assert.ok(back, 'one comes back at her');
+});
+
+test('nobody can use abilities in the dark, and it passes', () => {
+  const s = ready('blackout', 'cormac', 2);
+  const ev = run(s, 100, tap(B.p4), tap(B.p1, 60));
+  assert.ok(!ev.some((e) => e.k === 'cast' && e.who === 1));
+  assert.ok(kinds(run(s, 200, () => 0, tap(B.p1, 180)), 1).includes('cast'));
+});
+
+test('a fight full of abilities replays exactly from any point (needed online)', () => {
+  for (const [a, b] of [['cormac', 'nightjar'], ['anvil', 'blackout']] as const) {
+    const s = ready(a, b, 2.4), keys = [B.p1, B.p2, B.p3, B.p4, B.light, B.heavy, B.kick, B.jump, B.guard, B.dash | B.F];
+    const at = (f: number, i: number) => (f % 9 < 3 ? keys[(Math.floor(f / 9) * (i ? 7 : 3) + i) % keys.length] : 0);
+    run(s, 400, (f) => at(f, 0), (f) => at(f, 1));
+    const c = clone(s), h = hash(s);
+    run(s, 500, (f) => at(f + 400, 0), (f) => at(f + 400, 1));
+    assert.equal(hash(c), h, 'the copy is not touched');
+    run(c, 500, (f) => at(f + 400, 0), (f) => at(f + 400, 1));
+    assert.equal(hash(c), hash(s));
+    assert.deepEqual(c, s);
+  }
+});
+
+test('all four fighters are a fair match', () => {
+  const won = Object.fromEntries(FIGHTERS.map((f) => [f, 0])) as Record<FighterId, number>, N = 24;
+  for (const a of FIGHTERS) for (const b of FIGHTERS) if (a < b)
+    for (let g = 0; g < N; g++) {
+      const s = newMatch(a, b, NOINTRO), A = [new Brain(3, a, g * 13 + 5), new Brain(3, b, g * 17 + 3)];
+      for (let f = 0; f < 40000 && s.phase !== 'over'; f++) step(s, [A[0].think(s, 0), A[1].think(s, 1)], NOINTRO);
+      won[s.p[0].wins > s.p[1].wins ? a : b]++;
+    }
+  for (const f of FIGHTERS) { const w = won[f] / (N * 3); assert.ok(w > 0.33 && w < 0.67, `${f} wins ${(w * 100).toFixed(0)}%`); }
+});
+
+test('a direction aims the guard whichever finger lands first, but walking into it does not', () => {
+  const left = (from: number) => {
+    const s = ready('cormac', 'nightjar', 2.6);
+    run(s, 40, (f) => (f >= from ? B.L : 0) | (f >= 30 ? B.guard : 0));
+    return s.p[0].gd;
+  };
+  assert.equal(left(26), B.L, 'just before');
+  assert.equal(left(30), B.L, 'together');
+  assert.equal(left(34), B.L, 'just after');
+  assert.equal(left(0), 0, 'already strafing');
+  const s = ready('cormac', 'anvil', 1.2);
+  run(s, 120, (f) => (f > 2 ? B.guard : 0) | (f > 8 ? B.R : 0), tap(B.heavy, 6));
+  assert.ok(s.p[0].hp < STATS.cormac.hp, 'held the wrong side');
+  assert.equal(s.p[0].gd, B.R, 'and still aimed after the hit, for as long as the keys are held');
 });
