@@ -10,71 +10,38 @@
 .mercy-rule.fighting { cursor: none; }
 .mercy-rule .mr-hide { display: none !important; }
 
-/* ---- over the fight: bars cut on a slant, words thrown at the wall in each fighter's own paint (--c, --d; --k is the dark under it) */
-.mercy-rule { --slant: -20deg; --stroke: url('./assets/art/stroke.webp'); --slash: url('./assets/art/slash.webp'); --splat: url('./assets/art/splat.webp'); }
-.mercy-rule .mr-hud { position: absolute; inset: 0; pointer-events: none; padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left)); transition: opacity .3s; }
-.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-pow, .mercy-rule .mr-hud.film .mr-combo { opacity: 0; }
-/* A super is landing: only the health bars and the count matter. */
-.mercy-rule .mr-hud.super .mr-meter, .mercy-rule .mr-hud.super .mr-pow { opacity: 0; }
-.mercy-rule .mr-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 26px; align-items: start; transition: opacity .3s; }
-.mercy-rule .mr-side { position: relative; padding-left: 104px; } .mercy-rule .mr-side.right { padding: 0 104px 0 0; }
-.mercy-rule .mr-face { position: absolute; left: 6px; top: -6px; width: 96px; height: 82px; overflow: hidden; transform: skewX(var(--slant)); background: linear-gradient(135deg, var(--c), var(--d) 78%); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d8b0, 0 8px 22px #000a; }
-.mercy-rule .mr-side.right .mr-face { left: auto; right: 6px; transform: skewX(calc(var(--slant) * -1)); background: linear-gradient(225deg, var(--c), var(--d) 78%); }
-.mercy-rule .mr-face img { position: absolute; left: -14%; top: -4%; width: 128%; transform: skewX(calc(var(--slant) * -1)); filter: contrast(1.08); } .mercy-rule .mr-side.right .mr-face img { transform: skewX(var(--slant)); }
-.mercy-rule .mr-side.hit .mr-face img { filter: brightness(1.5) sepia(1) saturate(6) hue-rotate(-38deg); }
-.mercy-rule .mr-row { display: flex; justify-content: space-between; align-items: center; margin-top: 7px; gap: 12px; }
-.mercy-rule .mr-name { font: 900 30px/1 'MR Display', Impact, sans-serif; letter-spacing: .01em; text-transform: uppercase; transform: skewX(-9deg); text-shadow: 0 2px 0 #0009, 0 2px 10px #000c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 .12em; }
-.mercy-rule .mr-pips { color: var(--yellow); font-size: 20px; line-height: 1; letter-spacing: 4px; text-shadow: 0 1px 4px #000; }
-.mercy-rule .mr-side.right .mr-row { flex-direction: row-reverse; }
-.mercy-rule .mr-bar { position: relative; height: 27px; background: #0a0b0de8; transform: skewX(var(--slant)); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d8b0, 0 8px 22px #000a; overflow: hidden; }
+.mercy-rule { --slant: -20deg; --stroke: url('./assets/art/stroke.webp'); --splat: url('./assets/art/splat.webp'); }
+
+/* ---- over the fight: thin bars along the edges, and nothing in the middle */
+.mercy-rule .mr-hud { position: absolute; inset: 0; pointer-events: none; padding: max(18px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left)); }
+.mercy-rule .mr-top, .mercy-rule .mr-meter, .mercy-rule .mr-pow { transition: opacity .3s; }
+.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-pow { opacity: 0; }
+.mercy-rule .mr-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px; align-items: start; }
+.mercy-rule .mr-bar { position: relative; height: 14px; background: #08090bb0; transform: skewX(var(--slant)); overflow: hidden; }
 .mercy-rule .mr-side.right .mr-bar { transform: skewX(calc(var(--slant) * -1)); }
 .mercy-rule .mr-bar i { position: absolute; inset: 0; transform-origin: right; }
 .mercy-rule .mr-side.right .mr-bar i { transform-origin: left; }
-.mercy-rule .mr-ghost { background: #fff3da; } .mercy-rule .mr-side.hit .mr-ghost { background: #ff4a30; }
-.mercy-rule .mr-hp { background: linear-gradient(#ffffff8c 0 14%, #ffffff26 15% 46%, #0000 47%, #00000048), linear-gradient(90deg, var(--d), var(--c) 62%); } .mercy-rule .mr-side.right .mr-hp { background: linear-gradient(#ffffff8c 0 14%, #ffffff26 15% 46%, #0000 47%, #00000048), linear-gradient(270deg, var(--d), var(--c) 62%); }
-.mercy-rule .mr-side.low .mr-hp { background: linear-gradient(#ffffff70 0 14%, #0000 47%), #ff2a1c; animation: mr-low .42s infinite alternate; }
-@keyframes mr-low { to { filter: brightness(1.7); } }
-.mercy-rule .mr-mid { position: relative; text-align: center; min-width: 96px; margin-top: -6px; padding: 5px 0 6px; isolation: isolate; } .mercy-rule .mr-mid::before { content: ''; position: absolute; inset: 0 -6px; z-index: -1; background: #08090bee; clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%); }
-.mercy-rule .mr-clock { font: 900 56px/.86 'MR Display', Impact, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px #000b; }
-.mercy-rule .mr-clock.late { color: #ff4a34; animation: mr-low .5s infinite alternate; }
-.mercy-rule .mr-roundn { font-size: 15px; line-height: 1.1; font-weight: 600; color: var(--dim); }
-.mercy-rule .mr-meter { position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); width: min(27vw, 350px); height: 19px; background: #0a0b0de8; transition: opacity .3s; transform: skewX(var(--slant)); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d880; }
-.mercy-rule .mr-meter.left { left: max(34px, env(safe-area-inset-left)); } .mercy-rule .mr-meter.right { right: max(34px, env(safe-area-inset-right)); width: min(16vw, 200px); height: 11px; transform: skewX(calc(var(--slant) * -1)); }
-.mercy-rule .mr-meter i { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(#ffffff50, #0000 55%), linear-gradient(90deg, var(--d), var(--c)); opacity: .82; }
-.mercy-rule .mr-meter.right i { transform-origin: right; }
-.mercy-rule .mr-meter.half i { opacity: 1; }
-.mercy-rule .mr-meter.full { box-shadow: 0 0 0 3px #08090b, 0 0 0 4px var(--c), 0 0 26px var(--c); } .mercy-rule .mr-meter.full i { background: linear-gradient(#fffb, #0000 60%), var(--c); animation: mr-low .3s infinite alternate; }
-.mercy-rule .mr-meter::after { content: ''; position: absolute; left: calc(50% - 2px); top: 0; bottom: 0; width: 4px; background: #08090b; }
-.mercy-rule .mr-meter span { position: absolute; bottom: calc(100% + 5px); left: 2px; font: 900 21px/1 'MR Display', Impact, sans-serif; color: var(--bone); text-shadow: 0 2px 6px #000; transform: skewX(8deg); } .mercy-rule .mr-meter.right span { left: auto; right: 2px; font-size: 16px; transform: skewX(-8deg); } .mercy-rule .mr-meter.full span { color: var(--c); }
-/* Big words */
-.mercy-rule .mr-center { --c: var(--yellow); --d: var(--red); --k: #0b0c0f; position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; padding-bottom: 14vh; }
-.mercy-rule .mr-center.ko { place-content: start center; padding-top: 5vh; }
-.mercy-rule .mr-center.low { place-content: end center; padding-bottom: max(15vh, 118px); }
-.mercy-rule .mr-big { position: relative; isolation: isolate; font: 900 clamp(60px, 15vw, 210px)/.84 'MR Display', Impact, sans-serif; letter-spacing: -.012em; text-transform: uppercase; opacity: 0; transition: opacity .2s; transform: rotate(-4deg) skewX(-9deg); color: #fff; -webkit-text-stroke: .055em #08090b; paint-order: stroke fill; padding: 0 .25em; }
-.mercy-rule .mr-word { display: inline-block; white-space: nowrap; } .mercy-rule .mr-word + .mr-word { margin-left: .22em; } .mercy-rule .mr-big i { display: inline-block; font-style: normal; }
-.mercy-rule .mr-big::before, .mercy-rule .mr-big::after { content: ''; position: absolute; z-index: -1; -webkit-mask: var(--stroke) center / 100% 100% no-repeat; mask: var(--stroke) center / 100% 100% no-repeat; }
-.mercy-rule .mr-big::before { inset: 2% -7% -4% -9%; background: var(--d); transform: translate(.05em, .07em) scaleX(-1); } .mercy-rule .mr-big::after { inset: 6% -6% 2%; background: var(--c); }
-.mercy-rule .mr-big:empty::before, .mercy-rule .mr-big:empty::after { content: none; }
-.mercy-rule .mr-big.on { opacity: 1; } .mercy-rule .mr-big.on i { animation: mr-slam .2s cubic-bezier(.2, 1.5, .4, 1) both; } .mercy-rule .mr-big.on::after { animation: mr-wipe .16s ease-out both; } .mercy-rule .mr-big.on::before { animation: mr-wipe .22s .05s ease-out both; }
-@keyframes mr-slam { from { transform: scale(2.3) translateY(-.18em); opacity: 0; } }
-@keyframes mr-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-.mercy-rule .mr-big.hot { font-size: clamp(80px, 20vw, 290px); } .mercy-rule .mr-big.ko { font-size: clamp(110px, min(26vw, 46vh), 420px); } .mercy-rule .mr-big.ko.long { font-size: clamp(64px, min(17vw, 34vh), 280px); } .mercy-rule .mr-big.who { font-size: clamp(56px, 11vw, 170px); } .mercy-rule .mr-big.who.line { font-size: clamp(34px, 5.6vw, 88px); transform: translateY(9vh); } @media (min-aspect-ratio: 6/5) { .mercy-rule .mr-big.who.line { transform: translate(-17vw, 9vh); } } .mercy-rule .mr-big.calm { --c: #cfe2ea; --d: #5d8ba0; } .mercy-rule .mr-big.super { font-size: clamp(44px, 9.6vw, 140px); margin-bottom: -7vh; }
-.mercy-rule .mr-sub { font-size: clamp(18px, 2vw, 27px); font-weight: 600; min-height: 1.4em; margin-top: .5em; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
-/* Combos */
-.mercy-rule .mr-combo { position: absolute; isolation: isolate; left: max(40px, 5vw); top: 30%; padding: 6px 60px 12px 26px; opacity: 0; transform: translateX(-40px) rotate(-5deg); transition: opacity .16s, transform .16s; }
-.mercy-rule .mr-combo.bad { left: auto; right: max(40px, 5vw); transform: translateX(40px) rotate(-5deg); padding: 6px 26px 12px 60px; text-align: right; }
-.mercy-rule .mr-combo.on { opacity: 1; transform: rotate(-5deg); }
-.mercy-rule .mr-combo::before, .mercy-rule .mr-combo::after { content: ''; position: absolute; z-index: -1; inset: 34% -4% -4% -6%; background: var(--c); -webkit-mask: var(--stroke) center / 100% 100% no-repeat; mask: var(--stroke) center / 100% 100% no-repeat; } .mercy-rule .mr-combo::before { background: var(--d); transform: translate(7px, 8px); } .mercy-rule .mr-combo.bad::before, .mercy-rule .mr-combo.bad::after { scale: -1 1; }
-.mercy-rule .mr-combo b { display: block; font: 900 clamp(84px, 8.4vw, 150px)/.78 'MR Display', Impact, sans-serif; color: #fff; -webkit-text-stroke: 9px #08090b; paint-order: stroke fill; transform: skewX(-9deg); animation: mr-pop .16s; }
-.mercy-rule .mr-combo span { display: block; margin-top: 15px; font-weight: 600; font-size: 21px; line-height: 1.1; white-space: nowrap; color: #0a0b0d; } .mercy-rule .mr-combo em { font: 900 32px/1 'MR Display', Impact, sans-serif; text-transform: uppercase; }
-@keyframes mr-pop { from { transform: skewX(-9deg) scale(1.6); } }
-/* Short calls: ink on a strip of paint */
-.mercy-rule .mr-calls { position: absolute; left: 0; right: 58%; top: 13%; display: grid; justify-items: end; gap: 7px; white-space: nowrap; } .mercy-rule .mr-calls.right { left: 58%; right: 0; top: 17.5%; justify-items: start; }
-.mercy-rule .mr-call { position: relative; isolation: isolate; font: 900 40px/1 'MR Display', Impact, sans-serif; text-transform: uppercase; color: #0a0b0d; padding: 5px 44px 7px 30px; animation: mr-call .95s both; } .mercy-rule .mr-call::before { content: ''; position: absolute; inset: -8% 0; z-index: -1; background: var(--bone); -webkit-mask: var(--slash) center / 100% 100% no-repeat; mask: var(--slash) center / 100% 100% no-repeat; } .mercy-rule .mr-call.good::before { background: var(--yellow); } .mercy-rule .mr-call.bad::before { background: #ff5a40; }
-@keyframes mr-call { 0% { opacity: 0; transform: translateX(-90px) skewX(-24deg); } 13% { opacity: 1; transform: translateX(8px) skewX(-9deg); } 20%, 72% { opacity: 1; transform: skewX(-9deg); } 100% { opacity: 0; transform: translateX(46px) skewX(-9deg); } }
-.mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: max(14%, 124px); text-align: center; font-weight: 600; font-size: 25px; text-shadow: 0 1px 8px #000, 0 0 3px #000, 0 0 1px #000; }
-.mercy-rule .mr-net { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font-size: 17px; color: var(--bone); text-shadow: 0 1px 6px #000; }
+.mercy-rule .mr-ghost { background: #fff3da; }
+.mercy-rule .mr-hp { background: var(--c); }
+.mercy-rule .mr-side.low .mr-hp { background: #ff2a1c; }
+.mercy-rule .mr-row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; gap: 12px; }
+.mercy-rule .mr-side.right .mr-row { flex-direction: row-reverse; }
+.mercy-rule .mr-name { font-weight: 600; font-size: 19px; line-height: 1; text-shadow: 0 1px 5px #000c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 .12em 2px; }
+.mercy-rule .mr-pips { color: var(--bone); font-size: 15px; line-height: 1; letter-spacing: 3px; text-shadow: 0 1px 4px #000; }
+.mercy-rule .mr-clock { min-width: 58px; margin-top: -5px; text-align: center; font: 900 44px/.86 'MR Display', Impact, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px #000c; }
+.mercy-rule .mr-clock.late { color: #ff4a34; }
+.mercy-rule .mr-meter { position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); width: min(20vw, 260px); height: 8px; background: #08090bb0; transform: skewX(var(--slant)); }
+.mercy-rule .mr-meter.left { left: max(30px, env(safe-area-inset-left)); } .mercy-rule .mr-meter.right { right: max(30px, env(safe-area-inset-right)); transform: skewX(calc(var(--slant) * -1)); }
+.mercy-rule .mr-meter i { position: absolute; inset: 0; transform-origin: left; background: var(--c); opacity: .6; } .mercy-rule .mr-meter.right i { transform-origin: right; }
+.mercy-rule .mr-meter.half i { opacity: .85; } .mercy-rule .mr-meter.full i { background: #fff; opacity: 1; }
+/* The round calls: small, under the clock, above anybody's head. */
+.mercy-rule .mr-center { position: absolute; left: 0; right: 0; top: 78px; text-align: center; opacity: 0; transition: opacity .2s; text-shadow: 0 1px 8px #000, 0 0 2px #000; } .mercy-rule .mr-center.on { opacity: 1; } .mercy-rule .mr-center.low { top: auto; bottom: 96px; } .mercy-rule .mr-hud.film .mr-center.low { bottom: 30px; }
+.mercy-rule .mr-big { font: 900 clamp(30px, 3.4vw, 50px)/1 'MR Display', Impact, sans-serif; color: #fff; }
+.mercy-rule .mr-sub { font-size: 19px; font-weight: 600; }
+.mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: 104px; text-align: center; font-weight: 600; font-size: 19px; text-shadow: 0 1px 8px #000, 0 0 3px #000; }
+.mercy-rule .mr-net { position: absolute; left: 0; right: 0; top: 130px; text-align: center; font-size: 17px; color: var(--bone); text-shadow: 0 1px 6px #000; }
 
+@keyframes mr-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 /* ---- the poster before a fight */
 .mercy-rule .mr-vsx { position: absolute; inset: 0; z-index: 5; overflow: hidden; background: #050608; }
 .mercy-rule .mr-half { position: absolute; inset: 0; overflow: hidden; background: var(--k); clip-path: polygon(0 0, 57% 0, 43% 100%, 0 100%); animation: mr-inl .36s cubic-bezier(.1, .9, .2, 1) both; } .mercy-rule .mr-half.r { clip-path: polygon(57.6% 0, 100% 0, 100% 100%, 43.6% 100%); animation-name: mr-inr; }
@@ -92,31 +59,21 @@
 .mercy-rule .mr-bolt, .mercy-rule .mr-vsbar, .mercy-rule .mr-vsx > p { transition: opacity .2s, transform .24s; } .mercy-rule .mr-vsx.done > :not(.mr-half) { opacity: 0; } .mercy-rule .mr-vsx.done .mr-bolt { animation: none; transform: scale(2.2); }
 @keyframes mr-inl { from { transform: translateX(-60%); } } @keyframes mr-inr { from { transform: translateX(60%); } } @keyframes mr-turn { to { rotate: 40deg; } } @keyframes mr-spread { from { transform: scale(.3); opacity: 0; } } @keyframes mr-herol { from { transform: translateX(-34%) scale(1.12); } } @keyframes mr-heror { from { transform: translateX(34%) scale(1.12); } } @keyframes mr-vs { from { scale: 4; opacity: 0; } }
 
-/* Abilities: yours big along the bottom, theirs small under their health. The dark part drains away as one recharges. */
-.mercy-rule .mr-pow { display: flex; gap: 8px; }
-.mercy-rule .mr-pow.left { position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); transform: translateX(-50%); transition: opacity .3s; }
-.mercy-rule .mr-pow.right { justify-content: flex-end; gap: 4px; margin-top: 7px; }
-.mercy-rule .mr-slot { position: relative; width: 58px; height: 54px; background: linear-gradient(160deg, #1b1d23ee, #0a0b0dee); border-bottom: 4px solid var(--c); overflow: visible; transform: skewX(-9deg); box-shadow: 0 0 0 2px #08090b; }
-.mercy-rule .mr-slot svg { position: absolute; inset: 8px 11px; width: 36px; height: 36px; fill: none; stroke: var(--bone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.mercy-rule .mr-slot i { position: absolute; inset: 0; background: #000a; transform-origin: bottom; transform: scaleY(0); }
-.mercy-rule .mr-slot b { position: absolute; inset: 0; display: grid; place-items: center; font: 900 27px/1 'MR Display', Impact, sans-serif; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
-.mercy-rule .mr-slot::after { content: attr(data-key); position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: 3px; text-align: center; font-weight: 600; font-size: 15px; color: var(--bone); text-shadow: 0 1px 4px #000; }
+/* Your four abilities. The dark part drains away as one recharges. */
+.mercy-rule .mr-pow { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 6px; }
+.mercy-rule .mr-slot { position: relative; width: 44px; height: 42px; background: #0a0b0d99; border-bottom: 3px solid var(--c); }
+.mercy-rule .mr-slot svg { position: absolute; inset: 6px 8px; width: 28px; height: 28px; fill: none; stroke: var(--bone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mercy-rule .mr-slot i { position: absolute; inset: 0; background: #0009; transform-origin: bottom; transform: scaleY(0); }
+.mercy-rule .mr-slot b { position: absolute; inset: 0; display: grid; place-items: center; font: 900 22px/1 'MR Display', Impact, sans-serif; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
+.mercy-rule .mr-pow .mr-slot::after { content: attr(data-key); position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: 2px; text-align: center; font-weight: 600; font-size: 14px; color: var(--bone); text-shadow: 0 1px 4px #000; }
 .mercy-rule .mr-slot.wait svg { opacity: .3; } .mercy-rule .mr-slot.wait { border-color: #5a5650; }
-.mercy-rule .mr-slot.on { border-color: var(--yellow); } .mercy-rule .mr-slot.on svg { opacity: 1; stroke: var(--yellow); } .mercy-rule .mr-slot.on i { background: color-mix(in srgb, var(--c) 45%, transparent); }
+.mercy-rule .mr-slot.on { border-color: #fff; } .mercy-rule .mr-slot.on i { background: color-mix(in srgb, var(--c) 45%, transparent); }
 .mercy-rule .mr-slot.cut svg { opacity: .12; }
 .mercy-rule .mr-slot.no { animation: mr-no .22s; }
 @keyframes mr-no { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
-.mercy-rule .mr-pow.right .mr-slot { width: 27px; height: 25px; border-bottom-width: 2px; } .mercy-rule .mr-pow.right .mr-slot svg { inset: 3px 4px; width: 19px; height: 19px; stroke-width: 2.2; } .mercy-rule .mr-pow.right .mr-slot b { font-size: 14px; } .mercy-rule .mr-pow.right .mr-slot::after { content: none; }
 
 .mercy-rule .mr-powers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 28px; margin: 18px 0 22px; }
 .mercy-rule .mr-powers > div { display: flex; gap: 14px; } .mercy-rule .mr-powers .mr-slot { flex: none; border-color: var(--yellow); } .mercy-rule .mr-powers b { display: flex; gap: 10px; align-items: center; font-size: 20px; } .mercy-rule .mr-powers p { margin: 2px 0; } .mercy-rule .mr-powers small { opacity: .65; font-size: 15px; }
-
-/* Which way your guard points: four marks around the middle, only while you're blocking. */
-.mercy-rule .mr-aim { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity .1s; }
-.mercy-rule .mr-aim[data-at]:not([data-at='']) { opacity: 1; }
-.mercy-rule .mr-aim i { position: absolute; left: -26px; top: -3px; width: 52px; height: 6px; background: #efe7d8; opacity: .28; box-shadow: 0 0 6px #000a; }
-.mercy-rule .mr-aim .high { transform: translateY(-92px); } .mercy-rule .mr-aim .low { transform: translateY(92px); } .mercy-rule .mr-aim .left { transform: translateX(-112px) rotate(90deg); } .mercy-rule .mr-aim .right { transform: translateX(112px) rotate(90deg); }
-.mercy-rule .mr-aim[data-at='high'] .high, .mercy-rule .mr-aim[data-at='low'] .low, .mercy-rule .mr-aim[data-at='left'] .left, .mercy-rule .mr-aim[data-at='right'] .right { opacity: 1; background: var(--yellow); height: 9px; }
 
 /* ---- menus */
 .mercy-rule .mr-screen { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; z-index: 2; animation: mr-in .25s both; padding: max(4vh, 24px) max(5vw, 22px); }
@@ -175,22 +132,20 @@
 .mercy-rule .mr-err { color: #ff9a8c; min-height: 1.4em; }
 .mercy-rule .mr-load { position: absolute; inset: 0; z-index: 5; background: #050608; display: flex; flex-direction: column; justify-content: flex-end; padding: max(6vh, 28px) max(5vw, 22px); transition: opacity .5s; } .mercy-rule .mr-load.done { opacity: 0; pointer-events: none; }
 .mercy-rule .mr-load h1 { font-size: min(13vw, 30vh, 190px); margin-bottom: 18px; text-transform: uppercase; } .mercy-rule .mr-load p { margin: 0 0 10px; color: var(--dim); font-size: 21px; } .mercy-rule .mr-load div { height: 5px; background: #ffffff18; } .mercy-rule .mr-load i { display: block; height: 100%; background: var(--yellow); transform-origin: left; transform: scaleX(0); transition: transform .3s; }
-.mercy-rule .mr-task { position: absolute; left: 50%; transform: translateX(-50%); top: 108px; text-align: center; pointer-events: none; text-shadow: 0 1px 8px #000, 0 0 2px #000; font-size: 21px; width: min(92vw, 620px); } .mercy-rule .mr-task b { display: block; font: 900 36px/1.05 'MR Display', Impact, sans-serif; color: var(--yellow); } .mercy-rule .mr-task.ok b { color: #9be08a; }
+.mercy-rule .mr-task { position: absolute; left: 50%; transform: translateX(-50%); top: 84px; text-align: center; pointer-events: none; text-shadow: 0 1px 8px #000, 0 0 2px #000; font-size: 21px; width: min(92vw, 620px); } .mercy-rule .mr-task b { display: block; font: 900 36px/1.05 'MR Display', Impact, sans-serif; color: var(--yellow); } .mercy-rule .mr-task.ok b { color: #9be08a; }
 .mercy-rule .mr-vs { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; } .mercy-rule .mr-vs h2 { font-size: clamp(44px, 7vw, 96px); }
 
 
 .mercy-rule .mr-end h2 { font-size: min(13vw, 22vh, 180px); } .mercy-rule .mr-end p { max-width: 30ch; color: var(--bone); font-size: clamp(19px, 3.4vh, 28px); line-height: 1.35; text-shadow: 0 1px 8px #000; }
 
 @media (max-width: 720px), (max-height: 460px) {
-  .mercy-rule .mr-calls.right { top: 22%; }
-  .mercy-rule .mr-pow.left { gap: 5px; } .mercy-rule .mr-pow.left .mr-slot { width: 38px; height: 38px; } .mercy-rule .mr-pow.left .mr-slot svg { inset: 6px; width: 26px; height: 26px; } .mercy-rule .mr-pow.left .mr-slot b { font-size: 20px; } .mercy-rule .mr-pow.left .mr-slot::after { font-size: 13px; }
   .mercy-rule .mr-hud { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left)); }
-  .mercy-rule .mr-side { padding-left: 58px; } .mercy-rule .mr-side.right { padding-right: 58px; } .mercy-rule .mr-face { width: 50px; height: 44px; left: 4px; top: -3px; } .mercy-rule .mr-side.right .mr-face { right: 4px; } .mercy-rule .mr-name { font-size: 18px; } .mercy-rule .mr-row { margin-top: 5px; } .mercy-rule .mr-bar { height: 15px; } .mercy-rule .mr-clock { font-size: 36px; } .mercy-rule .mr-mid { min-width: 56px; } .mercy-rule .mr-roundn { display: none; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-top { gap: 8px; }
-  .mercy-rule .mr-combo b { font-size: 74px; -webkit-text-stroke-width: 6px; } .mercy-rule .mr-combo span { font-size: 15px; } .mercy-rule .mr-combo em { font-size: 21px; } .mercy-rule .mr-call { font-size: 25px; } .mercy-rule .mr-meter { height: 13px; } .mercy-rule .mr-meter span { font-size: 16px; } .mercy-rule .mr-prompt { bottom: auto; top: 86px; font-size: 19px; } 
-  .mercy-rule .mr-btn { font-size: 27px; padding: 8px 12px 8px 0; } .mercy-rule .mr-who h2 { font-size: 52px; } .mercy-rule .mr-who blockquote { font-size: 20px; } .mercy-rule .mr-story p { font-size: 20px; } .mercy-rule .mr-task { top: 100px; font-size: 18px; } .mercy-rule .mr-task b { font-size: 27px; }
+  .mercy-rule .mr-top { gap: 10px; } .mercy-rule .mr-bar { height: 10px; } .mercy-rule .mr-row { margin-top: 4px; } .mercy-rule .mr-name { font-size: 15px; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-clock { font-size: 32px; min-width: 42px; margin-top: -3px; }
+  .mercy-rule .mr-meter { height: 6px; bottom: 14px; } .mercy-rule .mr-meter.left { left: 14px; } .mercy-rule .mr-meter.right { right: 14px; } .mercy-rule .mr-center { top: 48px; } .mercy-rule .mr-center.low { bottom: 66px; } .mercy-rule .mr-big { font-size: 26px; } .mercy-rule .mr-sub { font-size: 16px; } .mercy-rule .mr-prompt { bottom: 78px; font-size: 16px; }
+  .mercy-rule .mr-pow { gap: 4px; bottom: 10px; } .mercy-rule .mr-pow .mr-slot { width: 34px; height: 33px; } .mercy-rule .mr-pow .mr-slot svg { inset: 4px 5px; width: 24px; height: 24px; } .mercy-rule .mr-pow .mr-slot b { font-size: 18px; } .mercy-rule .mr-pow .mr-slot::after { font-size: 12px; }
+  .mercy-rule .mr-btn { font-size: 27px; padding: 8px 12px 8px 0; } .mercy-rule .mr-who h2 { font-size: 52px; } .mercy-rule .mr-who blockquote { font-size: 20px; } .mercy-rule .mr-story p { font-size: 20px; } .mercy-rule .mr-task { top: 64px; font-size: 18px; } .mercy-rule .mr-task b { font-size: 27px; }
 }
 @media (max-width: 720px) and (orientation: portrait) {
-  .mercy-rule .mr-calls { top: 21%; right: 0; justify-items: start; } .mercy-rule .mr-calls.right { top: 26%; left: 0; justify-items: end; }
   .mercy-rule .mr-screen.shade { background: linear-gradient(0deg, #06070af5 0, #06070ae0 48%, #06070a30 84%, #06070a00); }
   .mercy-rule .mr-title { justify-content: flex-end; } .mercy-rule .mr-title h1 { font-size: min(34vw, 20vh); }
   .mercy-rule .mr-sel { padding-top: 30vh; gap: 0; } .mercy-rule .mr-who { align-self: end; font-size: 17px; } .mercy-rule .mr-who p { margin-bottom: 8px; } .mercy-rule .mr-who blockquote { margin-bottom: 8px; }
@@ -199,12 +154,9 @@
   .mercy-rule .mr-set { grid-template-columns: 110px 1fr; } .mercy-rule table { font-size: 16px; } .mercy-rule td, .mercy-rule th { padding-right: 7px; } .mercy-rule td:nth-child(5), .mercy-rule th:nth-child(5) { display: none; }
 }
 @media (max-height: 460px) {
-  /* Higher up it lies across the other fighter's face. */
-  .mercy-rule .mr-prompt { top: auto; bottom: 88px; }
   .mercy-rule .mr-title { gap: 8px; } .mercy-rule .mr-title h1 { font-size: 76px; } .mercy-rule .mr-title h1 span { display: inline; } .mercy-rule .mr-title .mr-list { display: grid; grid-template-columns: auto auto; column-gap: 40px; justify-content: start; }
   .mercy-rule .mr-card { width: 66px; } .mercy-rule .mr-card span { font-size: 13px; }
   /* Choosing a fighter: the faces and the button stay on screen, the reading scrolls behind them. */
   .mercy-rule .mr-sel { gap: 0; } .mercy-rule .mr-foot { position: sticky; bottom: -24px; margin: 0 calc(-1 * max(5vw, 22px)) -24px; padding: 14px max(5vw, 22px) 16px; gap: 10px 18px; background: #06070a; } .mercy-rule .mr-foot .mr-go { flex: 1; justify-content: flex-end; flex-wrap: wrap; gap: 8px 16px; } .mercy-rule .mr-foot .mr-btn { font-size: 23px; } .mercy-rule .mr-foot .mr-seg { flex-wrap: nowrap; gap: 4px; } .mercy-rule .mr-foot .mr-seg button { padding: 7px 8px; font-size: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .mercy-rule .mr-big.on i, .mercy-rule .mr-big.on::before, .mercy-rule .mr-big.on::after, .mercy-rule .mr-combo b, .mercy-rule .mr-side.low .mr-hp, .mercy-rule .mr-clock.late, .mercy-rule .mr-meter.full i, .mercy-rule .mr-vsx *, .mercy-rule .mr-brush::before, .mercy-rule .mr-brush::after { animation: none; } .mercy-rule .mr-call { animation-name: mr-fade; } }
-@keyframes mr-fade { 0%, 100% { opacity: 0; } 12%, 75% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mercy-rule .mr-vsx *, .mercy-rule .mr-brush::before, .mercy-rule .mr-brush::after { animation: none; } }

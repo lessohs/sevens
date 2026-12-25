@@ -13,4 +13,4 @@ def splat(seed, N=520):
     x, y = np.meshgrid(np.linspace(-1, 1, N * 2), np.linspace(-1, 1, N * 2)); r = np.hypot(x, y); u, v = x / np.maximum(r, 1e-6), y / np.maximum(r, 1e-6); n, m = vn(u * 2.3 + 9, v * 2.3 + 9, seed), vn(u * 8 + 20, v * 8 + 20, seed + 3); d = .24 + .30 * n + .85 * m ** 3 - r; g = np.random.default_rng(seed)
     for _ in range(16): a, q, z = g.uniform(0, 6.28), g.uniform(.5, .95), g.uniform(.012, .06); d = np.maximum(d, z - np.hypot(x - np.cos(a) * q, y - np.sin(a) * q))
     return sm(0, .012, d)
-save('stroke', stroke(3), 720, 180); save('slash', stroke(11, 900, 120, 1.5), 900, 110); save('splat', splat(5), 420, 420)
+save('stroke', stroke(3), 720, 180); save('splat', splat(5), 420, 420)
