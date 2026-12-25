@@ -69,3 +69,9 @@ test('nothing is announced twice when frames are replayed', () => {
   assert.ok(sides[0].state.f > 0);
   assert.deepEqual(events[0], events[1]);
 });
+
+test('on an ordinary connection the fight runs at full speed for both', () => {
+  // Each side hears about the other late, so each looks behind to the other. Neither should slow down for that.
+  const { sides } = play(1800, () => 3);
+  for (const r of sides) assert.ok(r.frame > 1840, `only ${r.frame} of 1860 frames were played`);
+});

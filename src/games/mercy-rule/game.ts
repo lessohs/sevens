@@ -237,6 +237,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
     if (dead) return;
     raf = requestAnimationFrame(loop);
     const real = Math.min(0.1, (now - last) / 1000), dt = Math.min(0.05, real);
+    const was = last;
     last = now;
     const w = world!, f = fight;
     if (test.hold) return;
@@ -263,8 +264,9 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
       audio.mood(w.stage.hype.value, !g || g.mode === 'attract' ? 0.1 : g.state.phase === 'fight' ? (hp < 0.4 ? 1 : 0.5) : g.state.phase === 'finish' ? 1 : 0.35);
     }
     // Can't keep up? Draw a little less.
-    if (set.quality < 0 && auto > 0 && !document.hidden && real < 0.09) {
-      frames++; if (real > 1 / 42) slowFrames++;
+    if (set.quality < 0 && auto > 0 && !document.hidden && now - was < 600) {
+      // Counted in time, not frames, so the slowest machines don't wait the longest for help.
+      frames += Math.max(1, (now - was) / 17); if (now - was > 24) slowFrames += Math.max(1, (now - was) / 17);
       if (frames >= 150) { if (slowFrames > 75) { auto--; w.setQuality(quality()); size(); } frames = slowFrames = 0; }
     }
   }

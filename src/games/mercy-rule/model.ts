@@ -117,7 +117,7 @@ export async function loadModel(id: FighterId): Promise<Model> {
       meshes[o.name] = o;
     }
   });
-  const swaps: { mesh: THREE.SkinnedMesh; full: THREE.BufferGeometry; low: THREE.BufferGeometry }[] = [], hair: THREE.Mesh[] = [], flat = new THREE.MeshBasicMaterial();
+  const swaps: { mesh: THREE.SkinnedMesh; full: THREE.BufferGeometry; low: THREE.BufferGeometry }[] = [], hair: THREE.Mesh[] = [], shades: THREE.SkinnedMesh[] = [], flat = new THREE.MeshBasicMaterial();
   for (const o of Object.values(meshes)) {
     const n = Object.keys(mats).find((k) => mats[k] === o.material)!, g = o.geometry, l = light.find((q) => q.mat === n && q.count === g.index?.count);
     if (n === 'hair') hair.push(o);
@@ -137,6 +137,7 @@ export async function loadModel(id: FighterId): Promise<Model> {
     s.castShadow = true; s.frustumCulled = false; s.layers.set(2);
     o.castShadow = false;
     o.parent!.add(s);
+    shades.push(s);
   }
   return {
     id, root, bones, rest, meshes, state,
@@ -153,7 +154,10 @@ export async function loadModel(id: FighterId): Promise<Model> {
     dispose() {
       for (const s of swaps) { s.full.dispose(); s.low.dispose(); }
       flat.dispose();
-      for (const m of Object.values(meshes)) m.geometry.dispose();
+      for (const m of [...Object.values(meshes), ...shades]) { m.geometry.dispose(); m.skeleton.dispose(); }
+      // Some pictures are only known to the shaders (the glow, the bruises), so go through what was loaded too.
+      for (const s of [head, arms, body, gear]) if (s) for (const t of Object.values(s) as (THREE.Texture | undefined)[]) t?.dispose();
+      dmg?.dispose();
       for (const m of Object.values(mats)) {
         for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
         m.dispose();
