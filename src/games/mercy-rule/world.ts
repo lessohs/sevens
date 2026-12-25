@@ -286,6 +286,8 @@ export class World {
     if (s.phase === 'ko' && s.winner >= 0 && s.t > WINNER && this.shot?.kind !== 'win') { this.setShot('win', s.winner); this.flash = 0.25; }
     if (s.phase === 'over' && this.shot?.kind !== 'win' && this.shot?.kind !== 'pose') this.setShot('win', Math.max(0, s.winner));
     const fp = me >= 0 && !this.shot && actors.length > 1;
+    // A close-up is of one person: nobody else's elbow in the picture.
+    actors.forEach((ac, i) => { ac.group.visible = this.shot?.kind !== 'face' || i === this.shot.who; });
 
     // Looking around. Left alone, or in the thick of it, your eyes drift back to your opponent; past a glance to the side, the body turns too.
     const G = this.glance;
@@ -426,7 +428,7 @@ export class World {
     const calm = s.phase === 'fight' ? 0.3 : s.phase === 'finish' || s.phase === 'ko' ? 0.9 : 0.4;
     this.hype = damp(this.hype, calm, 0.7, dt);
     this.stage.hype.value = this.hype;
-    this.dark = damp(this.dark, this.shot?.kind === 'face' ? 0.5 : s.phase === 'finish' ? 0.62 : 1, 9, dt);
+    this.dark = damp(this.dark, this.shot?.kind === 'face' ? 1.25 : s.phase === 'finish' ? 0.62 : 1, 9, dt);
     this.stage.setLight(this.dark);
     const L = this.post.lens;
     // Their picture is cut: not quite black, so a shape coming at you can still be made out.
@@ -479,7 +481,7 @@ export class World {
     const f = B.set(q.fx, 0, q.fz).clone(), r = new THREE.Vector3(-q.fz, 0, q.fx), h = ac.scale;
     if (sh.kind === 'face') {
       cam.position.copy(ac.headAt).addScaledVector(f, 0.92 - t * 0.35).addScaledVector(r, 0.34).add(D.set(0, -0.16, 0));
-      cam.lookAt(D.copy(ac.headAt).addScaledVector(r, -0.03).setY(ac.headAt.y + 0.02));
+      cam.lookAt(D.copy(ac.headAt).addScaledVector(r, -0.03).setY(ac.headAt.y - 0.045)); // the face sits above the name
       L.focus = 1; L.focusAt = cam.position.distanceTo(ac.headAt);
       return 42;
     }
