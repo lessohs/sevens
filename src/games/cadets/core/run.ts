@@ -61,6 +61,9 @@ export const HIT = {
   respawnSpeed: 90,
   /** A boss still flying at the line costs you this much time. */
   escaped: 10,
+  /** How deep into something you have to be before it counts: past its side, over a barrier, under a beam
+   * (if you're diving at all). */
+  mercy: { side: 0.55, low: 0.75, beam: 0.5 },
 } as const;
 
 export const BOOST = { max: 100, burn: 27, cell: 1.5, near: 5, kill: 9, drift: 17, ring: 6, pad: 5, start: 35 } as const;
@@ -936,7 +939,8 @@ export class Run {
       if (it.kind === 'beam') gapY = BEAM_Y - (this.y + (this.diving ? 0.4 : 0.7));
       else if (it.kind === 'low') gapY = this.y - 0.7 - LOW_H;
       else gapY = dy - it.h - 0.7;
-      if (gapX < 0 && gapY < 0) {
+      const kind = it.kind === 'low' ? HIT.mercy.low : it.kind === 'beam' && this.diving ? HIT.mercy.beam : 0;
+      if (gapX < -HIT.mercy.side && gapY < -kind) {
         if (this.grace > 0 && this.overT <= 0) continue;
         if (this.overT > 0 || it.kind === 'mine') this.popItem(i);
         if (this.overT <= 0) this.crash(HIT[it.kind as 'low'], it.kind, it.s, x);

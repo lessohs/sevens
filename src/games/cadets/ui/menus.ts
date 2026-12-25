@@ -1,6 +1,7 @@
 // Every screen that isn't the flight itself: home, events, the hangar, the Most Wanted file, settings, pause, results
 // and the loading card. They're all real buttons over the live hangar, so a controller can walk them.
 
+import type { Assist } from '../core/assist.ts';
 import { CRAFT, GUNS, loadout, NO_LEVELS, PAINTS, PERKS, RANKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId } from '../core/craft.ts';
 import { dailyFor, dateOf, dayOf, fmtDay, fmtLeft, shareText, streakOf, untilNext, WEEKDAYS, weekOf, type Daily } from '../core/daily.ts';
 import { BOSSES, FOES, foeDef, type AnyFoe } from '../core/foes.ts';
@@ -576,7 +577,7 @@ export class Menus {
     }
     const note = el('small', 'cx-note', this.note());
     box.append(el('div', 'cx-set', '', el('span', '', 'GRAPHICS'), q), note);
-    const flag = (name: string, k: 'autofire' | 'mouse' | 'fps' | 'replay', on: string, off: string) => {
+    const flag = (name: string, k: 'autofire' | 'mouse' | 'fps' | 'replay' | 'signs', on: string, off: string) => {
       const o = btn(`cx-tg ${s[k] ? 'on' : ''}`, s[k] ? on : off, () => {
         s[k] = !s[k];
         o.classList.toggle('on', s[k]);
@@ -585,6 +586,20 @@ export class Menus {
       });
       box.append(el('div', 'cx-set', '', el('span', '', name), o));
     };
+    const a = el('div', 'cx-seg');
+    const HELP = ['You’re on your own.', 'Leans you toward the gap when you’re about to hit something.', 'Steers you clear, and hops or dives for you if you leave it too late.'];
+    const help = el('small', 'cx-note', HELP[s.assist]);
+    (['OFF', 'SOME', 'FULL'] as const).forEach((name, i) => {
+      const o = btn(s.assist === i ? 'on' : '', name, () => {
+        s.assist = i as Assist;
+        h.setsChanged();
+        for (const c of [...a.children]) c.classList.toggle('on', c === o);
+        help.textContent = HELP[i];
+      });
+      a.append(o);
+    });
+    box.append(el('div', 'cx-set', '', el('span', '', 'DODGE ASSIST'), a), help);
+    flag('ROAD SIGNS', 'signs', 'ON', 'OFF');
     flag('AUTO-FIRE', 'autofire', 'ON', 'OFF');
     if (!h.touch) flag('MOUSE AIM', 'mouse', 'ON', 'OFF');
     flag('REPLAY BEHIND RESULTS', 'replay', 'ON', 'OFF');

@@ -2,6 +2,7 @@
 // Survival's warps between worlds, and choosing a graphics level this machine can hold.
 
 import type { GameApi } from '../types.ts';
+import { assist } from './core/assist.ts';
 import { loadout, type CraftId, type Loadout } from './core/craft.ts';
 import { dailyFor, dayOf, type Daily } from './core/daily.ts';
 import type { AnyFoe } from './core/foes.ts';
@@ -129,6 +130,7 @@ export class App implements Host {
     this.view.rig.scale0 = this.reduced ? 0 : 1;
     this.controls = new Controls(this.box, api, this.settings, this.touch);
     this.hud = new Hud(this.controls, () => this.pause());
+    this.view.signs = this.hud.signs = this.settings.signs;
     this.menus = new Menus(this);
     this.box.append(this.hud.root, this.menus.root, this.fade);
     this.box.classList.toggle('touch', this.touch);
@@ -286,6 +288,7 @@ export class App implements Host {
     this.view.hangar?.setCraft(this.save.craft, this.save.paint);
   }
   setsChanged() {
+    this.view.signs = this.hud.signs = this.settings.signs;
     storeSettings(this.settings);
     this.sound.setVolumes(this.settings.music, this.settings.sfx);
     if (this.mode === 'paused') this.sound.duck(true);
@@ -555,7 +558,7 @@ export class App implements Host {
     this.slowT = Math.max(0, this.slowT - dt);
     this.slow = damp(this.slow, this.slowT > 0 ? this.slowmo : 1, this.slowT > 0 ? 18 : 5, dt);
     this.acc += dt * this.slow;
-    const input = trim(this.controls.read(run, dt));
+    const input = trim(assist(run, this.controls.read(run, dt), this.settings.assist));
     const tape = this.mode === 'run' ? this.tape : null;
     let n = 0;
     while (this.acc >= DT && n < 14) {

@@ -2,6 +2,7 @@
 // settings. Everything is under `cadets:` in localStorage, every read is checked field by field (an old, half-written
 // or hand-edited save loses only what's wrong with it), and a browser that refuses storage just plays without it.
 
+import type { Assist } from './assist.ts';
 import { CRAFT, GUNS, NO_LEVELS, PAINTS, PERKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId, type GunId, type Levels, type PerkId, type UpgradeId } from './craft.ts';
 import { freshDaily, KEEP, logDay, type DailyBook } from './daily.ts';
 import type { Level } from './roster.ts';
@@ -61,6 +62,10 @@ export interface Settings {
   fps: boolean;
   /** Play the run back behind the results. */
   replay: boolean;
+  /** Help getting past obstacles (core/assist.ts). */
+  assist: Assist;
+  /** Arrows and lit lines showing the way past each one. */
+  signs: boolean;
 }
 
 const KEY = 'cadets:save';
@@ -72,7 +77,7 @@ export const freshSave = (): Save => ({
   owned: ['kestrel', 'pulse', 'none', 'academy'], levels: { ...NO_LEVELS }, best: {}, race: {}, survival: { dist: 0, score: 0, stage: 0 }, daily: freshDaily(),
   runs: 0, kills: 0, taught: false, met: [], told: [],
 });
-export const freshSettings = (touch = false): Settings => ({ music: 0.45, sfx: 0.5, quality: 'auto', shake: 1, autofire: touch, mouse: false, level: 0, fps: false, replay: true });
+export const freshSettings = (touch = false): Settings => ({ music: 0.45, sfx: 0.5, quality: 'auto', shake: 1, autofire: touch, mouse: false, level: 0, fps: false, replay: true, assist: 1, signs: true });
 
 type Bag = Record<string, unknown>;
 const bag = (v: unknown): Bag => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Bag) : {});
@@ -150,6 +155,8 @@ export function parseSettings(text: string | null, touch = false): Settings {
     if (typeof raw.fps === 'boolean') s.fps = raw.fps;
     if (typeof raw.replay === 'boolean') s.replay = raw.replay;
     if (raw.level === 1 || raw.level === 2) s.level = raw.level;
+    if (raw.assist === 0 || raw.assist === 2) s.assist = raw.assist;
+    if (typeof raw.signs === 'boolean') s.signs = raw.signs;
   } catch {
     /* a broken settings blob: the defaults */
   }

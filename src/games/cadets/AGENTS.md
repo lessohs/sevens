@@ -38,6 +38,18 @@ The owner wants it bold and polished, and complained that an earlier game was to
 `Run` steps at 120 Hz (`DT`) and emits events (`run.emit`) into a ring; `game.ts` hands each to `sound`, `hud` and, through
 the view, `action`. Nothing in `Run.step` or a frame should allocate.
 
+## Getting past obstacles
+
+The owner played it and found obstacles too hard to dodge, so this matters: keep them readable before making them pretty.
+
+- **One colour, one meaning, in every world:** yellow is hop it, blue is dive under it, green is the way through (`HOP`, `DIVE`, `GO` in
+  `render/props.ts`, and `.cx-warn` in the CSS). Villains' shockwaves and sweeps use the same two. Don't use those colours for anything else on the road.
+- Signs: `Props.point` draws an arrow over each barrier, a painted strip that says when, and a lit lane through each wall (`gapAt`); `Hud.hazard`
+  says HOP / DIVE / GO LEFT about a second ahead (`SAY.ahead`). Settings > ROAD SIGNS turns them all off. Never in a replay or photo.
+- `core/assist.ts` is Settings > DODGE ASSIST: SOME (the default) leans the stick toward the gap when you're about to hit something, FULL also hops and
+  dives when you've left it too late. It only changes the input, before `trim`, so replays and ghosts need nothing special. Assisted runs count.
+- `HIT.mercy` is how far into something you can be before it counts. A beam's only applies while diving, or you could fly under one level.
+
 ## Racing the class
 
 - `new Run(def, kit, 'race', tutorial, level)`: a `level` (0 Cadet, 1 Ace, 2 Legend) makes `run.field`; `null` is time attack, a hunt
@@ -156,7 +168,7 @@ priority: a prompt beats an announcement, which beats a callout (`RANK`); when i
 ## Testing
 
 `npm test` runs `tests/cadets.test.ts` (sums), `tests/cadets-sim.test.ts` (flying) and `tests/cadets-race.test.ts` (the class, streaks), `tests/cadets-scenes.test.ts` (set pieces), `tests/cadets-daily.test.ts` (dates, medals, old saves),
-`tests/cadets-replay.test.ts` (replays, cameras, automatic quality).
+`tests/cadets-replay.test.ts` (replays, cameras, automatic quality), `tests/cadets-assist.test.ts` (dodge assist, lanes through walls).
 
 In `npm run dev`, `dev.ts` puts `window.__cadets` on `/play/cadets` (never in the built site). `?tier=low|medium|high|ultra` pins the
 graphics level, `?bot` turns the autopilot on. With no graphics card, hold the loop and draw single frames:

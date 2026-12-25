@@ -47,6 +47,8 @@ export class View {
   pinned = false;
   /** Somebody else is holding the camera (the replay, photo mode): called instead of the chase camera. */
   guide: ((run: Run, dt: number) => void) | null = null;
+  /** Signs on the road (a setting). A replay or a photo never has them. */
+  signs = true;
 
   constructor(
     root: HTMLElement,
@@ -315,6 +317,7 @@ export class View {
     this.camV.copy(this.rig.cam.position).sub(this.lastCam).divideScalar(Math.max(dt, 0.004));
     if (this.camV.length() > 900) this.camV.set(0, 0, 0);
     this.lastCam.copy(this.rig.cam.position);
+    if (this.action) this.action.props.signs = this.signs && !this.guide;
     this.action?.sync(run, dt, time, TIERS[this.tier].view, this.m, c.glow, this.camV, this.rig.cam.position);
 
     if (this.ghost) {
