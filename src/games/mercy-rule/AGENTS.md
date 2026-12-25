@@ -19,6 +19,11 @@ First-person 1v1 cage fighting. Read the repo's root AGENTS.md first.
 - `world.ts` draws a fight from two states: `stage.ts` (arena), `actor.ts` (a fighter's body), `fx.ts` (sparks, rain
   splashes), `ink.ts` (brush strokes, splats and rings, and `PAINT`: each fighter's three colours), `tails.ts` (loose cloth: coat,
   sash, scarf, apron), `post.ts` (camera look), `looks.ts` (skin, hair, cloth), `quality.ts` (Low to Ultra).
+- Everything a fighter is made of goes through `marked()` (`looks.ts`), so the last pass knows which spots are fighters: they stay
+  sharp and outlined while the cage behind them smears. A new material on a fighter needs it too.
+- `sign.ts` paints the knockout letters; `post.ts` puts them behind the fighters, in the winner's colours.
+- First person must keep the other fighter in the clear part of the picture whatever is happening to you (the block in `world.ts` that
+  starts "Whatever happens to you"), unless the player looks away.
 - `live.ts` is the light strips round the cage. Its GLSL says how bright a spot on the walls is, and the strips, fence and floor all
   read it; `WALL` in `looks.ts` puts the same flash on the fighters. A flurry of blows must never strobe: `wave()` sees to that.
 - Testing in a browser with no window: switch `requestPointerLock` off. There, a locked mouse makes endless fake moves, which look

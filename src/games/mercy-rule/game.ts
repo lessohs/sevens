@@ -321,7 +321,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     if (fight && w.actors.length) {
       const g = fight;
       w.frame(g.prev, g.state, stop ? 1 : Math.min(1, acc * 60), stop ? 0.0001 : dt * g.slow);
-      if (g.mode !== 'attract') hud.update(g.state, g.me, dt);
+      if (g.mode !== 'attract') hud.update(g.state, g.me, dt, world?.signing);
       if (g.roll) { stuck = g.roll.guessing >= AHEAD ? stuck + dt : 0; hud.notice(stuck > 0.7 ? 'Waiting for the other player' : ''); }
     }
     if (lesson >= 0) { if (lessonWait > 0 && (lessonWait -= dt) <= 0) startLesson(lesson + 1); }
@@ -692,7 +692,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
       if (until && f.state.phase === until) { n = Math.min(n, i + 4); until = undefined; }
       if (i >= n - 4) w.draw = draw;
       w.frame(f.prev, f.state, 1, 1 / 60);
-      if (f.mode !== 'attract') hud.update(f.state, f.me, 1 / 60);
+      if (f.mode !== 'attract') hud.update(f.state, f.me, 1 / 60, world?.signing);
     }
     w.draw = draw;
     return i;

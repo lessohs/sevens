@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { NOISE } from './ink.ts';
-import { HERO, RIM_PARS, WALL } from './looks.ts';
+import { HERO, marked, RIM_PARS, WALL } from './looks.ts';
 import type { FighterId } from './roster.ts';
 
 /** What the metal needs to know about whoever's holding it. Two of the same fighter share one, which is fine: they match. */
@@ -111,6 +111,7 @@ export function stuff(kind: Kind, id: FighterId): THREE.MeshStandardMaterial {
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${HERO(kind === 'blade' ? '.42' : '1.')}`);
   };
   m.customProgramCacheKey = () => 'mr-forge-' + kind;
+  marked(m);
   mats.set(key, m);
   return m;
 }

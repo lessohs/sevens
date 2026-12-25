@@ -12,6 +12,7 @@ import { POWERS } from './powers.ts';
 import { Relics } from './relics.ts';
 import { type FighterId, STATS } from './roster.ts';
 import { type Ev, moveOf, type State } from './sim.ts';
+import { sign } from './sign.ts';
 import { loadStage, type Stage } from './stage.ts';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -65,6 +66,8 @@ export class World {
   private aim = new THREE.Vector3(0, 1.4, 0);
   private eyeP = new THREE.Vector3();
   private eyeWas = new THREE.Vector3();
+  /** How far the view is being turned down and across to keep them in it. */
+  private keep = new THREE.Vector2();
   private rootWas = new THREE.Vector3();
   private lookQ = new THREE.Quaternion();
   /** How far you've turned your eyes from your opponent: up, and to the left. */
@@ -136,6 +139,7 @@ export class World {
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
     if (my !== this.casting) return;
     // Weapons and shadows are only prepared by being drawn, so draw them all once where nobody sees.
+    for (const t of ['K.O.', 'NO|MERCY']) this.renderer.initTexture(sign(t));
     const r = this.renderer, to = new THREE.WebGLRenderTarget(4, 4), put = this.relics.show(list);
     r.setRenderTarget(to); r.shadowMap.autoUpdate = true;
     r.render(this.stage.scene, this.cam);
@@ -143,6 +147,8 @@ export class World {
     list.forEach((a, i) => a.onStep(() => this.onStep?.(i, a)));
   }
   onStep: ((who: number, a: Actor) => void) | null = null;
+  /** The knockout letters are up. */
+  signing = false;
 
   resize(w: number, h: number, dpr: number) {
     const q = this.q, k = Math.min(dpr, q.dpr) * q.scale;
@@ -391,8 +397,18 @@ export class World {
       Q3.copy(Q1);
       Q1.slerp(Q2, rr);
       // Being thrown spins your head about, but whoever is doing it stays in sight.
-      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : p.st === 'down' || p.st === 'getup' ? 0.46 : 0.7, turned = Q1.angleTo(Q3);
+      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : p.st === 'down' || p.st === 'getup' ? 0.2 : 0.7, turned = Q1.angleTo(Q3);
       if (turned > most2) Q1.rotateTowards(Q3, turned - most2);
+      // Whatever happens to you, they stay in the clear part of the picture: not under the ability buttons, not off the side. Unless you look away.
+      {
+        const v = C.copy(op.chest).lerp(op.headAt, 0.35).sub(eye).applyQuaternion(Q3.copy(Q1).invert()), mind = 1 - clamp(Math.hypot(G.x, G.y) / 0.5, 0, 1);
+        const low = Math.atan2(v.y, Math.hypot(v.x, v.z)), side = Math.atan2(v.x, -v.z), tilt = Math.asin(clamp(D.set(0, 0, -1).applyQuaternion(Q1).y, -1, 1));
+        // (Rounded off, so it leans in rather than switching on.)
+        const bend = (x: number) => 0.06 * Math.log1p(Math.exp(clamp(x / 0.06, -20, 20)));
+        const down = Math.max(-bend(-low - 0.24), Math.min(0, -0.98 - tilt)) * mind, over = Math.sign(side) * Math.min(0.6, bend(Math.abs(side) - 0.42)) * mind, k = cut ? 1 : 1 - Math.exp(-10 * dt);
+        this.keep.x += (down - this.keep.x) * k; this.keep.y += (over - this.keep.y) * k;
+        Q1.multiply(Q3.setFromAxisAngle(D.set(0, 1, 0), -this.keep.y)).multiply(Q3.setFromAxisAngle(D.set(1, 0, 0), this.keep.x));
+      }
       // Your own hand on the mouse turns the view at once. Everything else that turns it builds up and dies away over a few frames, never in one.
       if (cut) { this.lookQ.copy(Q1); this.spin = 0; }
       else {
@@ -449,6 +465,14 @@ export class World {
     L.paint = damp(L.paint, posed || this.painting > 0 ? 1 : 0, posed || this.painting > 0 ? 9 : 4.5, dt); if (L.paint < 0.03 && !posed && !this.painting) L.paint = 0;
     L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
     L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
+    // The letters come at you, land behind them, and creep closer.
+    this.signing = sk === 'fall' && st > 0.05;
+    if (this.signing) {
+      const t = st - 0.05, wide = Math.min(1, this.cam.aspect * 0.6);
+      L.sign = sign(s.how === 'finish' ? 'NO|MERCY' : 'K.O.');
+      L.signSize = wide * (1 + 0.05 * t + 1.1 * this.look.shake * Math.exp(-20 * t) * Math.cos(16 * t));
+      if (t - dt < 0.1 && t >= 0.1) { this.shock = Math.max(this.shock, 0.7); this.bump(0.5, 0, 0.4); }
+    } else L.signSize = 0;
     const who = actors[Math.min(this.painter, actors.length - 1)]?.model.id;
     if (who) { const [c1, c2, c3] = PAINT[who]; L.ca.setHex(c1, THREE.LinearSRGBColorSpace); L.cb.setHex(c2, THREE.LinearSRGBColorSpace); L.cd.setHex(c3, THREE.LinearSRGBColorSpace); }
     // "Behind" starts just past whoever's furthest from the eye, if they're in the picture at all.

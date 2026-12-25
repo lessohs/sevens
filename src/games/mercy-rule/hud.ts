@@ -155,10 +155,12 @@ export class Hud {
     if (e.k === 'time') this.say('Time', e.who < 0 ? 'Dead even' : `${BIOS[s.p[e.who].id].alias} takes it`, 1.8);
   }
 
-  update(s: State, me: number, dt: number) {
+  /** `signed`: the knockout letters are up in the scene itself, so there's no need for them here. */
+  update(s: State, me: number, dt: number, signed = false) {
     // The blow gets a moment to itself before the letters land on it.
     if (s.phase !== 'ko') this.koed = 0;
-    else if (this.koed === 1 && !s.stop && s.t >= 4) { this.koed = 2; this.say(s.how === 'finish' ? 'No mercy' : 'K.O.', '', 1.2, s.how === 'finish' ? 'ko long' : 'ko', s.winner >= 0 ? s.p[s.winner].id : undefined); }
+    else if (this.koed === 1 && signed) { this.koed = 2; this.big.setAttribute('aria-label', s.how === 'finish' ? 'No mercy' : 'K.O.'); }
+    else if (this.koed === 1 && !s.stop && s.t >= 30) { this.koed = 2; this.say(s.how === 'finish' ? 'No mercy' : 'K.O.', '', 1.2, s.how === 'finish' ? 'ko long' : 'ko', s.winner >= 0 ? s.p[s.winner].id : undefined); }
     else if (this.koed === 2 && s.t > WINNER + 8 && s.winner >= 0) { this.koed = 3; const w = s.p[s.winner]; this.say(BIOS[w.id].alias, w.wins >= s.need ? 'wins the fight' : `takes round ${s.round}`, 1.3, 'who', w.id); }
     const order = me === 1 ? [1, 0] : [0, 1];
     order.forEach((p, i) => {

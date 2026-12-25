@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { type Maps, type SkinState, cordMaterial, eyeMaterial, gearMaterial, hairMaterial, lashMaterial, skinMaterial, skinState } from './looks.ts';
+import { type Maps, type SkinState, cordMaterial, eyeMaterial, gearMaterial, hairMaterial, lashMaterial, marked, skinMaterial, skinState } from './looks.ts';
 import { file, retry } from './retry.ts';
 import type { FighterId } from './roster.ts';
 
@@ -127,7 +127,7 @@ export async function loadModel(id: FighterId): Promise<Model> {
     }
     if (o instanceof THREE.SkinnedMesh) {
       const n = (o.material as THREE.Material).name;
-      o.material = mats[n] ??= make(n);
+      o.material = mats[n] ??= marked(make(n));
       o.castShadow = !SMALL.test(n) && !SMALL.test(o.name);
       o.receiveShadow = true;
       o.frustumCulled = false;
