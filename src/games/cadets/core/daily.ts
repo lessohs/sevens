@@ -1,11 +1,11 @@
-// The Daily Run: one event a day, the same for everybody, with nobody to ask. Everything about it comes from the date on
-// your own calendar: which road, laid out how, who's on it, what you're lent to fly, and what's odd about today.
+// The Daily: one road a day, the same for everybody, that never ends. It gets faster and meaner until it gets you, and how
+// far you got is your score. Everything about it comes from the date on your own calendar: the road, who's on it, what
+// you're lent to fly, and what's odd about today.
 // Pure: dates come in as arguments and nothing here looks at a clock.
 
-import { CRAFT, GUNS, loadout, PAINTS, PERKS, type CraftId, type Loadout, type PerkId } from './craft.ts';
-import type { FoeId } from './foes.ts';
-import { fmtTime, pick, rng, type Rng } from './math.ts';
-import { TRACKS, type TrackDef } from './tracks.ts';
+import { CRAFT, loadout, PAINTS, PERKS, type CraftId, type Loadout, type PerkId } from './craft.ts';
+import { pick, rng, type Rng } from './math.ts';
+import { survivalStage, type TrackDef } from './tracks.ts';
 
 /** Day number 1. */
 const FIRST = [2026, 12, 24] as const;
@@ -44,45 +44,25 @@ export const TWISTS: Record<TwistId, Twist> = {
   mirror: { id: 'mirror', name: 'MIRROR ROAD', does: 'Every corner goes the other way' },
   moon: { id: 'moon', name: 'LOW GRAVITY', does: 'Hops hang. Dive to get back down' },
   double: { id: 'double', name: 'DOUBLE TROUBLE', does: 'Every villain brings a twin' },
-  weather: { id: 'weather', name: 'CHANGE OF WEATHER', does: 'The right road under the wrong sky' },
+  weather: { id: 'weather', name: 'CHANGE OF WEATHER', does: 'Every world under its other sky' },
   glass: { id: 'glass', name: 'GLASS SHIELD', does: 'Half the shield, mends twice as fast' },
   wire: { id: 'wire', name: 'LIVE WIRE', does: 'Overdrive charges twice as fast' },
-  rack: { id: 'rack', name: 'FULL RACK', does: 'Six missiles, and they reload in a blink' },
+  rack: { id: 'rack', name: 'FULL RACK', does: 'Eight missiles, and they reload in a blink' },
   traffic: { id: 'traffic', name: 'RUSH HOUR', does: 'Much more in the way' },
 };
 /** Pairs that would only cancel out or pile up. */
 const CLASH: readonly (readonly [TwistId, TwistId])[] = [['glass', 'traffic'], ['glass', 'double'], ['moon', 'traffic'], ['wire', 'rack']];
-const POOL: readonly FoeId[] = ['kelvane', 'stutterstep', 'overburden', 'volta', 'plumbline', 'specula'];
 
 export interface Daily {
   /** The day number. */
   n: number;
+  seed: number;
+  /** The first stretch of road. `dailyStage` has the rest. */
   def: TrackDef;
-  /** The event it's built on. */
-  base: TrackDef;
   kit: Loadout;
   craft: CraftId;
   paint: string;
   twists: Twist[];
-}
-
-/** The road for a day: all eight come round once before any comes round again, and never the same two days running. */
-function roadOf(n: number): number {
-  const N = TRACKS.length;
-  const bag = (b: number): number[] => {
-    const r = rng(0x5eed ^ Math.imul(b + 4096, 0x9e3779b1));
-    const xs = TRACKS.map((_, i) => i);
-    for (let i = N - 1; i > 0; i--) {
-      const j = Math.floor(r() * (i + 1));
-      [xs[i], xs[j]] = [xs[j], xs[i]];
-    }
-    return xs;
-  };
-  const b = Math.floor(n / N);
-  const xs = bag(b);
-  // Swap away a repeat across the join. (The one before has only its first two moved by this, never its last.)
-  if (xs[0] === bag(b - 1)[N - 1]) [xs[0], xs[1]] = [xs[1], xs[0]];
-  return xs[n - b * N];
 }
 
 function twistsOf(r: Rng): TwistId[] {
@@ -93,72 +73,58 @@ function twistsOf(r: Rng): TwistId[] {
   return [a, b];
 }
 
-/** The whole of a day's event, from its number and nothing else. */
+/** The whole of a day, from its number and nothing else. */
 export function dailyFor(n: number): Daily {
   const r = rng((Math.imul(n + 100003, 0x85ebca6b) ^ 0x2500cade) >>> 0);
-  const base = TRACKS[roadOf(n)];
   const ids = twistsOf(r);
   const has = (t: TwistId) => ids.includes(t);
   const craft = pick(r, CRAFT).id;
   const perk = pick(r, PERKS.filter((p) => p.id !== 'none')).id as PerkId;
-  const kit = loadout(craft, pick(r, GUNS).id, perk, { engine: 2, shield: 2, weapons: 2, missiles: 2, overdrive: 2 });
+  const kit = loadout(craft, 'pulse', perk, { engine: 0, shield: 2, weapons: 2, missiles: 2, overdrive: 2 });
   if (has('glass')) {
     kit.shield = Math.round(kit.shield / 2);
     kit.regen *= 2;
   }
   if (has('wire')) kit.overGain *= 2;
   if (has('rack')) {
-    kit.rack = 6;
-    kit.reload *= 0.3;
+    kit.rack = 8;
+    kit.reload *= 0.5;
   }
-  // Half the villains are somebody else today.
-  const fights = base.fights.map((f) => {
-    const foes: FoeId[] = [];
-    for (const id of f.foes) {
-      const who = id !== 'sidekick' && r() < 0.5 ? pick(r, POOL) : id;
-      foes.push(who);
-      if (has('double') && who !== 'sidekick') foes.push(who);
-    }
-    return { at: f.at, foes };
-  });
+  // The last part turns the worlds over, so two days running never open in the same one.
+  const seed = 90000 + (((n % 100000) + 100000) % 100000) * 7;
+  return { n, seed, def: stageOf(seed, 0, ids), kit, craft, paint: pick(r, PAINTS).id, twists: ids.map((t) => TWISTS[t]) };
+}
+/** Stretch `k` (from 0) of a day's road. */
+export const dailyStage = (d: Daily, k: number): TrackDef => stageOf(d.seed, k, d.twists.map((t) => t.id));
+
+function stageOf(seed: number, k: number, ids: readonly TwistId[]): TrackDef {
+  const base = survivalStage(seed, k);
+  const has = (t: TwistId) => ids.includes(t);
   const flip = has('mirror') ? -1 : 1;
-  const segs = base.segs.map((g) => ({ ...g, ...(g.turn ? { turn: g.turn * flip } : {}), ...(g.loop ? { loop: g.loop * flip } : {}), ...(g.cork ? { cork: g.cork * flip } : {}), ...(g.fork ? { fork: g.fork * flip } : {}) }));
-  const def: TrackDef = {
-    ...base, id: 'daily', segs, fights,
-    seed: 90000 + (((n % 100000) + 100000) % 100000) * 7,
+  return {
+    ...base,
+    id: 'daily',
+    name: `STRETCH ${k + 1}`,
+    place: 'The Daily',
+    segs: base.segs.map((g) => ({ ...g, ...(g.turn ? { turn: g.turn * flip } : {}), ...(g.loop ? { loop: g.loop * flip } : {}), ...(g.cork ? { cork: g.cork * flip } : {}), ...(g.fork ? { fork: g.fork * flip } : {}) })),
+    fights: has('double') ? base.fights.map((f) => ({ at: f.at, foes: f.foes.flatMap((id) => (id === 'sidekick' ? [id] : [id, id])) })) : base.fights,
     heat: Math.min(5, base.heat + (has('traffic') ? 1.5 : 0)),
     mood: (has('weather') ? 1 - base.mood : base.mood) as 0 | 1,
     ...(has('moon') ? { gravity: 0.55 } : {}),
-    medals: medalsFor(base, kit, ids),
   };
-  return { n, def, base, kit, craft, paint: pick(r, PAINTS).id, twists: ids.map((t) => TWISTS[t]) };
 }
 
-/**
- * What a day's combination is worth in time, measured by flying the autopilot over a year of them (a share of the event's
- * own gold, which is for the starting craft). The rest of the twists and loaners come out within a couple of percent.
- */
-const PAR = {
-  road: { skyline: 0.909, undercity: 0.901, 'halo-break': 0.916, terminator: 0.889, lumen: 0.912, fathom: 0.909, emberglass: 0.854, moonfall: 0.861 } as Record<string, number>,
-  craft: { nocturne: 0.942, sovereign: 0.944 } as Partial<Record<CraftId, number>>,
-  twist: { double: 0.96, wire: 0.95 } as Partial<Record<TwistId, number>>,
-  afterburn: 0.974,
-  /** Over the autopilot's best: gold is a good flight, not a perfect one. */
-  gold: 1.1, silver: 1.2, bronze: 1.42,
-} as const;
-
-function medalsFor(base: TrackDef, kit: Loadout, ids: readonly TwistId[]): TrackDef['medals'] {
-  let best = base.medals.gold * PAR.road[base.id] * (PAR.craft[kit.craft] ?? 1) * (kit.perk === 'afterburn' ? PAR.afterburn : 1);
-  for (const t of ids) best *= PAR.twist[t] ?? 1;
-  const half = (v: number) => Math.round(v * 2) / 2;
-  return { gold: half(best * PAR.gold), silver: half(best * PAR.silver), bronze: half(best * PAR.bronze) };
-}
+/** Kilometres for a medal: bronze, silver, gold. The same every day, so they're worth learning. */
+export const REACH = [5, 20, 50] as const;
+export const reachMedal = (metres: number): 0 | 1 | 2 | 3 => (metres >= REACH[2] * 1000 ? 3 : metres >= REACH[1] * 1000 ? 2 : metres >= REACH[0] * 1000 ? 1 : 0);
+/** 12.41 km */
+export const fmtKm = (metres: number) => `${(Math.floor(metres / 10) / 100).toFixed(2)} km`;
 
 // ------------------------------------------------------------------------------------------- what you did with it
 
-/** One day's flying: the best time and its medal, the first go, and how many goes it took. */
+/** One day's flying: the furthest you got (metres) and its medal, the first go, and how many goes you had. */
 export interface DayLog {
-  t: number;
+  d: number;
   m: 0 | 1 | 2 | 3;
   first: number;
   goes: number;
@@ -185,18 +151,18 @@ const back = (b: DailyBook, n: number): number => {
  */
 export const streakOf = (b: DailyBook, today: number): number => back(b, today + 1) || back(b, today) || back(b, today - 1);
 
-/** Writes down a finish for day `n` (the day it was started on). Says what was new about it. */
-export function logDay(b: DailyBook, n: number, time: number, medal: 0 | 1 | 2 | 3): { first: boolean; best: boolean; prev: number; prevMedal: 0 | 1 | 2 | 3 } {
+/** Writes down a go at day `n` (the day it was started on). Says what was new about it. */
+export function logDay(b: DailyBook, n: number, dist: number, medal: 0 | 1 | 2 | 3): { first: boolean; best: boolean; prev: number; prevMedal: 0 | 1 | 2 | 3 } {
   const old = b.log[n];
-  const best = !old || time < old.t;
-  b.log[n] = { t: best ? time : old.t, m: Math.max(old?.m ?? 0, medal) as DayLog['m'], first: old?.first ?? time, goes: (old?.goes ?? 0) + 1 };
+  const best = !old || dist > old.d;
+  b.log[n] = { d: best ? dist : old.d, m: Math.max(old?.m ?? 0, medal) as DayLog['m'], first: old?.first ?? dist, goes: (old?.goes ?? 0) + 1 };
   if (!old) {
     b.total++;
     b.best = Math.max(b.best, back(b, n));
     const days = Object.keys(b.log).map(Number).sort((x, y) => x - y);
     for (const d of days.slice(0, Math.max(0, days.length - KEEP))) if (d !== n) delete b.log[d];
   }
-  return { first: !old, best, prev: old?.t ?? 0, prevMedal: old?.m ?? 0 };
+  return { first: !old, best, prev: old?.d ?? 0, prevMedal: old?.m ?? 0 };
 }
 
 /** Monday to Sunday of the week `today` is in. */
@@ -212,9 +178,9 @@ export function shareText(b: DailyBook, n: number, today: number, link = ''): st
   if (!d) return '';
   const run = streakOf(b, today);
   return [
-    `CADETS Daily Run #${n}`,
-    `${fmtTime(d.t)}, ${MEDAL[d.m]}`,
-    d.goes > 1 ? `${d.goes} goes (first go ${fmtTime(d.first)})` : 'First go',
+    `CADETS Daily #${n}`,
+    `${fmtKm(d.d)}, ${MEDAL[d.m]}`,
+    d.goes > 1 ? `${d.goes} goes (first go ${fmtKm(d.first)})` : 'First go',
     ...(run > 1 ? [`${run} days in a row`] : []),
     ...(link ? [link] : []),
   ].join('\n');

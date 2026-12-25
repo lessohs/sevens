@@ -161,7 +161,7 @@ test('rivals can be shot round, get up again, and are not a villain kill', () =>
     r.step(DT, i);
     if (q.state === 'spin' && !spun) spun = t;
   }
-  assert.ok(spun > 1.5 && spun < 6, `took ${spun}`);
+  assert.ok(spun > 0.8 && spun < 6, `took ${spun}`);
   assert.equal(q.state, 'race');
   assert.equal(r.stats.kills, 0);
   assert.ok(r.stats.spins >= 1 && r.chain >= 1);

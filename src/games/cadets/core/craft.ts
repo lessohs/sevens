@@ -23,7 +23,7 @@ export interface CraftDef {
 export const CRAFT: readonly CraftDef[] = [
   { id: 'kestrel', name: 'KESTREL', maker: 'Academy issue', about: 'Honest, quick to answer, and has forgiven a thousand first-years.', cost: 0, rank: 0, speed: 1, accel: 1, grip: 1, shield: 1, power: 1 },
   { id: 'manta', name: 'MANTA', maker: 'Osei-Varga Works', about: 'A wing that learned to corner. Slides like it’s on glass and stops like it isn’t.', cost: 6000, rank: 1, speed: 0.99, accel: 1.12, grip: 1.2, shield: 0.9, power: 1 },
-  { id: 'halberd', name: 'HALBERD', maker: 'Brandt Orbital', about: 'A gun with somewhere to sit. Slow to turn, slow to die.', cost: 12000, rank: 3, speed: 0.985, accel: 0.92, grip: 0.9, shield: 1.45, power: 1.25 },
+  { id: 'halberd', name: 'HALBERD', maker: 'Brandt Orbital', about: 'A missile rack with somewhere to sit. Slow to turn, slow to die.', cost: 12000, rank: 3, speed: 0.985, accel: 0.92, grip: 0.9, shield: 1.45, power: 1.25 },
   { id: 'nocturne', name: 'NOCTURNE', maker: 'Maker unknown', about: 'Two engines, no lights, no paperwork. Fast enough that nobody has asked.', cost: 22000, rank: 5, speed: 1.05, accel: 1.1, grip: 1.05, shield: 0.8, power: 1.08 },
   { id: 'sovereign', name: 'SOVEREIGN', maker: 'The Academy, once', about: 'Built for the first cadet. Nobody has been good enough since.', cost: 42000, rank: 7, speed: 1.055, accel: 1.15, grip: 1.12, shield: 1.2, power: 1.2 },
 ];
@@ -41,6 +41,7 @@ export interface GunDef {
   homing: number;
   pierce: boolean;
 }
+/** Out of use while missiles are the only weapon (the owner, 24 Dec 2026): not sold and not fired, but what anybody bought is kept. */
 export const GUNS: readonly GunDef[] = [
   { id: 'pulse', name: 'PULSE REPEATER', about: 'Fast, true, loud.', cost: 0, rate: 9, dmg: 11, bolts: 1, speed: 460, homing: 7, pierce: false },
   { id: 'scatter', name: 'STARLING', about: 'Six bolts a pull. Get close.', cost: 5000, rate: 3.4, dmg: 7, bolts: 6, speed: 380, homing: 3.2, pierce: false },
@@ -56,7 +57,7 @@ export interface PerkDef {
 export const PERKS: readonly PerkDef[] = [
   { id: 'none', name: 'NONE', about: 'Just you.', cost: 0 },
   { id: 'magnet', name: 'CELL MAGNET', about: 'Cells come to you from twice as far.', cost: 2500 },
-  { id: 'deflector', name: 'MATADOR', about: 'Rolls last longer, and what you deflect hits three times as hard.', cost: 4000 },
+  { id: 'deflector', name: 'MATADOR', about: 'Rolls last longer, and what you send back hits three times as hard.', cost: 4000 },
   { id: 'afterburn', name: 'AFTERBURN', about: 'Boost burns a third slower.', cost: 5000 },
   { id: 'scavenger', name: 'SCAVENGER', about: 'Kills patch your shield and load a missile.', cost: 7000 },
   { id: 'showoff', name: 'SHOW-OFF', about: 'Near misses are worth double, and so is the overdrive they charge.', cost: 7000 },
@@ -72,7 +73,7 @@ export interface UpgradeDef {
 export const UPGRADES: readonly UpgradeDef[] = [
   { id: 'engine', name: 'ENGINE', about: 'Top speed and pick-up', cost: [1500, 4000, 9000, 18000] },
   { id: 'shield', name: 'SHIELD', about: 'Takes more, comes back faster', cost: [1200, 3200, 7500, 15000] },
-  { id: 'weapons', name: 'WEAPONS', about: 'Harder hits from every gun', cost: [1500, 4000, 9000, 18000] },
+  { id: 'weapons', name: 'WEAPONS', about: 'Every missile hits harder', cost: [1500, 4000, 9000, 18000] },
   { id: 'missiles', name: 'MISSILES', about: 'More in the rack, quicker to load', cost: [1200, 3200, 7500, 15000] },
   { id: 'overdrive', name: 'OVERDRIVE', about: 'Charges sooner, burns longer', cost: [1500, 4000, 9000, 18000] },
 ];
@@ -132,8 +133,8 @@ export function loadout(craft: CraftId, gun: GunId, perk: PerkId, lv: Levels): L
     shield: Math.round(100 * c.shield * (1 + lv.shield * 0.15)),
     regen: 9 * (1 + lv.shield * 0.2),
     power: c.power * (1 + lv.weapons * 0.14),
-    rack: 3 + Math.ceil(lv.missiles / 2),
-    reload: 8.5 * Math.pow(0.86, lv.missiles),
+    rack: 4 + Math.ceil(lv.missiles / 2),
+    reload: 0.66 * Math.pow(0.93, lv.missiles),
     overGain: 1 + lv.overdrive * 0.12,
     overTime: 6.5 + lv.overdrive * 0.6,
   };

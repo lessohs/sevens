@@ -9,7 +9,7 @@ const LANES = 17;
 const cost = new Float32Array(LANES);
 
 export function bot(run: Run, o: Input, skill = 1): Input {
-  o.hop = o.missile = o.over = o.streak = false;
+  o.hop = o.parry = o.over = o.streak = false;
   o.roll = 0;
   o.aimX = o.aimY = 0;
   const v = Math.max(80, run.v);
@@ -131,14 +131,12 @@ export function bot(run: Run, o: Input, skill = 1): Input {
   o.hop = hop && !run.air && run.y > 0;
   o.dive = dive && !(run.air && run.y > LOW_H + 1 && hop);
   if (run.air && run.y > BEAM_Y + 0.4 && !dive) o.dive = false;
-  o.fire = true;
+  o.fire = run.target !== 0;
   const sharp = Math.abs(run.track.curve(run.s + 25)) > 0.0019;
   o.brake = skill > 0.7 && sharp && Math.abs(run.vx) > 7 && !o.hop && run.driftT < 0.7 && run.boost < 80;
   o.boost = !sharp && run.boost > (run.boosting ? 4 : 45) && bestC < 30;
   o.over = run.over >= OVER.max && (run.nearestFoe() > 0 || !!run.field);
   o.streak = run.held >= 0 && (run.nearestFoe() > 0 || run.held === 1) && run.time % 1 < 0.02;
-  const tgt = run.target > 0 && run.target < 100 ? run.foes[run.target - 1] : null;
-  o.missile = !!tgt && tgt.id !== 'sidekick' && tgt.state === 'fight' && run.rack > 0 && run.lockT > 0.25 && run.time % 0.5 < 0.02;
   if (skill > 0.6 && shots && run.rollCool <= 0) o.roll = (goal > run.x ? 1 : -1) * (run.flip > 0.5 ? -1 : 1);
   return o;
 }

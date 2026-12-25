@@ -6,7 +6,7 @@ import { BEAM_Y, buildCourse, FIGHT_CLEAR, LOW_H } from '../src/games/cadets/cor
 import { CRAFT, loadout, NO_LEVELS, rankOf, RANKS } from '../src/games/cadets/core/craft.ts';
 import { fmtDelta, fmtTime } from '../src/games/cadets/core/math.ts';
 import {
-  bankRace, bankSurvival, buy, buyLevel, freshSave, ghostAt, ghostTime, medalFor, packGhost, parseSave, parseSettings, unlocked, unpackGhost,
+  bankDaily, bankRace, buy, buyLevel, freshSave, ghostAt, ghostTime, medalFor, packGhost, parseSave, parseSettings, unlocked, unpackGhost,
 } from '../src/games/cadets/core/save.ts';
 import { LEAD_IN, newFrame, STEP, Track } from '../src/games/cadets/core/track.ts';
 import { survivalStage, TRACKS, type TrackDef } from '../src/games/cadets/core/tracks.ts';
@@ -120,9 +120,9 @@ test('a finished race is banked once, properly', () => {
   assert.ok(c.record && c.newMedal && c.medal === 3);
   assert.equal(c.prev, run.time);
   assert.equal(s.runs, 3);
-  const v = bankSurvival(s, { dist: 5000, score: 9000, stage: 1, kills: 3 });
+  const v = bankDaily(s, 3, { dist: 5000, score: 9000, stage: 1, kills: 3 });
   assert.ok(v.record);
-  assert.ok(!bankSurvival(s, { dist: 4000, score: 100, stage: 0, kills: 0 }).record);
+  assert.ok(!bankDaily(s, 3, { dist: 4000, score: 100, stage: 0, kills: 0 }).record);
   assert.equal(s.survival.dist, 5000);
 });
 

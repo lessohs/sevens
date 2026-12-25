@@ -58,6 +58,11 @@ export class Action {
   private lastS = 0;
   private eye = new THREE.Vector3();
   private aura = 0;
+  /** The bubble: how much of it there is, and how hard it's just been hit. */
+  private glass = 0;
+  private pop = 0;
+  private gunI = 0;
+  private white = new THREE.Color('#ffffff');
   readonly rivals: RivalsView | null = null;
   private wing = 0;
   /** The stage's set pieces, run from here so they can throw sparks. */
@@ -194,20 +199,30 @@ export class Action {
     const v = this.v;
     const R = () => Math.random() * 2 - 1;
     switch (e.kind) {
-      case 'shot': {
+      case 'missile':
         this.along(run, run.s, run.v, v);
-        for (let i = 0; i < guns.length; i++) {
-          if (guns.length === 2 && run.gun.bolts === 1 && i !== e.b) continue;
-          p.copy(guns[i]).applyMatrix4(craftM);
-          P.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.07, 1.0, 1.5, glow.r * 2 + 1, glow.g * 2 + 1, glow.b * 2 + 1, 0);
-          P.add(FX.glow, p.x, p.y, p.z, v.x, v.y, v.z, 0.08, 1.6, 0.6, glow.r, glow.g, glow.b, 0);
-        }
-        this.flash(p, glow, 2.2, 0.06);
+        p.copy(guns[(this.gunI++ >> 0) % guns.length]).applyMatrix4(craftM);
+        P.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.08, 1.2, 1.8, 2.4, 1.7, 0.9, 0);
+        this.flash(p, '#ffb070', 5, 0.08);
+        this.kick(0.05);
+        break;
+      case 'bubble':
+        this.pop = 1;
+        this.kick(0.06);
+        break;
+      case 'parry': {
+        // It breaks on the glass: a ring, a spray of it, and white if you timed it.
+        this.along(run, run.s, run.v, v);
+        this.spot(run, run.s + clamp(e.s - run.s, 1, 7), run.x + clamp(e.x - run.x, -4, 4), e.y + 0.6, p);
+        const c = this.c.set(e.b ? '#fff4c8' : '#8fe6ff');
+        P.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.34, 2, e.b ? 15 : 10, c.r * 0.9, c.g * 0.9, c.b * 0.9, 0);
+        P.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.12, e.b ? 4.5 : 3, 2, c.r, c.g, c.b, 0);
+        for (let i = 0; i < (e.b ? 26 : 14); i++) P.add(FX.spark, p.x, p.y, p.z, v.x + R() * 46, v.y + R() * 34 + 10, v.z + R() * 46, 0.3 + Math.random() * 0.4, 0.22, 0.05, c.r * 1.4, c.g * 1.4, c.b * 1.4, 1.5);
+        this.flash(p, e.b ? '#fff0c0' : '#8fe6ff', e.b ? 34 : 18, 0.14);
+        this.kick(e.b ? 0.35 : 0.22);
+        this.pop = 1;
         break;
       }
-      case 'missile':
-        this.kick(0.16);
-        break;
       case 'hit': {
         this.spot(run, e.s, e.x, e.y, p);
         this.along(run, e.s, run.v * 0.86, v);
@@ -231,9 +246,11 @@ export class Action {
         this.spot(run, e.s, e.x, e.y, p);
         const c = e.id === 'mirror' ? '#ffa0e8' : e.id === 'shard' ? '#9fe8ff' : e.id === 'moon' ? '#c0a0ff' : e.id === 'clone' ? '#c8ff60' : '#ff8a40';
         this.along(run, e.s, run.v * 0.4, v);
-        P.burst(p, v, e.id === 'clone' ? 2.6 : e.id === 'mine' ? 3 : 4, c, this.dens, e.id !== 'clone');
+        // Broken on the bubble, it's right in front of the lens: small, or it's all you see.
+        const held = run.bubT > 0;
+        P.burst(p, v, held ? 1.2 : e.id === 'clone' ? 2.6 : e.id === 'mine' ? 3 : 4, c, held ? this.dens * 0.4 : this.dens, !held && e.id !== 'clone');
         if (e.id === 'shard' || e.id === 'mirror') for (let i = 0; i < 16 * this.dens; i++) P.add(FX.chunk, p.x + R() * 2, p.y + R() * 3, p.z + R() * 2, v.x + R() * 26, v.y + R() * 20 + 8, v.z + R() * 26, 0.7 + Math.random() * 0.5, 0.5, 0.2, 0.8, 1.1, 1.4, 0.6);
-        this.flash(p, c, 190, 0.22);
+        this.flash(p, c, held ? 26 : 190, 0.22);
         this.shock(p, 0.5);
         this.kick(0.18);
         break;
@@ -611,6 +628,16 @@ export class Action {
       this.c.set(run.overT > 0 ? '#c060ff' : run.rollT > 0 ? '#ffe9a0' : '#7fd8ff');
       this.props.bubble(this.m, this.c, this.aura * (run.overT > 0 ? 0.36 : run.rollT > 0 ? 0.6 : 0.24));
     }
+    // The bubble: snaps up, holds, and flares when something breaks on it.
+    this.pop = damp(this.pop, 0, 9, dt);
+    this.glass = damp(this.glass, run.bubT > 0 ? 1 : 0, run.bubT > 0 ? 40 : 14, dt);
+    if (this.glass > 0.02) {
+      const w = 0.7 + 0.3 * this.glass + this.pop * 0.22;
+      this.k.makeScale(4.1 * w, 2.7 * w, 4.9 * w);
+      this.m.copy(craftM).multiply(this.k);
+      this.c.set('#7fe4ff').lerp(this.white, this.pop * 0.6);
+      this.props.bubble(this.m, this.c, this.glass * (0.4 + this.pop * 0.3));
+    }
     this.beams.end();
     P.flush(time);
     this.motes.move(camV);
@@ -801,16 +828,14 @@ export class Action {
         }
         continue;
       }
-      const lance = run.gun.id === 'lance';
-      const l = lance ? 46 : b.side === 2 ? 14 : 10;
-      const back = Math.min(l, b.d - 3);
+      const back = Math.min(b.side === 2 ? 14 : 10, b.d - 3);
       if (back <= 0.5) continue;
       this.spot(run, s - back, b.x - (b.vx * back) / b.vd, b.y - (b.vy * back) / b.vd, this.q);
       if (b.side === 2) this.c.set('#ffe9a0');
       else if (b.color) this.c.set(b.color);
       else if (run.overT > 0) this.c.set('#d070ff');
       else this.c.copy(glow);
-      B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, lance ? 0.75 : run.gun.id === 'scatter' ? 0.24 : 0.36, this.c.r * 1.3, this.c.g * 1.3, this.c.b * 1.3);
+      B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, b.side === 2 ? 0.6 : 0.36, this.c.r * 1.3, this.c.g * 1.3, this.c.b * 1.3);
     }
   }
 

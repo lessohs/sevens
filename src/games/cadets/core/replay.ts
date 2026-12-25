@@ -16,7 +16,7 @@ export const TAPE = {
   every: 30,
 } as const;
 
-const F = { hop: 1, up: 2, dive: 4, fire: 8, missile: 16, boost: 32, brake: 64, over: 128, streak: 256, left: 512, right: 1024, stage: 2048 } as const;
+const F = { hop: 1, up: 2, dive: 4, fire: 8, parry: 16, boost: 32, brake: 64, over: 128, streak: 256, left: 512, right: 1024, stage: 2048 } as const;
 const STEER = 8192;
 const AIM = 256;
 
@@ -103,7 +103,7 @@ export class Tape {
   /** One step is about to be taken with this (trimmed) input. */
   push(run: Run, i: Input) {
     if (this.full) return;
-    const flags = (i.hop ? F.hop : 0) | (i.up ? F.up : 0) | (i.dive ? F.dive : 0) | (i.fire ? F.fire : 0) | (i.missile ? F.missile : 0) | (i.boost ? F.boost : 0) | (i.brake ? F.brake : 0) | (i.over ? F.over : 0) | (i.streak ? F.streak : 0) | (i.roll < 0 ? F.left : i.roll > 0 ? F.right : 0);
+    const flags = (i.hop ? F.hop : 0) | (i.up ? F.up : 0) | (i.dive ? F.dive : 0) | (i.fire ? F.fire : 0) | (i.parry ? F.parry : 0) | (i.boost ? F.boost : 0) | (i.brake ? F.brake : 0) | (i.over ? F.over : 0) | (i.streak ? F.streak : 0) | (i.roll < 0 ? F.left : i.roll > 0 ? F.right : 0);
     const st = Math.round(i.steer * STEER);
     const ax = Math.round(i.aimX * AIM);
     const ay = Math.round(i.aimY * AIM);
@@ -150,7 +150,7 @@ export class Tape {
     o.up = !!(f & F.up);
     o.dive = !!(f & F.dive);
     o.fire = !!(f & F.fire);
-    o.missile = !!(f & F.missile);
+    o.parry = !!(f & F.parry);
     o.boost = !!(f & F.boost);
     o.brake = !!(f & F.brake);
     o.over = !!(f & F.over);

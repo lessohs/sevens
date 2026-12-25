@@ -13,7 +13,7 @@ The owner is new to coding: explain things to him in plain language, without jar
 - `src/games/types.ts` (`GameChannel`, `GameApi`), `party.ts` (online rooms, client side), `src/client/pad.ts`
   (controllers): the contract with games, kept identical to Gambol's (michael-fourie/atrous) so games move between
   the two sites unchanged. Change them only if asked.
-- `src/server/`: the Worker. Only `/ws` (room sockets) and `/api/parties` run code; everything else is static files.
+- `src/server/`: the Worker. Only `/ws` (room sockets), `/api/parties` and `/api/crew` (friends' shared times, used by CADETS) run code; everything else is static files.
   `Directory` (one per game: codes, open rooms) and `PartyRoom` (one per room: roster + message relay) are SQLite
   Durable Objects. Keep server work small: on the free plan Worker requests are capped per day for the whole account.
 - `public/sevens/`: Sevens is a single self-contained page (plus `words.txt`), linked from the menu by

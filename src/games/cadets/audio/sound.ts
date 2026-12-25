@@ -4,7 +4,7 @@
 
 import { clamp } from '../core/math.ts';
 import type { Ev, Run } from '../core/run.ts';
-import { FLY } from '../core/run.ts';
+import { FLY, TEMPO } from '../core/run.ts';
 import { Music } from './music.ts';
 
 /** Sliders are 0..1; this curve makes halfway sound like half as loud. */
@@ -29,7 +29,8 @@ export class Sound {
   /** Browsers only allow sound after a tap or key: call from one. Safe to call again. */
   wake() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      // Not just 'suspended': after a phone call or the lock screen, iPhones say 'interrupted'.
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
       return;
     }
     let ctx: AudioContext;
@@ -80,8 +81,7 @@ export class Sound {
   }
   suspend(on: boolean) {
     if (!this.ctx) return;
-    if (on) void this.ctx.suspend();
-    else void this.ctx.resume();
+    (on ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
   }
   /** Ducks everything but the menu ticks while paused. */
   duck(on: boolean) {
@@ -294,17 +294,18 @@ export class Sound {
   private scene(id: string, what: number) {
     const wet = { wet: true };
     if (what === 1) {
-      // The sirens and the ground both start at once.
-      this.tone('sine', 34, 58, 5.5, 0.42, { attack: 3.6 });
-      this.hiss('lowpass', 120, 700, 1, 5.8, 0.42, { attack: 4.4 });
+      // The sirens and the ground both start at once. The rumbles last until it hits, however fast the game runs.
+      const k = 1 / TEMPO;
+      this.tone('sine', 34, 58, 5.5 * k, 0.42, { attack: 3.6 * k });
+      this.hiss('lowpass', 120, 700, 1, 5.8 * k, 0.42, { attack: 4.4 * k });
       if (id === 'leviathan') {
         this.tone('sine', 130, 72, 2.6, 0.3, { attack: 0.7, ...wet });
         this.tone('triangle', 196, 98, 3, 0.12, { at: 0.5, attack: 0.9, ...wet });
       } else if (id === 'colossus') {
         this.tone('sawtooth', 62, 38, 2.8, 0.26, { attack: 0.8, filter: 420, ...wet });
         this.tone('sawtooth', 94, 55, 2.4, 0.14, { at: 0.4, attack: 0.7, filter: 640, ...wet });
-      } else if (id === 'barrel') this.hiss('bandpass', 260, 900, 0.8, 5, 0.34, { attack: 3.4, ...wet });
-      else if (id === 'dreadnought' || id === 'moonstrike') this.tone('sawtooth', 300, 70, 6, 0.12, { attack: 2.4, filter: 900, ...wet });
+      } else if (id === 'barrel') this.hiss('bandpass', 260, 900, 0.8, 5 * k, 0.34, { attack: 3.4 * k, ...wet });
+      else if (id === 'dreadnought' || id === 'moonstrike') this.tone('sawtooth', 300, 70, 6 * k, 0.12, { attack: 2.4 * k, filter: 900, ...wet });
       else
         for (let i = 0; i < 3; i++) {
           // Steel under more load than it was ever meant to take.
@@ -338,23 +339,24 @@ export class Sound {
         this.boom(0.8);
         this.hiss('bandpass', 400, 4200, 1, 0.9, 0.25, { attack: 0.05 });
         break;
-      case 'shot':
-        if (run.gun.id === 'lance') {
-          this.tone('sawtooth', 1900, 140, 0.28, 0.2, { filter: 6000, wet: true });
-          this.hiss('highpass', 7000, 2500, 0.8, 0.16, 0.16);
-          this.tone('sine', 220, 50, 0.2, 0.32);
-        } else if (run.gun.id === 'scatter') {
-          this.hiss('bandpass', 2600, 500, 0.9, 0.16, 0.34);
-          this.tone('square', 520, 120, 0.12, 0.14, { filter: 3000 });
-        } else {
-          const p = 1 + (Math.random() - 0.5) * 0.08;
-          this.tone('sawtooth', 1350 * p, 260, 0.085, 0.085, { filter: 5200, pan: e.b ? 0.18 : -0.18 });
-          this.hiss('highpass', 6000, 3000, 0.7, 0.035, 0.07);
-        }
+      case 'missile': {
+        // The sound you'll hear most: a soft thump and a short rush, never quite the same twice.
+        const p = 1 + (Math.random() - 0.5) * 0.14;
+        this.hiss('bandpass', 700 * p, 2300 * p, 1.2, 0.3, 0.13, { attack: 0.012 });
+        this.tone('sine', 190 * p, 70, 0.12, 0.17);
+        this.tone('sawtooth', 150 * p, 380 * p, 0.22, 0.035, { filter: 1600 });
         break;
-      case 'missile':
-        this.hiss('bandpass', 500, 2600, 1.4, 0.55, 0.26, { attack: 0.02 });
-        this.tone('sawtooth', 140, 420, 0.4, 0.07, { filter: 1800 });
+      }
+      case 'bubble':
+        this.tone('sine', 240, 720, 0.16, 0.16, { attack: 0.01, wet: true });
+        this.hiss('bandpass', 900, 3400, 2, 0.22, 0.1, { attack: 0.02 });
+        break;
+      case 'parry':
+        // Glass that held. A perfect one rings.
+        this.tone('triangle', 1300, 2100, 0.18, 0.18, { wet: true });
+        this.hiss('highpass', 5200, 2600, 0.8, 0.12, 0.16);
+        this.tone('sine', 150, 55, 0.2, 0.26);
+        if (e.b) this.chord([84, 91, 96], 0.5, 0.055, 'triangle', 0.03);
         break;
       case 'empty':
         this.tone('square', 260, 220, 0.05, 0.07, { filter: 2000 });

@@ -40,9 +40,9 @@ export function install(app: App, q: URLSearchParams) {
       app.fly(def, solo);
       while ((app.mode as string) !== 'run') await new Promise((r) => setTimeout(r, 20));
     },
-    async survive() {
+    async daily(n?: number) {
       app.held = true;
-      app.survive();
+      app.flyDaily(n);
       while ((app.mode as string) !== 'run') await new Promise((r) => setTimeout(r, 20));
     },
     stage: survivalStage,
@@ -86,7 +86,7 @@ export function install(app: App, q: URLSearchParams) {
         if (app.mode === 'run') app.view.sync(app.run, dt);
         // Ripples age when drawn: keep them honest when nothing is.
         for (const q of (app.view.post as unknown as { shocks: { t: number }[] }).shocks) q.t += dt;
-        app.hud.frame(app.run, dt, app.view.rig.cam, (s, x, y, o) => app.view.spot(s, x, y, o), NaN, -1, app.run.tutorial);
+        app.hud.frame(app.run, dt, app.view.rig.cam, (s, x, y, o) => app.view.spot(s, x, y, o), NaN, '', [], app.run.tutorial);
       }
     },
     /** Exactly one frame. */

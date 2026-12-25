@@ -7,10 +7,10 @@ import { paintBanner } from './banner.ts';
 const channel: GameChannel = {
   id: 'cadets',
   title: 'CADETS',
-  tagline: 'Year 2500. Fly impossibly fast. Shoot down fallen heroes.',
+  tagline: 'Year 2500. One endless road a day, and your friends’ ghosts.',
   about:
-    'You’re a cadet at the flight academy, strapped to a repulsor racer that does fifteen hundred kilometres an hour. Thread eight tracks through four impossible worlds, hop, dive and barrel-roll through everything in the way, and shoot down the Exalted: heroes who freeze the road, tear it up, turn gravity over and walk between skyscrapers. Chase your own ghost for gold, see how far you last in Survival, and come back tomorrow: there’s a new Daily Run every day, the same for everyone.',
-  facts: ['1 player', '4 worlds, 8 tracks', '4 boss fights', 'Keys, mouse, controller, touch'],
+    'You’re a cadet at the flight academy, strapped to a repulsor racer that does fifteen hundred kilometres an hour. Every day there’s one endless road, the same for everyone: hop, dive and parry your way down it until it gets you, and see who got furthest. The rest is time trials: eight tracks through four impossible worlds, missiles for the fallen heroes in your way, and your friends’ ghosts flying beside you.',
+  facts: ['A new Daily every day', 'Race friends’ ghosts', '4 worlds, 8 tracks', '4 boss fights', 'Keys, mouse, controller, touch'],
   order: 1,
   banner: (canvas) => paintBanner(canvas),
   mount(root, api) {
