@@ -278,7 +278,7 @@ export class World {
       Q3.copy(Q1);
       Q1.slerp(Q2, rr);
       // Being thrown spins your head about, but whoever is doing it stays in sight.
-      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : 0.7, turned = Q1.angleTo(Q3);
+      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : p.st === 'down' || p.st === 'getup' ? 0.46 : 0.7, turned = Q1.angleTo(Q3);
       if (turned > most2) Q1.rotateTowards(Q3, turned - most2);
       if (cut) this.lookQ.copy(Q1); else Q1.copy(this.lookQ.rotateTowards(Q1, 20 * dt));
       const side = (this.velSide(prev, s, me)) * 0.012;
