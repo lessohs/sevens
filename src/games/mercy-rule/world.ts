@@ -60,6 +60,12 @@ export class World {
   /** How far you've turned your eyes from your opponent: up, and to the left. */
   private glance = { x: 0, y: 0 };
   private still = 9;
+  private glanced = { x: 0, y: 0 };
+  private spin = 0;
+  /** Where the eyes were last frame, and how far they moved in a sixtieth of a second. */
+  private stood = new THREE.Vector3();
+  private pace = new THREE.Vector3();
+  private goal = new THREE.Vector3();
   private push = new THREE.Vector3();
   private pushed = new THREE.Vector3();
   private slip = new THREE.Vector3();
@@ -117,6 +123,12 @@ export class World {
     this.relics.clear();
     // Every surface is prepared now, so nothing stutters the first time it's seen.
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
+    if (my !== this.casting) return;
+    // Weapons and shadows are only prepared by being drawn, so draw them all once where nobody sees.
+    const r = this.renderer, to = new THREE.WebGLRenderTarget(4, 4), put = this.relics.show(list);
+    r.setRenderTarget(to); r.shadowMap.autoUpdate = true;
+    r.render(this.stage.scene, this.cam);
+    r.setRenderTarget(null); to.dispose(); put();
     list.forEach((a, i) => a.onStep(() => this.onStep?.(i, a)));
   }
   onStep: ((who: number, a: Actor) => void) | null = null;
@@ -350,7 +362,26 @@ export class World {
       // Being thrown spins your head about, but whoever is doing it stays in sight.
       const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : p.st === 'down' || p.st === 'getup' ? 0.46 : 0.7, turned = Q1.angleTo(Q3);
       if (turned > most2) Q1.rotateTowards(Q3, turned - most2);
-      if (cut) this.lookQ.copy(Q1); else Q1.copy(this.lookQ.rotateTowards(Q1, (this.still < 0.1 ? 90 : 20) * dt));
+      // Your own hand on the mouse turns the view at once. Everything else that turns it builds up and dies away over a few frames, never in one.
+      if (cut) { this.lookQ.copy(Q1); this.spin = 0; }
+      else {
+        this.lookQ.premultiply(Q3.setFromAxisAngle(C.set(0, 1, 0), G.y - this.glanced.y)).multiply(Q3.setFromAxisAngle(C.set(1, 0, 0), G.x - this.glanced.x));
+        this.spin = Math.min(this.lookQ.angleTo(Q1) * (1 - Math.exp(-38 * dt)), (this.spin * 60 + 280 * dt) * dt, 20 * dt) / (60 * dt);
+        Q1.copy(this.lookQ.rotateTowards(Q1, this.spin * 60 * dt));
+      }
+      this.glanced.x = G.x; this.glanced.y = G.y;
+      // The same goes for being shoved about. (Stepping through the wall is meant to be sudden.)
+      const step = cut || this.goal.distanceTo(eye) > 0.9;
+      this.goal.copy(eye);
+      if (!step) {
+        const move = B.copy(eye).sub(this.stood), room = (0.03 + 0.09 * move.length()) * 60 * dt;
+        move.multiplyScalar(1 - Math.exp(-48 * dt));
+        const more = D.copy(move).sub(C.copy(this.pace).multiplyScalar(60 * dt));
+        if (move.length() > C.length() && more.length() > room) move.copy(C).add(more.setLength(room));
+        eye.copy(this.stood).add(move);
+      }
+      if (step) this.pace.set(0, 0, 0); else this.pace.copy(eye).sub(this.stood).divideScalar(60 * dt);
+      this.stood.copy(eye);
       const side = (this.velSide(prev, s, me)) * 0.012;
       Q3.setFromEuler(E.set(this.kick.x * 0.32, this.kick.y * 0.32, this.kick.z * 0.32 - side));
       cam.quaternion.copy(Q1).multiply(Q3);

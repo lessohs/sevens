@@ -144,6 +144,7 @@
 .mercy-rule .mr-end h2 { font-size: min(15vw, 24vh, 190px); } .mercy-rule .mr-end p { max-width: 30ch; color: var(--bone); font-size: clamp(19px, 3.4vh, 28px); line-height: 1.35; text-shadow: 0 1px 8px #000; }
 
 @media (max-width: 720px), (max-height: 460px) {
+  .mercy-rule .mr-pow.left { gap: 5px; } .mercy-rule .mr-pow.left .mr-slot { width: 38px; height: 38px; } .mercy-rule .mr-pow.left .mr-slot svg { inset: 6px; width: 26px; height: 26px; } .mercy-rule .mr-pow.left .mr-slot b { font-size: 20px; } .mercy-rule .mr-pow.left .mr-slot::after { font-size: 13px; }
   .mercy-rule .mr-hud { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left)); }
   .mercy-rule .mr-name { font-size: 17px; } .mercy-rule .mr-bar { height: 14px; } .mercy-rule .mr-clock { font-size: 34px; } .mercy-rule .mr-mid { min-width: 48px; } .mercy-rule .mr-roundn { display: none; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-top { gap: 8px; }
   .mercy-rule .mr-combo b { font-size: 64px; } .mercy-rule .mr-combo span { font-size: 16px; } .mercy-rule .mr-call { font-size: 28px; } .mercy-rule .mr-prompt { bottom: auto; top: 86px; font-size: 19px; } 

@@ -204,6 +204,15 @@ export class Relics {
     this.kits.set(ac, kit);
   }
 
+  /** Puts everything there is on show, and hands back a way to undo it. */
+  show(actors: Actor[]): () => void {
+    const was: [THREE.Object3D, boolean, boolean][] = [], on = (o: THREE.Object3D) => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.traverse((c) => { if (c !== o) was.push([c, c.visible, c.frustumCulled]); c.frustumCulled = false; }); };
+    for (const a of actors) { const k = this.kits.get(a)!; for (const h of k.arms) on(h.root); if (k.plate) on(k.plate); }
+    for (const s of this.slots) for (const o of [s.disc, s.beam, s.anchor, s.ball, s.blade]) on(o);
+    on(this.soul); on(this.flock);
+    return () => { for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } };
+  }
+
   /** Where weapon `n` ends, if it's out. */
   tip(ac: Actor, n: number, out: THREE.Vector3): boolean {
     const a = this.kits.get(ac)?.arms[n];
