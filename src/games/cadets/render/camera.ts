@@ -12,6 +12,15 @@ export const CAM = {
   tallBack: 5.5, tallHigh: 2.6,
 } as const;
 
+/** How far from the middle of the picture you can drift (1 is its edge): down, up, and to a side. It resists from `ease` of the way. */
+const KEEP = { down: 0.7, up: 0.46, side: 0.74, ease: 0.68 } as const;
+/** `v` as it is, up to `ease` of the limit; past that it only ever approaches it. */
+const hold = (v: number, most: number) => {
+  const a = Math.abs(v);
+  const from = most * KEEP.ease;
+  return a <= from ? v : Math.sign(v) * (most - (most - from) * Math.exp(-(a - from) / (most - from)));
+};
+
 export class Rig {
   readonly cam = new THREE.PerspectiveCamera(CAM.fov, 1, 0.3, 9000);
   /** How hard things are shaking (0..1+), decays by itself. */
@@ -22,6 +31,7 @@ export class Rig {
   private back: number = CAM.back;
   private fov: number = CAM.fov;
   private lean = 0;
+  private fall = 0;
   private f = newFrame();
   private g = newFrame();
   private p = new THREE.Vector3();
@@ -32,6 +42,7 @@ export class Rig {
   /** 0 for anyone who asked for less motion. */
   scale0 = 1;
   private v = new THREE.Vector3();
+  private q = new THREE.Quaternion();
   orbit = 0;
 
   private at = new THREE.Vector3();
@@ -49,7 +60,7 @@ export class Rig {
     this.x = run.x * 0.7;
     this.y = 3;
     this.shake = 0;
-    this.lean = 0;
+    this.lean = this.fall = 0;
     this.back = CAM.back;
   }
 
@@ -68,7 +79,8 @@ export class Rig {
     this.lean = damp(this.lean, run.bank * 0.16 + run.vx * 0.0012, 7, dt);
 
     const intro = run.state === 'intro' ? smooth(clamp(run.introT / Math.max(0.1, run.introLen - 0.5), 0, 1)) : 1;
-    const wreck = run.wreckT > 0 || run.state === 'dead' ? 1 : 0;
+    // Eased, so a wreck pulls the camera back rather than cutting to it.
+    const wreck = (this.fall = damp(this.fall, run.wreckT > 0 || run.state === 'dead' ? 1 : 0, 6, dt));
     const end = run.state === 'finish' ? smooth(clamp(run.endT / 2.2, 0, 1)) : 0;
     let along = -this.back;
     let side = this.x;
@@ -86,10 +98,10 @@ export class Rig {
       side = lerp(side, this.x + 9, end);
       high = lerp(high, 2.4, end);
     }
-    if (wreck) {
-      along -= 4;
-      high += 2.5;
-      side += Math.sin(this.time * 0.8) * 3;
+    if (wreck > 0.001) {
+      along -= 4 * wreck;
+      high += 2.5 * wreck;
+      side += Math.sin(this.time * 0.8) * 3 * wreck;
     }
     run.track.frame(run.s + along, this.f);
     const f = this.f;
@@ -114,11 +126,28 @@ export class Rig {
     cam.position.copy(this.p);
     cam.up.copy(this.u);
     cam.lookAt(this.t);
+    if (end < 1) this.keep(run, smooth(intro) * intro * (1 - end));
     cam.rotateZ(-roll + smooth(run.flip) * Math.PI);
     this.shakeIt(dt, fast * 0.05 + (run.overT > 0 ? 0.06 : 0) + (run.scraping ? 0.14 : 0));
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
+  }
+
+  /** Whatever there is to look at, you stay in the picture: a glance up at a villain or a long jump stops short of losing you. */
+  private keep(run: Run, k: number) {
+    if (k <= 0) return;
+    const cam = this.cam;
+    const f = run.track.frame(run.s, this.g);
+    const v = this.v.set(f.px + f.rx * run.x + f.ux * run.y, f.py + f.ry * run.x + f.uy * run.y, f.pz + f.rz * run.x + f.uz * run.y);
+    v.sub(cam.position).applyQuaternion(this.q.copy(cam.quaternion).invert());
+    if (v.z > -1) return;
+    const tall = Math.tan((this.fov * Math.PI) / 360);
+    const wide = tall * cam.aspect;
+    const y = v.y / -v.z;
+    const x = v.x / -v.z;
+    cam.rotateX((Math.atan(y) - Math.atan(hold(y / tall, y < 0 ? KEEP.down : KEEP.up) * tall)) * k);
+    cam.rotateY((Math.atan(hold(x / wide, KEEP.side) * wide) - Math.atan(x)) * k);
   }
 
   private shakeIt(dt: number, hum: number) {

@@ -127,8 +127,8 @@ export class Particles {
   burst(p: THREE.Vector3, v: THREE.Vector3, size: number, color: THREE.ColorRepresentation, density = 1, chunks = true, hang = 1) {
     const c = this.c.set(color);
     const R = () => Math.random() * 2 - 1;
-    this.add(FX.glow, p.x, p.y, p.z, v.x, v.y, v.z, 0.26, size * 2.6, size * 1.1, 2.6, 1.7, 0.9, 0.8 * hang);
-    this.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.22, size * 4.6, size * 2, c.r * 2 + 1, c.g * 2 + 1, c.b * 2 + 1, 0.8 * hang);
+    this.add(FX.glow, p.x, p.y, p.z, v.x, v.y, v.z, 0.24, size * 2.4, size * 1.1, 1.5, 0.95, 0.5, 0.8 * hang);
+    this.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.17, size * 4.2, size * 1.8, c.r * 1.3 + 0.45, c.g * 1.3 + 0.45, c.b * 1.3 + 0.45, 0.8 * hang);
     this.add(FX.ring, p.x, p.y, p.z, v.x, v.y, v.z, 0.42, size * 0.5, size * 4.4, c.r + 0.35, c.g + 0.3, c.b + 0.25, 0.8 * hang);
     const n = Math.round(7 * density);
     for (let i = 0; i < n; i++) this.add(FX.fire, p.x + R() * size * 0.5, p.y + R() * size * 0.5, p.z + R() * size * 0.5, v.x * (1 - 0.2 * hang) + R() * size * 3.2, v.y * (1 - 0.2 * hang) + R() * size * 3.2, v.z * (1 - 0.2 * hang) + R() * size * 3.2, 0.5 + Math.random() * 0.55, size * 0.35, size * (0.9 + Math.random() * 0.8), 1.15 + c.r * 0.3, 0.42 + c.g * 0.22, 0.1 + c.b * 0.2, 1.6 * hang);

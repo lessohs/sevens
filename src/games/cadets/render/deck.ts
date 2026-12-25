@@ -67,16 +67,18 @@ export class Deck {
       declF: `varying vec4 vTrk;\n#define STYLE ${STYLE[style]}`,
       vert: 'vTrk = aTrk;',
       frag: DECK,
+      calm: true,
     });
-    this.build();
   }
 
-  private build() {
+  /** Lays the road a slab at a time, so whoever asks can draw frames in between. */
+  *build(): Generator<void, void, void> {
     const f = newFrame();
     const P = PROFILE.length;
     const cols = P * 2;
     const n = this.track.n;
     for (let a = 0; a < n - 1; a += SLAB) {
+      if (a) yield;
       const b = Math.min(n - 1, a + SLAB);
       const rows = b - a + 1;
       const pos = new Float32Array(rows * cols * 3);

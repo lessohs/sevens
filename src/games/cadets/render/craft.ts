@@ -336,17 +336,20 @@ export class CraftView {
   private brake = 0;
 
   private mats: Materials;
+  /** A ghost's strength, 0..1: it thins out as it comes near enough to hide the road. */
+  readonly fade = { value: 1 };
 
-  constructor(id: CraftId, all: Materials, shared: Shared, paint: string, ghost = false) {
+  constructor(id: CraftId, all: Materials, shared: Shared, paint: string, ghost: THREE.ColorRepresentation | null = null) {
     const mats = (this.mats = all.fork());
     this.shape = craftShape(id);
     const { geo, pivots, jets } = this.shape;
     this.mat = mats.uber({
       paint: this.paint, panel: 4.4, rim: 0.55, env: 1.35, key2: ghost ? 0 : 0.16, key: ghost ? 'ghost' : 'craft',
-      transparent: ghost,
-      uniforms: { uOver: { value: 0 }, uWear: { value: 0 }, uFresh: { value: 0 } },
+      transparent: !!ghost,
+      uniforms: { uOver: { value: 0 }, uWear: { value: 0 }, uFresh: { value: 0 }, uGhost: { value: new THREE.Color(ghost ?? '#ffffff') }, uFade: this.fade },
       frag: ghost
-        ? 'diffuseColor.rgb *= .2; totalEmissiveRadiance = vec3(.25, .75, 1.) * (.18 + .9 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.)) * (.75 + .25 * sin(vWP.y * 60. - uTime * 9.)); diffuseColor.a = .42;'
+        ? // Whoever's colour it is, all the way through: dark glass in the middle, light at the edges, lines running along it.
+          'float gF = pow(1. - abs(dot(normal, normalize(vViewPosition))), 1.6); float gL = .82 + .18 * sin(vObj.z * 9. - uTime * 14.); diffuseColor.rgb = uGhost * .12; metalnessFactor = 0.; roughnessFactor = 1.; totalEmissiveRadiance = uGhost * (.72 + 2.2 * gF) * gL; diffuseColor.a = (.6 + .4 * gF) * uFade;'
         : `if (uWear > .01) { // Burnt where it's been hit: soot, bare metal round it, and embers in the edge while it's fresh.
             float b = vn3(vObj * 1.35 + 3.) * .62 + vn3(vObj * 4.6) * .38, k = .96 - uWear * .42; b += (vn3(vObj * vec3(22., 22., 7.)) - .5) * .1; float so = smoothstep(k - .09, k + .06, b), rim = smoothstep(.035, .0, abs(b - k)) * step(.05, uWear);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .33, .32), rim * .8); diffuseColor.rgb *= 1. - .93 * so; roughnessFactor = mix(roughnessFactor, .92, so); metalnessFactor = mix(metalnessFactor, .3, so);
@@ -354,10 +357,6 @@ export class CraftView {
           ` +
           'totalEmissiveRadiance += uOver * mix(vec3(.6, .2, 1.4), vec3(1.6, .5, 1.2), .5 + .5 * sin(vObj.z * 2.4 - uTime * 14.)) * (.06 + pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.5) * 1.2);',
     });
-    if (ghost) {
-      this.mat.blending = THREE.AdditiveBlending;
-      this.mat.depthWrite = false;
-    }
     this.mesh = new THREE.SkinnedMesh(geo, this.mat);
     for (let i = 0; i < BONES; i++) {
       const b = new THREE.Bone();
@@ -395,7 +394,7 @@ export class CraftView {
     pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     pg.setAttribute('aJet', new THREE.Float32BufferAttribute(jet, 3));
     pg.setAttribute('aSize', new THREE.Float32BufferAttribute(size, 2));
-    this.plumeMat = new THREE.ShaderMaterial({ vertexShader: PLUME_V, fragmentShader: PLUME_F, uniforms: { uLen: { value: 1 }, uPow: { value: ghost ? 0.4 : 1 }, uTime2: shared.uTime, uCol: { value: this.paint.glow } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    this.plumeMat = new THREE.ShaderMaterial({ vertexShader: PLUME_V, fragmentShader: PLUME_F, uniforms: { uLen: { value: 1 }, uPow: { value: ghost ? 1.5 : 1 }, uTime2: shared.uTime, uCol: { value: ghost ? new THREE.Color(ghost) : this.paint.glow } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     this.plume = new THREE.Mesh(pg, this.plumeMat);
     this.plume.frustumCulled = false;
     this.root.add(this.plume);

@@ -104,7 +104,7 @@ function stageOf(seed: number, k: number, ids: readonly TwistId[]): TrackDef {
   return {
     ...base,
     id: 'daily',
-    name: `STRETCH ${k + 1}`,
+    name: `WORLD ${k + 1}`,
     place: 'The Daily',
     segs: base.segs.map((g) => ({ ...g, ...(g.turn ? { turn: g.turn * flip } : {}), ...(g.loop ? { loop: g.loop * flip } : {}), ...(g.cork ? { cork: g.cork * flip } : {}), ...(g.fork ? { fork: g.fork * flip } : {}) })),
     fights: has('double') ? base.fights.map((f) => ({ at: f.at, foes: f.foes.flatMap((id) => (id === 'sidekick' ? [id] : [id, id])) })) : base.fights,

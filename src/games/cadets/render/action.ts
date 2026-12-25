@@ -202,7 +202,7 @@ export class Action {
       case 'missile':
         this.along(run, run.s, run.v, v);
         p.copy(guns[(this.gunI++ >> 0) % guns.length]).applyMatrix4(craftM);
-        P.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.08, 1.2, 1.8, 2.4, 1.7, 0.9, 0);
+        P.add(FX.star, p.x, p.y, p.z, v.x, v.y, v.z, 0.07, 0.9, 1.4, 1.5, 1.05, 0.55, 0);
         this.flash(p, '#ffb070', 5, 0.08);
         this.kick(0.05);
         break;
@@ -238,8 +238,10 @@ export class Action {
         const back = e.id === 'throw' ? 0.6 : 0.7;
         this.spot(run, e.s, e.x, e.y, p);
         this.along(run, e.s, run.v * back, v);
-        P.burst(p, v, 1.4 + e.a * 4, e.id === 'missile' ? '#ffb060' : '#ff8a5a', this.dens * (0.4 + e.a * 0.5), false);
-        this.flash(p, '#ffb070', 160 * e.a, 0.2);
+        // Yours come four a second, straight ahead: small enough to see the road through.
+        const mine = e.id === 'missile';
+        P.burst(p, v, mine ? 1.1 + e.a * 1.7 : 1.4 + e.a * 4, mine ? '#ff9a48' : '#ff8a5a', this.dens * (mine ? 0.45 : 0.4 + e.a * 0.5), false);
+        this.flash(p, '#ffb070', (mine ? 55 : 160) * e.a, 0.2);
         break;
       }
       case 'pop': {
@@ -261,9 +263,9 @@ export class Action {
         const def = boss ? BOSSES[e.id as 'aureon'] : FOES[e.id as 'volta'];
         this.spot(run, e.s, e.x, e.y, p);
         this.along(run, e.s, run.v * 0.9, v);
-        const size = boss ? 17 : e.id === 'sidekick' ? 4.2 : 8.5;
+        const size = boss ? 17 : e.id === 'sidekick' ? 3 : 8.5;
         P.burst(p, v, size, def.color, this.dens * (boss ? 2 : 1.2), true, 0.3);
-        this.flash(p, def.color, boss ? 1100 : 280, boss ? 0.9 : 0.4);
+        this.flash(p, def.color, boss ? 1100 : e.id === 'sidekick' ? 90 : 280, boss ? 0.9 : 0.4);
         this.shock(p, boss ? 2.4 : e.id === 'sidekick' ? 0.7 : 1.3);
         this.kick(boss ? 1.2 : e.id === 'sidekick' ? 0.22 : 0.55);
         this.feel.flash = Math.max(this.feel.flash, boss ? 0.6 : e.id === 'sidekick' ? 0.04 : 0.14);
@@ -819,12 +821,12 @@ export class Action {
       }
       if (b.missile) {
         this.spot(run, s - 3.2, b.x - (b.vx * 3.2) / b.vd, b.y - (b.vy * 3.2) / b.vd, this.q);
-        B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, 0.55, 1.6, 0.9, 0.4);
+        B.add(BEAM.bolt, this.q.x, this.q.y, this.q.z, this.p.x, this.p.y, this.p.z, 0.42, 1.1, 0.6, 0.26);
         this.along(run, s, run.v * 0.9 + b.vd * 0.35, this.v);
         const n = dt > 0 ? 1 : 0;
         for (let i = 0; i < n; i++) {
-          this.parts.add(FX.fire, this.q.x, this.q.y, this.q.z, this.v.x, this.v.y, this.v.z, 0.34, 0.35, 1.05, 1.3, 0.6, 0.25, 1);
-          this.parts.add(FX.smoke, this.q.x, this.q.y, this.q.z, this.v.x * 0.9, this.v.y * 0.9, this.v.z * 0.9, 0.7, 0.4, 1.7, 0.4, 0.38, 0.42, 1);
+          this.parts.add(FX.fire, this.q.x, this.q.y, this.q.z, this.v.x, this.v.y, this.v.z, 0.2, 0.24, 0.55, 0.34, 0.14, 0.05, 1);
+          this.parts.add(FX.smoke, this.q.x, this.q.y, this.q.z, this.v.x * 0.9, this.v.y * 0.9, this.v.z * 0.9, 0.5, 0.3, 1.2, 0.2, 0.19, 0.22, 1);
         }
         continue;
       }

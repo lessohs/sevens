@@ -36,6 +36,8 @@ export interface UberOpts {
   uniforms?: Record<string, THREE.IUniform>;
   /** How much of the haze it gets (1 all): less for whatever you have to see coming from a long way off. */
   haze?: number;
+  /** Holds reflections of the sun to what an eye can look at: for whatever you have to read things against. */
+  calm?: boolean;
   key?: string;
   transparent?: boolean;
 }
@@ -79,6 +81,7 @@ export class Materials {
       o.field ? '#define FIELD' : '',
       o.dust ? '#define DUST' : '',
       o.beds ? '#define BEDS' : '',
+      o.calm ? '#define CALM' : '',
     ].join('\n');
     m.customProgramCacheKey = () => `cadets-uber|${defs}|${o.key ?? ''}|${o.haze ?? ''}|${o.vert ?? ''}|${o.frag ?? ''}`;
     m.onBeforeCompile = (sh) => {
@@ -193,6 +196,10 @@ export class Materials {
               vec3 f0 = mix(vec3(.04), diffuseColor.rgb, metalnessFactor); f0 += (1. - rr) * (1. - f0) * pow(1. - cNV, 4.) * .6;
               outgoingLight += (diffuseColor.rgb * (1. - metalnessFactor) * amb + f0 * mix(sharp, amb, rr)) * uEnvK * (1. - cCavity * .5);
             }
+            #endif
+            #ifdef CALM
+            { vec3 sp = reflectedLight.directSpecular; float l = max(sp.r, max(sp.g, sp.b)), k = .34, top = .85;
+              if (l > k) outgoingLight -= sp * (1. - (k + (top - k) * (1. - exp((k - l) / (top - k)))) / l); }
             #endif
             outgoingLight += diffuseColor.rgb * uKey * (.25 + .75 * cNV * cNV);
             outgoingLight += uFlash * vec3(1.6, 1.5, 1.3) * (.35 + pow(1. - cNV, 2.));

@@ -1,7 +1,7 @@
 // Your crew: friends who share a code, their best times and how far they got on the Daily, and recordings of their runs to
 // race. Everything here can fail (no signal, no crew) without the game noticing: times wait in the save and go up next time.
 
-import { cleanName, isBoard, isCrewCode, isPlayerId, isPlayerKey, type CrewInfo } from '../../shared/crew.ts';
+import { beats, cleanName, isBoard, isCrewCode, isPlayerId, isPlayerKey, type CrewInfo } from '../../shared/crew.ts';
 import { packGhost, unpackGhost, type Ghost } from './core/save.ts';
 
 const KEY = 'cadets:crew';
@@ -24,6 +24,8 @@ export class Crew {
   private id = made(8);
   private key = made(24);
   private ghosts = new Map<string, Ghost>();
+  /** Your own bests, so your line is right even before the server has heard. */
+  private own = new Map<string, number>();
   /** Told whenever what's known about the crew has changed. */
   onChange: () => void = () => {};
 
@@ -108,11 +110,13 @@ export class Crew {
   /** Puts up anything better than what's on the board. `mine` is every best this browser holds. */
   async post(mine: { board: string; v: number; ghost: Ghost | null }[]): Promise<void> {
     if (!this.code) return;
+    for (const m of mine) this.own.set(m.board, m.v);
+    this.onChange();
     try {
       if (!this.info) await this.refresh();
       for (const m of mine) {
         const up = this.info?.boards[m.board]?.find((r) => r.id === this.id);
-        if (!isBoard(m.board) || !(m.v > 0) || (up && (m.board.startsWith('day-') ? up.v >= m.v : up.v <= m.v))) continue;
+        if (!isBoard(m.board) || !(m.v > 0) || (up && !beats(m.board, m.v, up.v))) continue;
         await this.took(await this.act('score', { board: m.board, v: m.v, ghost: m.ghost ? packGhost(m.ghost) : undefined }));
       }
     } catch {
@@ -122,8 +126,13 @@ export class Crew {
 
   /** A board, best first. */
   board(b: string): Mate[] {
+    if (!this.code) return [];
     const names = new Map(this.info?.members.map((m) => [m.id, m.name]));
-    return (this.info?.boards[b] ?? []).map((r) => ({ id: r.id, name: names.get(r.id) ?? 'PILOT', v: r.v, you: r.id === this.id, ghost: r.ghost }));
+    const rows = (this.info?.boards[b] ?? []).map((r) => ({ id: r.id, name: names.get(r.id) ?? 'PILOT', v: r.v, you: r.id === this.id, ghost: r.ghost }));
+    const own = this.own.get(b);
+    const up = rows.find((r) => r.you);
+    if (!own || (up && !beats(b, own, up.v))) return rows;
+    return [...rows.filter((r) => !r.you), { id: this.id, name: this.name || 'PILOT', v: own, you: true, ghost: false }].sort((x, y) => (beats(b, x.v, y.v) ? -1 : 1));
   }
   isYou(id: string): boolean {
     return id === this.id;

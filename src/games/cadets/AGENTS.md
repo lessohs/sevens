@@ -45,6 +45,9 @@ the view, `action`. Nothing in `Run.step` or a frame should allocate.
   (`App.draw`) and in replays. **Anything new that moves goes in `Glide.each`**, or it will shudder against the rest. Nothing may read the leaned values into the rules.
 - Nothing is built or sent to the graphics card mid-race: `View.whole` draws one triangle of everything behind the loading card (and in Survival's white-out).
   Whatever a race can show must be in the stage's or the action's group by then.
+- The Daily's next world is made inside the warp: `makeStage` in steps of a few milliseconds (keep new work behind a `yield`), then `View.prepare` makes
+  its shaders and its villains. `View.show` swaps them in at full white and keeps the old world until `prime` has drawn the new one, because the shaders
+  they share would otherwise all be rebuilt with the screen frozen. The tunnel replaces the old world only once the screen is white.
 - `TEMPO` in `core/run.ts` is how fast the whole game runs (the owner found full speed far too fast, 24 Dec 2026). Turn that, not the speeds in `FLY`: the courses,
   medals and saved times are all built on those. The race clock runs at the same tempo.
 - In the HUD, move things with `transform`/`translate`, never `left`/`width`.
@@ -80,6 +83,9 @@ The owner played it and found obstacles too hard to dodge, so this matters: keep
 - Boards are named after tracks (seconds, with a packed ghost) and `day-N` (metres, last seven days kept). `App.share` sends whatever is better than the
   board has: after a run, on opening the game, and on joining. If it fails, it goes up next time. Nothing in the game ever waits on the server for long.
 - Up to three friends' ghosts fly in a time trial (`App.gather`): the ones just quicker than you first. `target` is who the gap is measured against.
+- A ghost is solid light in its owner's colour (`CraftView`'s `ghost`), a little larger with distance, thinner as you near it (`fade`). Name tags step
+  aside for each other and dim under whatever you're aiming at.
+- Your own line on a board comes from the save (`Crew.own`), so it's right before the server answers, or without it.
 
 ## Racing the class (resting)
 
@@ -181,6 +187,8 @@ Speeds are m/s; the HUD multiplies by `KPH`.
 - `fx.ts`: `burst` is any explosion, `wreckage` what a big kill leaves (blasts in sequence, burning pieces). The last argument of `add`
   is a delay. Explosions stack up fast at 200 m/s: when several go off together, make each one small.
 - There's one lamp (`Action.flash`). It dims itself near the camera and won't leave a fading blast for a muzzle flash.
+- The camera may glance at anything, but `keep` (`camera.ts`) never lets the craft leave the picture.
+- `materials.uber({ calm: true })` caps the sun's glare. The road uses it: a white-hot road hides what's on it.
 - Your craft shows its shield (`CraftView.wear`, `Action.damage`).
 - A villain's entrance over your head is only drawn: in the rules they start far up the road and can't be hit yet.
 

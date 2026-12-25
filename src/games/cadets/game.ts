@@ -373,7 +373,7 @@ export class App implements Host {
   private setChasers(list: Chase[]) {
     this.chasers = list;
     this.poses = list.map(() => null);
-    this.view.setGhosts(list.map((c) => c.ghost));
+    this.view.setGhosts(list.map((c) => ({ craft: c.ghost.craft, paint: c.ghost.paint, color: c.color })));
     // Measured against whoever is next to beat: the slowest friend who's quicker than you, or your own best.
     const best = list.find((c) => c.mine)?.v ?? Infinity;
     const quicker = list.filter((c) => !c.mine && c.v < best).sort((a, b) => b.v - a.v);
@@ -410,14 +410,15 @@ export class App implements Host {
     if (!this.view.pinned && this.tier() !== this.view.tier) this.view.setTier(this.tier());
     const gen = this.view.build(def, run.track);
     let step = gen.next();
-    while (!step.done) {
+    for (let from = performance.now(); !step.done; step = gen.next()) {
+      if (performance.now() - from < 14) continue;
       this.menus.progress(step.value * 0.7);
       await rest(0);
       if (stale()) {
         gen.return(undefined as never);
         return;
       }
-      step = gen.next();
+      from = performance.now();
     }
     this.view.show(step.value);
     const ride = this.ride();
@@ -758,14 +759,16 @@ export class App implements Host {
       const def = dailyStage(this.day!, run.stage + 1);
       const track = new Track(def.segs);
       this.nextStage = { gen: this.view.build(def, track), def, track, stage: null, ready: false, t: 0 };
-      this.view.setWarp(true);
     }
     const n = this.nextStage;
+    const at = n.t;
     n.t += dt;
     const w = this.view.post.feel;
     // Fly into white, a tunnel of light while the next world goes up, and out through white again.
-    if (n.t < 0.35) w.white = smooth(n.t / 0.35);
+    if (n.t < 0.3) w.white = Math.max(w.white, smooth(Math.min(1, n.t / 0.13)));
     else if (!n.ready || n.t < 2.6) w.white = damp(w.white, 0, 4, dt);
+    // The tunnel takes the old world's place only once nobody can see it happen.
+    if (at < 0.15 && n.t >= 0.15) this.view.setWarp(true);
     if (n.t > 0.35 && !n.stage) {
       const until = performance.now() + 7;
       let s = n.gen.next();
@@ -796,6 +799,7 @@ export class App implements Host {
     if (!this.nextStage) return;
     this.nextStage.gen.return(undefined as never);
     this.nextStage.stage?.dispose();
+    this.view.drop();
     this.nextStage = null;
     this.view.setWarp(false);
   }

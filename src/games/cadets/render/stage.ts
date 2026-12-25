@@ -54,11 +54,13 @@ export function* makeStage(renderer: THREE.WebGLRenderer, all: Materials, shared
     if (!(f.mat as THREE.Material).transparent) f.mesh.renderOrder = -60 + i;
   });
   const deck = new Deck(track, mats, m.deck, m.strip[0], m.strip[1]);
+  for (const lay = deck.build(); !lay.next().done; ) yield 0.87;
   for (const m of deck.group.children) m.renderOrder = -80;
   group.add(deck.group);
   yield 0.9;
   const sky = new Sky(shared, def.world, def.mood);
   group.add(sky.mesh);
+  yield 0.95;
   // The reflections are baked with this world's colours, then whoever is on screen gets theirs back.
   const keep = applyMood(shared, null, null, world);
   const env = sky.bake(renderer);
