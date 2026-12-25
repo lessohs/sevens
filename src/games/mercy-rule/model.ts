@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { type Maps, type SkinState, cordMaterial, eyeMaterial, gearMaterial, hairMaterial, lashMaterial, skinMaterial, skinState } from './looks.ts';
+import { file, retry } from './retry.ts';
 import type { FighterId } from './roster.ts';
 
 const files = import.meta.glob<string>('./assets/fighters/*', { query: '?url', import: 'default', eager: true });
@@ -19,7 +20,7 @@ export const textureLimit = (n: number) => { limit = n; };
 function tex(name: string, srgb: boolean): Promise<THREE.Texture | undefined> {
   const u = url(name);
   if (!u) return Promise.resolve(undefined);
-  return images.loadAsync(u).then((t) => {
+  return retry(() => images.loadAsync(u)).then((t) => {
     const im = t.image as HTMLImageElement, k = limit / Math.max(im.width, im.height);
     if (k < 1) {
       const c = document.createElement('canvas');
@@ -60,7 +61,7 @@ async function lods(id: FighterId): Promise<Lod[]> {
   const u = url(`${id}.lod`);
   if (!u) return [];
   try {
-    const b = await (await fetch(u)).arrayBuffer(), n = new DataView(b).getUint32(0, true);
+    const b = await file(u), n = new DataView(b).getUint32(0, true);
     const parts = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as [string, number, number, number, number, number][];
     const list = (at: number, len: number) => new THREE.BufferAttribute(new Uint16Array(b, 4 + n + at * 2, len), 1);
     return parts.map(([mat, count, a, an, s, sn]) => ({ mat, count, low: list(a, an), shade: list(s, sn) }));
@@ -78,7 +79,7 @@ const SMALL = /^(eye_|teeth|tongue|lash|bead)/;
 
 export async function loadModel(id: FighterId): Promise<Model> {
   const state = skinState();
-  const [gltf, light, head, arms, body, gear, dmg] = await Promise.all([loader.loadAsync(url(`${id}.glb`)), lods(id), maps(`${id}_head`), maps(`${id}_arms`), maps(`${id}_body`), maps(`${id}_gear`), tex(`${id}_dmg.webp`, false)]);
+  const [gltf, light, head, arms, body, gear, dmg] = await Promise.all([retry(() => loader.loadAsync(url(`${id}.glb`))), lods(id), maps(`${id}_head`), maps(`${id}_arms`), maps(`${id}_body`), maps(`${id}_gear`), tex(`${id}_dmg.webp`, false)]);
   const root = new THREE.Group();
   root.add(...gltf.scene.children);
   const bones: Model['bones'] = {}, rest: Model['rest'] = {}, meshes: Model['meshes'] = {};

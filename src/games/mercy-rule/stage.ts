@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Quality } from './quality.ts';
+import { retry } from './retry.ts';
 import { FIRES, KEYS, LIGHT_RANGE } from './stagedata.ts';
 
 const files = import.meta.glob<string>('./assets/stage/*', { query: '?url', import: 'default', eager: true });
@@ -43,7 +44,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   const tex = async (n: string, srgb = false, repeat = 0) => {
     const u = url(n);
     if (!u) return null;
-    const t = keep(await images.loadAsync(u));
+    const t = keep(await retry(() => images.loadAsync(u)));
     t.flipY = false;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = q.aniso;
@@ -52,7 +53,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   };
   const time = { value: 0 }, lightK = { value: 1 }, hype = { value: 0.25 };
 
-  const [gltf, lmNear, lmFar, crowdTex] = await Promise.all([new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url('stage.glb')), tex('lm_near.webp', true), tex('lm_far.webp', true), tex('crowd.webp', true)]);
+  const [gltf, lmNear, lmFar, crowdTex] = await Promise.all([retry(() => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url('stage.glb'))), tex('lm_near.webp', true), tex('lm_far.webp', true), tex('crowd.webp', true)]);
   for (const t of [lmNear!, lmFar!]) t.channel = 1;
   crowdTex!.flipY = false;
 

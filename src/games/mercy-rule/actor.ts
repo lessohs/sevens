@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { type ClipSet, CLIP_FPS, mixPose, type Pose, readClips, samplePose } from './clips.ts';
 import { loadModel, type Model } from './model.ts';
 import { GRIP } from './movedata.ts';
+import { file } from './retry.ts';
 import { type FighterId, STATS } from './roster.ts';
 import { CAGE, moveLen, moveOf, type P, type State } from './sim.ts';
 
@@ -75,7 +76,7 @@ export class Actor {
   }
 
   static async load(id: FighterId): Promise<Actor> {
-    const [model, buf] = await Promise.all([loadModel(id), fetch(animFiles[`./assets/fighters/${id}.anim`]).then((r) => { if (!r.ok) throw new Error('Could not load the moves'); return r.arrayBuffer(); })]);
+    const [model, buf] = await Promise.all([loadModel(id), file(animFiles[`./assets/fighters/${id}.anim`])]);
     return new Actor(model, readClips(buf));
   }
 
