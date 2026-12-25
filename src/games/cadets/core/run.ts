@@ -709,6 +709,7 @@ export class Run {
     if (input.hop) this.hopBuf = FLY.buffer;
     else this.hopBuf = Math.max(0, this.hopBuf - dt);
     this.diving = input.dive;
+    const pull = this.def.gravity ?? 1;
     if (!this.air) {
       const crest = -this.track.crest(this.s) * this.v * this.v;
       if (this.hopBuf > 0) {
@@ -719,7 +720,7 @@ export class Run {
         this.hopBuf = 0;
         this.slamming = false;
         this.emit('hop');
-      } else if (crest > FLY.gravity * 0.95 && this.v > 120 && !this.diving) {
+      } else if (crest > FLY.gravity * pull * 0.95 && this.v > 120 && !this.diving) {
         // The road falls away faster than you do.
         this.air = true;
         this.airT = 0;
@@ -735,7 +736,7 @@ export class Run {
     } else {
       this.airT += dt;
       this.stats.air += dt;
-      let g: number = FLY.gravity;
+      let g = FLY.gravity * pull;
       if (input.up && this.floatT < FLY.floatFor && this.vy > -6) {
         this.floatT += dt;
         g *= FLY.float;

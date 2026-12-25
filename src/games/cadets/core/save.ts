@@ -3,6 +3,7 @@
 // or hand-edited save loses only what's wrong with it), and a browser that refuses storage just plays without it.
 
 import { CRAFT, GUNS, NO_LEVELS, PAINTS, PERKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId, type GunId, type Levels, type PerkId, type UpgradeId } from './craft.ts';
+import { freshDaily, KEEP, logDay, type DailyBook } from './daily.ts';
 import type { Level } from './roster.ts';
 import { TRACKS, type TrackDef } from './tracks.ts';
 
@@ -35,6 +36,8 @@ export interface Save {
   best: Record<string, Best>;
   race: Record<string, RaceBest>;
   survival: { dist: number; score: number; stage: number };
+  /** The Daily Run's own book. */
+  daily: DailyBook;
   runs: number;
   kills: number;
   /** Has flown the opening lesson. */
@@ -54,6 +57,10 @@ export interface Settings {
   mouse: boolean;
   /** How hard the class flies. */
   level: Level;
+  /** Show the frame rate while flying. */
+  fps: boolean;
+  /** Play the run back behind the results. */
+  replay: boolean;
 }
 
 const KEY = 'cadets:save';
@@ -62,10 +69,10 @@ const ghostKey = (id: string) => `cadets:ghost:${id}`;
 
 export const freshSave = (): Save => ({
   xp: 0, credits: 0, craft: 'kestrel', gun: 'pulse', perk: 'none', paint: 'academy',
-  owned: ['kestrel', 'pulse', 'none', 'academy'], levels: { ...NO_LEVELS }, best: {}, race: {}, survival: { dist: 0, score: 0, stage: 0 },
+  owned: ['kestrel', 'pulse', 'none', 'academy'], levels: { ...NO_LEVELS }, best: {}, race: {}, survival: { dist: 0, score: 0, stage: 0 }, daily: freshDaily(),
   runs: 0, kills: 0, taught: false, met: [], told: [],
 });
-export const freshSettings = (touch = false): Settings => ({ music: 0.45, sfx: 0.5, quality: 'auto', shake: 1, autofire: touch, mouse: false, level: 0 });
+export const freshSettings = (touch = false): Settings => ({ music: 0.45, sfx: 0.5, quality: 'auto', shake: 1, autofire: touch, mouse: false, level: 0, fps: false, replay: true });
 
 type Bag = Record<string, unknown>;
 const bag = (v: unknown): Bag => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Bag) : {});
@@ -112,6 +119,16 @@ export function parseSave(text: string | null): Save {
   }
   const sv = bag(raw.survival);
   s.survival = { dist: num(sv.dist, 0), score: Math.floor(num(sv.score, 0)), stage: Math.floor(num(sv.stage, 0)) };
+  const dy = bag(raw.daily);
+  const log = bag(dy.log);
+  for (const k of Object.keys(log).filter((k) => /^-?\d{1,7}$/.test(k)).map(Number).sort((a, b) => b - a).slice(0, KEEP)) {
+    const d = bag(log[k]);
+    const t = num(d.t, 0);
+    if (t <= 0) continue;
+    s.daily.log[k] = { t, m: Math.floor(num(d.m, 0, 3)) as Medal, first: num(d.first, 0) || t, goes: Math.max(1, Math.floor(num(d.goes, 1, 9999))) };
+  }
+  s.daily.best = Math.floor(num(dy.best, 0));
+  s.daily.total = Math.max(Object.keys(s.daily.log).length, Math.floor(num(dy.total, 0)));
   s.runs = Math.floor(num(raw.runs, 0));
   s.kills = Math.floor(num(raw.kills, 0));
   s.taught = raw.taught === true;
@@ -130,6 +147,8 @@ export function parseSettings(text: string | null, touch = false): Settings {
     if (['auto', 'low', 'medium', 'high', 'ultra'].includes(raw.quality as string)) s.quality = raw.quality as Quality;
     if (typeof raw.autofire === 'boolean') s.autofire = raw.autofire;
     if (typeof raw.mouse === 'boolean') s.mouse = raw.mouse;
+    if (typeof raw.fps === 'boolean') s.fps = raw.fps;
+    if (typeof raw.replay === 'boolean') s.replay = raw.replay;
     if (raw.level === 1 || raw.level === 2) s.level = raw.level;
   } catch {
     /* a broken settings blob: the defaults */
@@ -182,6 +201,8 @@ export function unlockNeeds(t: TrackDef): TrackDef | null {
 
 export const PAY = { perPoint: 1 / 90, finish: 350, medal: [0, 300, 700, 1500], record: 250, first: 600, xpScore: 1 / 300, xpFinish: 90,
   /** Racing: by place, by level, and once for the first win at each level. */
+  /** The Daily: turning up, and the medal (paid once, then the difference). */
+  daily: 500, dailyMedal: [0, 250, 500, 1000],
   place: [900, 600, 400, 240, 140, 70], level: [1, 1.6, 2.4], win: [700, 1400, 2800],
 } as const;
 
@@ -241,6 +262,18 @@ export function bankField(s: Save, t: TrackDef, r: { time: number; place: number
     score: Math.max(r.score, old?.score ?? 0),
   };
   return { ...pay(s, credits, xp, r.kills), medal: 0, newMedal: false, record, scoreRecord, prev: old?.time ?? 0, place: r.place, prevPlace: old?.place ?? 0, firstWin };
+}
+
+/** Banks a Daily Run for the day it was started on. It has its own book: a borrowed craft on an odd road isn't your record there. */
+export function bankDaily(s: Save, n: number, t: TrackDef, r: { time: number; score: number; kills: number }): Outcome {
+  const medal = medalFor(t, r.time);
+  const was = logDay(s.daily, n, r.time, medal);
+  const newMedal = medal > was.prevMedal;
+  let credits = Math.round(r.score * PAY.perPoint) + PAY.finish;
+  if (was.first) credits += PAY.daily;
+  if (newMedal) credits += PAY.dailyMedal[medal] - PAY.dailyMedal[was.prevMedal];
+  const xp = Math.round(r.score * PAY.xpScore) + PAY.xpFinish + (was.first ? 100 : 0) + (newMedal ? medal * 40 : 0);
+  return { ...pay(s, credits, xp, r.kills), medal, newMedal, record: was.best, scoreRecord: false, prev: was.prev };
 }
 
 export function bankSurvival(s: Save, r: { dist: number; score: number; stage: number; kills: number }): Outcome {

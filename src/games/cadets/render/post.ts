@@ -3,14 +3,15 @@
 // shimmer, shockwaves bending the picture, lens fringing) and the film's (tone curve, each world's grade, grain).
 
 import * as THREE from 'three';
+import type { Tier } from '../core/quality.ts';
 import { NOISE } from './glsl.ts';
 
-export type Tier = 'low' | 'medium' | 'high' | 'ultra';
+export type { Tier };
 
-/** What each tier turns on. `dpr` caps the pixel ratio; dynamic resolution works under it. */
+/** What each tier turns on. Without multisampling (the dearest thing here) the last pass smooths edges itself. `dpr` caps the pixel ratio; dynamic resolution works under it. */
 export const TIERS: Record<Tier, { dpr: number; msaa: number; shadow: number; ao: number; blur: number; rays: number; bloom: number; dense: number; view: number; parts: number }> = {
   low: { dpr: 0.8, msaa: 0, shadow: 0, ao: 0, blur: 0, rays: 0, bloom: 4, dense: 0.55, view: 1000, parts: 0.45 },
-  medium: { dpr: 1, msaa: 2, shadow: 1024, ao: 0, blur: 5, rays: 14, bloom: 5, dense: 0.8, view: 1400, parts: 0.7 },
+  medium: { dpr: 1, msaa: 0, shadow: 1024, ao: 0, blur: 5, rays: 14, bloom: 5, dense: 0.8, view: 1400, parts: 0.7 },
   high: { dpr: 1.5, msaa: 4, shadow: 2048, ao: 8, blur: 8, rays: 20, bloom: 6, dense: 1, view: 1800, parts: 1 },
   ultra: { dpr: 2, msaa: 4, shadow: 4096, ao: 12, blur: 12, rays: 28, bloom: 6, dense: 1.25, view: 2300, parts: 1.3 },
 };
@@ -56,6 +57,8 @@ export class Post {
   /** Knobs the game turns every frame, all 0..1 unless noted. */
   feel = { speed: 0, hurt: 0, over: 0, flash: 0, impact: 0, low: 0, flip: 0, dead: 0, white: 0, dark: 0 };
   reduced = false;
+  /** Photo mode's lens blur: metres to what's sharp, and how much (0 off). */
+  readonly dof = new THREE.Vector2();
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -73,14 +76,14 @@ export class Post {
     const T = TIERS[tier];
     this.ao = mk(`#define N ${Math.max(1, T.ao)}\n${AO}`, { tD: { value: null }, uProj: { value: new THREE.Matrix4() }, uInv: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() } });
     this.rays = mk(`#define N ${Math.max(1, T.rays)}\n${RAYS}`, { t: { value: null }, tD: { value: null }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1 } });
-    this.final = mk(`#define BLUR ${T.blur}\n#define AO ${T.ao}\n#define RAYS ${T.rays}\n#define SHOCKS ${SHOCKS}\n${NOISE}\n${FINAL}`, {
+    this.final = mk(`#define BLUR ${T.blur}\n#define AO ${T.ao}\n#define RAYS ${T.rays}\n#define SHOCKS ${SHOCKS}\n#define SMOOTH ${T.msaa ? 0 : 1}\n${NOISE}\n${FINAL}`, {
       t: { value: null }, tD: { value: null }, tB: { value: null }, tAO: { value: null }, tR: { value: null },
       uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
       uNear: { value: 0.1 }, uFarZ: { value: 1000 }, uTime: { value: 0 }, uExposure: { value: 1 }, uLift: { value: new THREE.Color() },
       uGain: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 }, uCon: { value: 1 }, uBloom: { value: 0.6 }, uRays: { value: 0 },
       uRaysCol: { value: new THREE.Color() }, uSun: { value: new THREE.Vector2() }, uSunVis: { value: 0 }, uSpeed: { value: 0 }, uHurt: { value: 0 },
       uOver: { value: 0 }, uFlash: { value: 0 }, uImpact: { value: 0 }, uLow: { value: 0 }, uDead: { value: 0 }, uWhite: { value: 0 }, uDark: { value: 0 }, uAspect: { value: 1 },
-      uHeatA: { value: new THREE.Vector4(0, 0, 0, 0) }, uShock: { value: Array.from({ length: SHOCKS }, () => new THREE.Vector4()) }, uVel: { value: 1 },
+      uTintS: { value: new THREE.Color(1, 1, 1) }, uDof: { value: this.dof }, uHeatA: { value: new THREE.Vector4(0, 0, 0, 0) }, uShock: { value: Array.from({ length: SHOCKS }, () => new THREE.Vector4()) }, uVel: { value: 1 },
     });
   }
 
@@ -122,6 +125,9 @@ export class Post {
     u.uBloom.value = g.bloom;
     u.uRays.value = g.rays;
     (u.uRaysCol.value as THREE.Color).set(g.raysCol);
+    // The street's colour: the world's light, at no particular brightness.
+    const c = (u.uTintS.value as THREE.Color).set(g.raysCol).lerp(new THREE.Color(1, 1, 1), 0.35);
+    c.multiplyScalar(1 / Math.max(0.05, c.r * 0.3 + c.g * 0.6 + c.b * 0.1));
   }
 
   /** A blast that bends the air round it. */
@@ -320,13 +326,31 @@ const FINAL = /* glsl */ `
 uniform sampler2D t, tD, tB, tAO, tR;
 uniform mat4 uInvVP, uPrevVP; uniform vec2 uRes, uSun;
 uniform float uNear, uFarZ, uTime, uExposure, uSat, uCon, uBloom, uRays, uSunVis, uSpeed, uHurt, uOver, uFlash, uImpact, uLow, uAspect, uVel, uDead, uWhite, uDark;
-uniform vec3 uLift, uGain, uRaysCol; uniform vec4 uHeatA; uniform vec4 uShock[SHOCKS];
+uniform vec3 uLift, uGain, uRaysCol, uTintS; uniform vec2 uDof; uniform vec4 uHeatA; uniform vec4 uShock[SHOCKS];
 varying vec2 vUv;
 float lin(float z){ z = z * 2. - 1.; return 2. * uNear * uFarZ / (uFarZ + uNear - z * (uFarZ - uNear)); }
 vec3 aces(vec3 v){ // Filmic curve with the reds kept red (Hill's fit).
   v = mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777) * v;
   v = (v * (v + .0245786) - .000090537) / (v * (.983729 * v + .432951) + .238081);
   return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602) * v, 0., 1.);
+}
+float tone(vec3 c){ float l = dot(c, vec3(.3, .6, .1)); return l / (1. + l); }
+/** The picture with its stair-steps rubbed down: where brightness jumps, blend along the edge, not across it. */
+vec3 pic(vec2 uv){
+  vec3 m = texture2D(t, uv).rgb;
+  #if SMOOTH > 0
+    vec2 e = 1. / uRes;
+    vec3 A = texture2D(t, uv + vec2(-e.x, -e.y) * .75).rgb, B = texture2D(t, uv + vec2(e.x, -e.y) * .75).rgb, C = texture2D(t, uv + vec2(-e.x, e.y) * .75).rgb, D = texture2D(t, uv + vec2(e.x, e.y) * .75).rgb;
+    float a = tone(A), b = tone(B), c = tone(C), d = tone(D), o = tone(m);
+    float lo = min(o, min(min(a, b), min(c, d))), hi = max(o, max(max(a, b), max(c, d)));
+    if (hi - lo > max(.03, hi * .1)) {
+      vec2 g = vec2(c + d - a - b, a + c - b - d); g = clamp(g / (min(abs(g.x), abs(g.y)) + (a + b + c + d) * .03 + .004), -6., 6.) * e;
+      vec3 q = min(texture2D(t, uv + g * .17).rgb, vec3(12.)) + min(texture2D(t, uv - g * .17).rgb, vec3(12.)); q *= .5;
+      vec3 w = q * .5 + (min(texture2D(t, uv + g * .5).rgb, vec3(12.)) + min(texture2D(t, uv - g * .5).rgb, vec3(12.))) * .25;
+      float lw = tone(w); m = lw < lo || lw > hi ? q : w;
+    }
+  #endif
+  return m;
 }
 void main(){
   vec2 uv = vUv;
@@ -359,20 +383,36 @@ void main(){
     // Your own craft stays sharp; so does the middle of the picture.
     v *= smoothstep(14., 26., d0) * smoothstep(.02, .3, length(c)) * (.55 + .75 * uSpeed);
     float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
-    // Fringing is folded into the same taps: red leans one way along the blur, blue the other.
-    vec2 ca = c * dot(c, c) * (.004 + .002 * uSpeed + .03 * uHurt + .02 * uFlash);
-    vec3 a = texture2D(t, uv).rgb, w = vec3(1.);
+    // Fringing is folded into the same taps, and only for a knock: a city of small bright windows turns to confetti.
+    float knock = clamp(uHurt * 1.5 + uFlash, 0., 1.);
+    vec2 ca = c * dot(c, c) * (.03 * uHurt + .02 * uFlash);
+    vec3 a = pic(uv), w = vec3(1.);
     for (int i = 1; i < BLUR; i++) {
       float k = float(i) / float(BLUR - 1) * 2. - 1.;
       vec2 q = uv - v * (float(i) + j) / float(BLUR) + ca * k;
-      vec3 cw = vec3(max(0., .5 + k), 1., max(0., .5 - k)) * step(13., lin(texture2D(tD, q).x));
-      a += min(texture2D(t, q).rgb, vec3(30.)) * cw; w += cw;
+      vec3 cw = mix(vec3(1.), vec3(max(0., .5 + k), 1., max(0., .5 - k)), knock) * step(13., lin(texture2D(tD, q).x));
+      a += min(texture2D(t, q).rgb, vec3(mix(30., 5., smoothstep(.004, .02, m)))) * cw; w += cw;
+    }
+    col = a / w;
+    // Smeared lights run together into the colour of the street, the way they do on film.
+    float run = smoothstep(.012, .045, m) * smoothstep(.12, .42, length(c)) * smoothstep(14., 26., d0);
+    float lm = dot(col, vec3(.3, .6, .1)); col = mix(col, mix(vec3(lm), uTintS * lm, .6), run * .5);
+  }
+  #else
+    col = pic(uv);
+  #endif
+  if (uDof.y > 0.) {
+    // Lens blur: a disc of samples, bigger the further from focus. Sharp things don't bleed into what's behind them.
+    float R = uDof.y * .02 * clamp(abs(1. / uDof.x - 1. / d0) * uDof.x * 1.7 - .6, 0., 1.);
+    vec3 a = min(col, vec3(14.)); float w = 1.;
+    for (int i = 1; i < 44; i++) {
+      float f = float(i), r = sqrt(f / 44.), an = f * 2.39996; vec2 q = uv + vec2(cos(an) / uAspect, sin(an)) * r * uDof.y * .02;
+      float dq = lin(texture2D(tD, q).x), Rq = uDof.y * .02 * clamp(abs(1. / uDof.x - 1. / dq) * uDof.x * 1.7 - .6, 0., 1.);
+      if (dq > d0) Rq = min(Rq, R);
+      float k = smoothstep(0., .0025, Rq - r * uDof.y * .02 + .0012); a += min(texture2D(t, q).rgb, vec3(14.)) * k; w += k;
     }
     col = a / w;
   }
-  #else
-    col = texture2D(t, uv).rgb;
-  #endif
   #if AO > 0
     vec2 e = 1.5 / uRes;
     float ao = (texture2D(tAO, uv + e).r + texture2D(tAO, uv - e).r + texture2D(tAO, uv + vec2(e.x, -e.y)).r + texture2D(tAO, uv + vec2(-e.x, e.y)).r) * .25;

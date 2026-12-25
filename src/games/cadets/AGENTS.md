@@ -19,6 +19,7 @@ The owner wants it bold and polished, and complained that an earlier game was to
     `course.ts` what's laid on the road (patterns with a way through); `run.ts` one run: flight, guns, score, clock;
     `attacks.ts` what villains do; `foes.ts` who they are; `craft.ts` craft, guns, perks, paint, upgrades, ranks;
     `scenes.ts` the set pieces: what each lays on the road and when; `roster.ts` who the rivals are and what they say, `rivals.ts` how they fly (`Field`), `streak.ts` the three streaks;
+    `daily.ts` the Daily Run, `replay.ts` recording a run and flying it again, `director.ts` which camera when, `quality.ts` staying smooth;
     `save.ts` localStorage (`cadets:*`), medals, money, unlocks, ghosts; `bot.ts` the autopilot.
 - `render/`: reads a `Run`, never writes to it.
   - `view.ts` owns the renderer; `stage.ts` builds one track dressed as its world, in steps; `action.ts` villains, bullets
@@ -30,6 +31,7 @@ The owner wants it bold and polished, and complained that an earlier game was to
     `sky.ts` a shader per world; `worlds/*.ts` the scenery and mood (light, haze, grade) of each world.
 - `ui/`: `hud.ts`, `menus.ts`, `art.ts` (painted event cards), `faces.ts` (the rivals' portraits), `cadets.css` (all under `.cadets`).
 - `audio/`: `sound.ts` effects and engine, `music.ts` a small sequencer whose layers follow the action.
+- `replayer.ts` plays a tape on screen, `photo.ts` is photo mode, `ui/studio.ts` the replay's bar.
 - `input.ts`: keys, mouse, controller and touch become one `Input`. `game.ts`: the loop, screens, loading, Survival warps,
   automatic graphics.
 
@@ -55,6 +57,32 @@ the view, `action`. Nothing in `Run.step` or a frame should allocate.
 - After changing pacing, fly whole races headless at every level with good and bad pilots before trusting it: the bot at any
   skill flies far better than most people, so also try one that never boosts and one whose stick is wrong half the time.
 
+## The Daily Run
+
+- Everything about a day comes from `dailyFor(n)`, and `n` from the date on the player's own calendar (`dayOf`). No server, no clock
+  inside. **Changing anything `dailyFor` reads (the order of `TRACKS`, `CRAFT`, `GUNS`, `PERKS`, `TWISTS`, the course builder) changes every
+  day's event**, today's included, so two friends on different versions fly different runs. Do it knowingly.
+- A run counts for the day it was started on. The streak is worked out from the log, not kept as a number, so a wrong clock can't spoil it.
+- Medals are the event's own gold times measured factors (`PAR`). After changing flight, craft or twists run the tests: they fly ninety days.
+- As many goes as you like (it's a time trial; the first go is remembered and goes in the text you copy). It has its own book in the save.
+
+## Replays
+
+- A run is deterministic, so the tape is only inputs. **Whatever changes a run must go through `Run.step`'s input or `Tape.stage`**, and inputs
+  are `trim`med before the simulation sees them. Nothing in `core/` may use `Math.random` or the time of day.
+- After a run the tape is flown once out of sight (`faithful`) and REPLAY only appears if it ends exactly the same. If the button stops
+  appearing, something outside the inputs is touching the run. (The dev hook's `jump`, `scene` and `foe` do, on purpose.)
+- `direct` plans the shots from what happened; `render/director.ts` stands the cameras. Anything that takes the camera sets `view.guide`.
+
+## Staying smooth
+
+- `Governor` (pure, tested on made-up machines) turns sharpness while flying; the graphics level only ever changes behind the loading card.
+  Loading ends with a few timed frames (`view.probe`): hopeless means rebuilding one level down there and then, plenty to spare means a level
+  up next time. What it learns is in `cadets:tier`. Change sharpness before drawing a frame, never after: resizing wipes the canvas.
+- Low has no baked reflections and Low and Medium no multisampling: the last pass smooths edges. Both are the big savings; keep them.
+- A controller's B is an Escape sent to `window`, where listeners run in the order they were added. That's why `channel.ts` holds a place
+  in the queue (`claim`): without it B leaves the game from every menu.
+
 ## Set pieces
 
 Ten scripted disasters, one or two per track (`TrackDef.scenes`), and one on most Survival stages (`sceneFor`).
@@ -78,7 +106,7 @@ Ten scripted disasters, one or two per track (`TrackDef.scenes`), and one on mos
 ## Tuning
 
 `FLY` (flight), `HIT` (damage), `BOOST`, `OVER` (overdrive), `COMBO`, `SCORE`, `CLIMB` (Survival's ramp) in `run.ts`; `ATK` in
-`attacks.ts`; `GAP`/`PACE` in `course.ts`; `PAY` in `save.ts`; `RACE` in `rivals.ts`; `STREAK` and `STREAKS` in `streak.ts`; `SCENE` in `scenes.ts`; `CAM` in `camera.ts`; `TIERS` in `post.ts`; `RES` in `game.ts`.
+`attacks.ts`; `GAP`/`PACE` in `course.ts`; `PAY` in `save.ts`; `RACE` in `rivals.ts`; `STREAK` and `STREAKS` in `streak.ts`; `SCENE` in `scenes.ts`; `CAM` in `camera.ts`; `TIERS` in `post.ts`; `Q` in `quality.ts`; `CUTS` in `director.ts`; `TAPE` in `replay.ts`; `PAR` in `daily.ts`.
 Speeds are m/s; the HUD multiplies by `KPH`.
 
 ## Adding things
@@ -127,7 +155,8 @@ priority: a prompt beats an announcement, which beats a callout (`RANK`); when i
 
 ## Testing
 
-`npm test` runs `tests/cadets.test.ts` (sums), `tests/cadets-sim.test.ts` (flying) and `tests/cadets-race.test.ts` (the class, streaks), `tests/cadets-scenes.test.ts` (set pieces).
+`npm test` runs `tests/cadets.test.ts` (sums), `tests/cadets-sim.test.ts` (flying) and `tests/cadets-race.test.ts` (the class, streaks), `tests/cadets-scenes.test.ts` (set pieces), `tests/cadets-daily.test.ts` (dates, medals, old saves),
+`tests/cadets-replay.test.ts` (replays, cameras, automatic quality).
 
 In `npm run dev`, `dev.ts` puts `window.__cadets` on `/play/cadets` (never in the built site). `?tier=low|medium|high|ultra` pins the
 graphics level, `?bot` turns the autopilot on. With no graphics card, hold the loop and draw single frames:
@@ -138,6 +167,7 @@ await C.load('skyline', true);           // time attack: no class
 C.jump(4200); C.go(3); C.draw();        // jump to 4200 m, fly 3 s without drawing, draw one frame (returns draw calls)
 C.foe('volta', 'strikes'); C.go(3); C.draw();
 C.scene(0, 1000);                       // wind the track's first set piece back and stand 1000 m short of it
+C.app.flyDaily(12);                     // day 12's Daily Run
 C.hangar(2);                            // the menus' background
 ```
 

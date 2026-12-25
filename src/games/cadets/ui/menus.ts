@@ -2,6 +2,7 @@
 // and the loading card. They're all real buttons over the live hangar, so a controller can walk them.
 
 import { CRAFT, GUNS, loadout, NO_LEVELS, PAINTS, PERKS, RANKS, rankOf, UPGRADE_MAX, UPGRADES, type CraftId } from '../core/craft.ts';
+import { dailyFor, dateOf, dayOf, fmtDay, fmtLeft, shareText, streakOf, untilNext, WEEKDAYS, weekOf, type Daily } from '../core/daily.ts';
 import { BOSSES, FOES, foeDef, type AnyFoe } from '../core/foes.ts';
 import { clamp01, fmtDelta, fmtInt, fmtTime } from '../core/math.ts';
 import type { Stats } from '../core/run.ts';
@@ -15,7 +16,7 @@ import { btn, el, icon, svg } from './dom.ts';
 import { face } from './faces.ts';
 import { KPH } from './hud.ts';
 
-export type Screen = 'home' | 'events' | 'hangar' | 'wanted' | 'settings' | 'pause' | 'results' | 'loading' | '';
+export type Screen = 'home' | 'daily' | 'events' | 'hangar' | 'wanted' | 'settings' | 'pause' | 'results' | 'loading' | '';
 type Tab = 'craft' | 'paint' | 'guns' | 'perks' | 'upgrades';
 
 export interface Host {
@@ -25,6 +26,10 @@ export interface Host {
   /** `solo` is time attack: no class, just you and your ghost. */
   fly(t: TrackDef, solo?: boolean): void;
   survive(): void;
+  flyDaily(): void;
+  photo(): void;
+  /** Watch the run just flown. */
+  replay(): void;
   exit(): void;
   resume(): void;
   restart(): void;
@@ -45,6 +50,10 @@ export interface Host {
 
 export interface RaceResult {
   def: TrackDef | null;
+  /** Seen already: no need to count it all up again. */
+  seen?: boolean;
+  /** The Daily Run this was, if it was one. */
+  day: Daily | null;
   title: string;
   time: number;
   penalty: number;
@@ -70,6 +79,8 @@ export class Menus {
   private foe: AnyFoe = 'sidekick';
   private loadBar: HTMLElement | null = null;
   private raf = 0;
+  /** Ticks the countdown to the next Daily Run. */
+  private clock: ReturnType<typeof setInterval> | undefined;
 
   constructor(private host: Host) {
     this.root.append(this.body);
@@ -115,6 +126,7 @@ export class Menus {
 
   open(s: Screen, arg?: unknown) {
     cancelAnimationFrame(this.raf);
+    clearInterval(this.clock);
     if (s === 'settings' && this.screen !== 'settings') this.back = this.screen;
     const was = this.screen;
     this.screen = s;
@@ -126,6 +138,7 @@ export class Menus {
     const b = this.body;
     b.className = `cx-screen s-${s}`;
     if (s === 'home') this.home(b);
+    else if (s === 'daily') this.daily(b);
     else if (s === 'events') this.events(b);
     else if (s === 'hangar') this.hangar(b);
     else if (s === 'wanted') this.wanted(b);
@@ -173,6 +186,7 @@ export class Menus {
     fly.dataset.autofocus = '';
     const nav = el('nav', 'cx-nav', '',
       fly,
+      this.dayCard(),
       btn('cx-nb', 'EVENTS', () => this.open('events'), el('small', '', `${Object.values(s.race).filter((r) => r.won).length} WON  //  ${golds} GOLD`)),
       btn('cx-nb', 'SURVIVAL', () => h.survive(), el('small', '', s.survival.dist ? `BEST ${(s.survival.dist / 1000).toFixed(1)} KM` : 'NO FINISH LINE')),
       btn('cx-nb', 'HANGAR', () => this.open('hangar'), el('small', '', `${fmtInt(s.credits)} CR`)),
@@ -181,6 +195,127 @@ export class Menus {
     );
     const id = el('div', 'cx-id', '', el('small', '', 'PILOT'), el('b', '', r.name), xp, el('small', '', r.next ? `${fmtInt(r.next)} XP TO ${RANKS[r.i + 1].name}` : 'TOP OF THE BOARD'));
     b.append(logo, nav, id);
+  }
+
+  // -------------------------------------------------------------------------------------------------- the Daily Run
+
+  /** Runs `f` every second with the time left; if the day turns over while you're looking, the screen is drawn afresh. */
+  private countdown(f: (left: string) => void, fresh = true) {
+    const n = dayOf(new Date());
+    const tick = () => {
+      const now = new Date();
+      if (fresh && dayOf(now) !== n) this.open(this.screen);
+      else f(fmtLeft(untilNext(now)));
+    };
+    tick();
+    this.clock = setInterval(tick, 1000);
+  }
+  /** Monday to Sunday: a medal, a dash for a day flown without one, nothing for a day missed. */
+  private week(today: number): HTMLElement {
+    const box = el('div', 'cx-week');
+    weekOf(today).forEach((n, i) => {
+      const d = this.host.save.daily.log[n];
+      const c = el('div', `${n === today ? 'now' : ''} ${n > today ? 'later' : ''} ${d ? 'did' : ''}`, '', el('small', '', WEEKDAYS[i]), d?.m ? (icon('gold', `cx-i m${d.m}`) as unknown as Node) : el('i', '', d ? '–' : ''));
+      c.title = `${fmtDay(n)}: ${d ? `${fmtTime(d.t)}, ${MEDALS[d.m] === 'none' ? 'no medal' : MEDALS[d.m]}` : n > today ? 'to come' : 'not flown'}`;
+      box.append(c);
+    });
+    return box;
+  }
+  /** Today's, on the front page. */
+  private dayCard(): HTMLElement {
+    const s = this.host.save;
+    const n = dayOf(new Date());
+    const D = dailyFor(n);
+    const did = s.daily.log[n];
+    const run = streakOf(s.daily, n);
+    const left = el('span', 'cx-dl');
+    const card = btn(`cx-day ${did ? 'did' : ''}`, '', () => this.open('daily'),
+      el('div', 'cx-dh', '', el('small', '', `DAILY RUN #${n}`), left),
+      el('b', '', D.def.name),
+      el('i', '', D.twists.map((t) => t.name).join(' + ')),
+      el('div', 'cx-df', '', el('span', '', did ? `${fmtTime(did.t)}${did.m ? `, ${MEDALS[did.m].toUpperCase()}` : ''}` : 'SAME RUN FOR EVERYONE. NOT FLOWN YET'), run > 1 || (run && !did) ? el('em', '', `${run} DAY${run > 1 ? 'S' : ''} IN A ROW`) : el('em')));
+    card.style.setProperty('--c', accentOf(D.def.world, D.def.mood));
+    this.countdown((t) => (left.textContent = `NEXT IN ${t}`));
+    return card;
+  }
+
+  private daily(b: HTMLElement) {
+    const h = this.host;
+    const s = h.save;
+    const n = dayOf(new Date());
+    const D = dailyFor(n);
+    const { def, kit } = D;
+    h.viewAt('wide', 0, 0);
+    b.style.setProperty('--c', accentOf(def.world, def.mood));
+    const did = s.daily.log[n];
+    const run = streakOf(s.daily, n);
+    const art = el('canvas', 'cx-dart');
+    art.width = 900;
+    art.height = 300;
+    paintWorld(art, def.world, def.mood, def.seed);
+    const twists = el('div', 'cx-tw');
+    for (const t of D.twists) twists.append(el('div', '', '', el('b', '', t.name), el('span', '', t.does)));
+    const med = (m: Medal, time: number) => el('div', `cx-mt m${m} ${did && did.m >= m ? 'got' : ''}`, '', icon('gold') as unknown as Node, el('span', '', MEDALS[m].toUpperCase()), el('b', '', fmtTime(time)));
+    const craft = CRAFT.find((c) => c.id === D.craft)!;
+    const gun = GUNS.find((g) => g.id === kit.gun)!;
+    const perk = PERKS.find((p) => p.id === kit.perk)!;
+    const fly = btn('cx-go small', '', () => h.flyDaily(), el('b', '', did ? 'AGAIN' : 'FLY IT'), el('span', '', did ? 'GO AS OFTEN AS YOU LIKE. YOUR BEST COUNTS' : 'AS MANY GOES AS YOU LIKE'));
+    fly.dataset.autofocus = '';
+    const left = el('b');
+    const stat = (name: string, v: string | HTMLElement) => el('div', '', '', el('small', '', name), typeof v === 'string' ? el('b', '', v) : v);
+    b.append(this.head(`DAILY RUN #${n}`, `${fmtDay(n)} ${dateOf(n).y}. The same run for everyone, and everyone flies the same craft.`),
+      el('div', 'cx-two', '',
+        el('div', 'cx-dmain', '', el('div', 'cx-dtop', '', art, el('span', 'cx-kind', def.kind === 'hunt' ? 'HUNT' : 'SPRINT'), el('h3', '', def.name), el('i', '', def.place)), twists,
+          el('p', 'cx-loan', '', el('small', '', 'TODAY’S LOANER'), el('b', '', craft.name), el('span', '', `${gun.name}, ${perk.name}. ${perk.about}`))),
+        el('aside', 'cx-brief', '', el('div', 'cx-mts', '', med(3, def.medals.gold), med(2, def.medals.silver), med(1, def.medals.bronze)),
+          did ? el('div', 'cx-dyou', '', stat('YOUR BEST', fmtTime(did.t)), stat('FIRST GO', fmtTime(did.first)), stat('GOES', String(did.goes))) : null,
+          fly, did ? this.copyBtn(n) : null,
+          this.week(n), el('div', 'cx-dyou', '', stat('IN A ROW', String(run)), stat('LONGEST', String(s.daily.best)), stat('NEXT ONE IN', left)))));
+    this.countdown((t) => (left.textContent = t));
+  }
+
+  /** Puts the day's result on the clipboard; if the browser won't have it, shows the text ready to copy by hand. */
+  private copyBtn(n: number): HTMLElement {
+    const text = shareText(this.host.save.daily, n, dayOf(new Date()), `${location.origin}/play/cadets`);
+    const box = el('div', 'cx-copy');
+    const done = (ok: boolean) => {
+      if (ok) {
+        b.firstElementChild!.textContent = 'COPIED';
+        setTimeout(() => (b.firstElementChild!.textContent = 'COPY RESULT'), 1800);
+        return;
+      }
+      const t = el('textarea');
+      t.readOnly = true;
+      t.rows = text.split('\n').length;
+      t.value = text;
+      t.setAttribute('aria-label', 'Your result');
+      box.replaceChildren(t, el('small', '', this.host.touch ? 'Press and hold to copy this' : 'Press Ctrl+C (or Cmd+C) to copy this'));
+      t.focus();
+      t.select();
+    };
+    const b = btn('cx-nb', 'COPY RESULT', () => {
+      // A refusal, or a browser with no clipboard at all: try the old way before giving up.
+      const old = () => {
+        const t = el('textarea');
+        t.value = text;
+        t.style.cssText = 'position:fixed;opacity:0';
+        box.append(t);
+        t.select();
+        let ok = false;
+        try {
+          ok = document.execCommand('copy');
+        } catch {
+          /* by hand, then */
+        }
+        t.remove();
+        b.focus();
+        done(ok);
+      };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), old);
+      else old();
+    }, el('small', '', 'FOR THE GROUP CHAT'));
+    box.append(b);
+    return box;
   }
 
   // -------------------------------------------------------------------------------------------------- events
@@ -441,7 +576,7 @@ export class Menus {
     }
     const note = el('small', 'cx-note', this.note());
     box.append(el('div', 'cx-set', '', el('span', '', 'GRAPHICS'), q), note);
-    const flag = (name: string, k: 'autofire' | 'mouse', on: string, off: string) => {
+    const flag = (name: string, k: 'autofire' | 'mouse' | 'fps' | 'replay', on: string, off: string) => {
       const o = btn(`cx-tg ${s[k] ? 'on' : ''}`, s[k] ? on : off, () => {
         s[k] = !s[k];
         o.classList.toggle('on', s[k]);
@@ -452,6 +587,8 @@ export class Menus {
     };
     flag('AUTO-FIRE', 'autofire', 'ON', 'OFF');
     if (!h.touch) flag('MOUSE AIM', 'mouse', 'ON', 'OFF');
+    flag('REPLAY BEHIND RESULTS', 'replay', 'ON', 'OFF');
+    flag('SHOW FRAME RATE', 'fps', 'ON', 'OFF');
   }
   private note(): string {
     return this.host.settings.quality === 'auto' ? `Auto picked ${this.host.quality().toUpperCase()} for this machine and adjusts sharpness as you fly.` : 'New detail level takes effect from the next event. Sharpness still adjusts by itself.';
@@ -476,7 +613,7 @@ export class Menus {
     const box = el('div', 'cx-panel');
     const go = btn('cx-go small', '', () => h.resume(), el('b', '', 'RESUME'));
     go.dataset.autofocus = '';
-    box.append(el('small', 'cx-kind', o?.sub ?? ''), el('h3', '', o?.title ?? 'PAUSED'), go, el('div', 'cx-half', '', btn('cx-nb', 'RESTART', () => h.restart()), btn('cx-nb', 'QUIT', () => h.quit())));
+    box.append(el('small', 'cx-kind', o?.sub ?? ''), el('h3', '', o?.title ?? 'PAUSED'), go, el('div', 'cx-half', '', btn('cx-nb', 'RESTART', () => h.restart()), btn('cx-nb', 'QUIT', () => h.quit())), btn('cx-nb', 'PHOTO MODE', () => h.photo()));
     this.controls(box);
     b.append(box);
   }
@@ -499,10 +636,28 @@ export class Menus {
 
   // -------------------------------------------------------------------------------------------------- results
 
+  private last: RaceResult | null = null;
+  private ready = false;
+  private repBtn: HTMLElement | null = null;
+  /** The replay has been checked and can be watched. */
+  canReplay() {
+    this.ready = true;
+    this.repBtn?.classList.remove('off');
+  }
+  /** Back to the results after watching it. */
+  again() {
+    if (!this.last) return;
+    const ready = this.ready;
+    this.open('results', { ...this.last, seen: true });
+    if (ready) this.canReplay();
+  }
+
   private results(b: HTMLElement, r: RaceResult) {
+    this.last = r;
+    this.ready = false;
     const h = this.host;
     const s = h.save;
-    const { out, stats, def, order } = r;
+    const { out, stats, def, order, day } = r;
     const race = !!def;
     b.classList.toggle('field', !!order);
     if (def) b.style.setProperty('--c', accentOf(def.world, def.mood));
@@ -510,13 +665,15 @@ export class Menus {
     const flags = el('div', 'cx-flags');
     if (out.firstWin) flags.append(el('span', 'rec', `FIRST ${LEVELS[r.level]} WIN HERE`));
     else if (order && out.prevPlace && r.order!.findIndex((o) => o.i < 0) + 1 < out.prevPlace) flags.append(el('span', 'rec', 'BEST FINISH YET'));
-    if (out.record && out.prev) flags.append(el('span', order ? '' : 'rec', order ? 'BEST RACE TIME' : 'NEW RECORD'));
+    if (day) {
+      if (out.record && out.prev) flags.append(el('span', 'rec', 'BEST TODAY'));
+    } else if (out.record && out.prev) flags.append(el('span', order ? '' : 'rec', order ? 'BEST RACE TIME' : 'NEW RECORD'));
     else if (out.record && race && !order) flags.append(el('span', 'rec', 'FIRST TIME ON THE BOARD'));
     if (out.scoreRecord && out.prev) flags.append(el('span', '', 'BEST SCORE'));
     if (stats.crashes === 0 && race) flags.append(el('span', '', 'CLEAN RUN'));
     if (r.penalty) flags.append(el('span', 'bad', `TARGET ESCAPED +${r.penalty}.000`));
     const place = order ? order.findIndex((o) => o.i < 0) + 1 : 0;
-    const left = el('div', 'cx-rl', '', el('small', 'cx-kind', order ? `${def?.name ?? ''}  //  ${LEVELS[r.level]} CLASS` : r.title), order ? null : el('h2', '', race ? def.name : 'SURVIVAL'));
+    const left = el('div', 'cx-rl', '', el('small', 'cx-kind', order ? `${def?.name ?? ''}  //  ${LEVELS[r.level]} CLASS` : day ? `DAILY RUN #${day.n}  //  ${fmtDay(day.n)}` : r.title), order ? null : el('h2', '', race ? def.name : 'SURVIVAL'));
     if (order) {
       const verdict = place === 1 ? 'YOU WON' : place <= 3 ? 'ON THE PODIUM' : place <= 5 ? 'IN THE PACK' : 'LONG WAY BACK';
       left.append(el('div', `cx-vd p${place}`, '', el('b', '', `P${place}`), el('div', '', '', el('h2', '', verdict), big)), flags, this.podium(order));
@@ -550,9 +707,16 @@ export class Menus {
     fill.style.width = `${rankOf(Math.max(0, s.xp - out.xp)).i === rk.i ? rankOf(Math.max(0, s.xp - out.xp)).into * 100 : 0}%`;
     const pay = el('div', 'cx-pay', '', el('div', '', '', el('b', '', `+${fmtInt(out.credits)}`), el('small', '', 'CREDITS')), el('div', '', '', el('b', '', `+${fmtInt(out.xp)}`), el('small', '', 'XP')), el('div', 'cx-prk', '', el('b', '', rk.name), xp));
     const right = el('div', 'cx-rr', '', order ? this.board(order, r.time) : grid, pay);
+    if (day) {
+      const now = dayOf(new Date());
+      const n = streakOf(s.daily, now);
+      const left = el('b');
+      this.countdown((t) => (left.textContent = t), false);
+      right.append(el('div', 'cx-dend', '', this.week(now), el('div', 'cx-dyou', '', el('div', '', '', el('small', '', 'IN A ROW'), el('b', '', String(n))), el('div', '', '', el('small', '', 'GOES'), el('b', '', String(s.daily.log[day.n]?.goes ?? 1))), el('div', '', '', el('small', '', 'NEXT ONE IN'), left)), this.copyBtn(day.n)));
+    }
     if (out.rankUp) right.append(el('div', 'cx-up', '', el('small', '', 'PROMOTED'), el('b', '', out.rankUp)));
-    const nx = def ? TRACKS[TRACKS.indexOf(trackById(def.id)!) + 1] : null;
-    const again = btn('cx-go small', '', () => h.restart(), el('b', '', race ? 'AGAIN' : 'ONE MORE'), el('span', '', order ? (place === 1 ? 'DEFEND IT' : 'YOU KNOW THEIR TRICKS NOW') : race ? 'YOUR GHOST IS WAITING' : 'NEW ROADS EVERY TIME'));
+    const nx = def && !day ? TRACKS[TRACKS.indexOf(trackById(def.id)!) + 1] : null;
+    const again = btn('cx-go small', '', () => h.restart(), el('b', '', race ? 'AGAIN' : 'ONE MORE'), el('span', '', day ? 'AS MANY GOES AS YOU LIKE' : order ? (place === 1 ? 'DEFEND IT' : 'YOU KNOW THEIR TRICKS NOW') : race ? 'YOUR GHOST IS WAITING' : 'NEW ROADS EVERY TIME'));
     again.dataset.autofocus = '';
     const foot = el('div', 'cx-rf', '', again);
     // Won it? The next class up is one press away.
@@ -563,10 +727,12 @@ export class Menus {
         h.restart();
       }, el('small', '', 'SAME ROAD, HARDER')));
     if (nx && unlocked(s, nx)) foot.append(btn('cx-nb', 'NEXT', () => h.fly(nx), el('small', '', nx.name)));
+    this.repBtn = btn('cx-nb off', 'REPLAY', () => h.replay(), el('small', '', 'WATCH IT BACK'));
+    foot.append(this.repBtn);
     foot.append(btn('cx-nb', 'HANGAR', () => h.quit(), el('small', '', `${fmtInt(s.credits)} CR`)));
     b.append(el('div', 'cx-res', '', left, right), foot);
     // The time runs up, then everything else lands.
-    const t0 = performance.now();
+    const t0 = performance.now() - (r.seen ? 9000 : 0);
     const tick = (now: number) => {
       const k = Math.min(1, (now - t0) / 900);
       const e = 1 - Math.pow(1 - k, 3);
@@ -606,6 +772,7 @@ export class Menus {
     return box;
   }
   destroy() {
+    clearInterval(this.clock);
     cancelAnimationFrame(this.raf);
   }
 }

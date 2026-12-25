@@ -49,7 +49,12 @@ export function* makeStage(renderer: THREE.WebGLRenderer, all: Materials, shared
   group.add(scenes.group);
   yield 0.85;
   const m = world.mood;
+  // Solid things nearest first, as near as can be told without sorting: whatever is hidden behind them then costs nothing.
+  world.fields.slice().sort((a, b) => a.range.front - (a.range.near ?? 0) - (b.range.front - (b.range.near ?? 0))).forEach((f, i) => {
+    if (!(f.mat as THREE.Material).transparent) f.mesh.renderOrder = -60 + i;
+  });
   const deck = new Deck(track, mats, m.deck, m.strip[0], m.strip[1]);
+  for (const m of deck.group.children) m.renderOrder = -80;
   group.add(deck.group);
   yield 0.9;
   const sky = new Sky(shared, def.world, def.mood);

@@ -3,36 +3,55 @@
 
 import type { GameApi } from '../types.ts';
 import { loadout, type CraftId, type Loadout } from './core/craft.ts';
+import { dailyFor, dayOf, type Daily } from './core/daily.ts';
 import type { AnyFoe } from './core/foes.ts';
 import { clamp, damp, smooth } from './core/math.ts';
+import { Governor, judge, learn, ORDER, parseLearnt, Q, type Learnt, type Tier } from './core/quality.ts';
 import { LEVELS } from './core/roster.ts';
+import { Tape, trim } from './core/replay.ts';
 import { DT, Run, type Ev } from './core/run.ts';
 import {
-  bankField, bankRace, bankSurvival, buy, buyLevel, ghostAt, ghostTime, loadGhost, loadSave, loadSettings, medalFor, storeGhost, storeSave, storeSettings,
+  bankDaily, bankField, bankRace, bankSurvival, buy, buyLevel, ghostAt, ghostTime, loadGhost, loadSave, loadSettings, medalFor, storeGhost, storeSave, storeSettings,
   type Ghost, type Save, type Settings,
 } from './core/save.ts';
 import { Track } from './core/track.ts';
 import { survivalStage, type TrackDef } from './core/tracks.ts';
 import { Controls } from './input.ts';
-import type { Tier } from './render/post.ts';
 import type { Stage } from './render/stage.ts';
 import { View } from './render/view.ts';
+import { Photo } from './photo.ts';
+import { faithful, Replayer } from './replayer.ts';
 import { Sound } from './audio/sound.ts';
-import { el } from './ui/dom.ts';
+import { btn, el } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
 import { Menus, type Host } from './ui/menus.ts';
+import { ReplayBar } from './ui/studio.ts';
 import './ui/cadets.css';
 
 const TIER_KEY = 'cadets:tier';
-const ORDER: Tier[] = ['low', 'medium', 'high', 'ultra'];
-/** Dynamic resolution: the frame times it steers between (ms), and the least of the tier's sharpness it will drop to. */
-const RES = { slow: 19.5, fast: 15.2, min: 0.55, down: 0.86, up: 1.07 } as const;
 
-type Mode = 'menu' | 'loading' | 'run' | 'paused' | 'results';
+type Mode = 'menu' | 'loading' | 'run' | 'paused' | 'results' | 'replay' | 'photo';
 
-export function mount(root: HTMLElement, api: GameApi): () => void {
-  const app = new App(root, api);
-  return () => app.destroy();
+/** `claim` takes the function that gets every key first (see channel.ts). */
+export function mount(root: HTMLElement, api: GameApi, claim: (keys: (e: KeyboardEvent) => void) => void): () => void {
+  const probe = document.createElement('canvas').getContext('webgl2');
+  probe?.getExtension('WEBGL_lose_context')?.loseContext();
+  if (probe)
+    try {
+      const app = new App(root, api, claim);
+      return () => app.destroy();
+    } catch (e) {
+      console.error('[cadets] could not start', e);
+      root.replaceChildren();
+    }
+  // No 3D to be had: say so in words, with a way out, rather than leaving a black screen.
+  const box = el('div', 'cadets', '', sorry('CADETS NEEDS 3D GRAPHICS', 'This browser can’t draw it. Updating the browser usually fixes that, or turning on “hardware acceleration” in its settings, or trying another browser.', btn('cx-nb', 'BACK', () => api.exit())));
+  root.append(box);
+  return () => box.remove();
+}
+
+function sorry(title: string, text: string, ...acts: HTMLElement[]): HTMLElement {
+  return el('div', 'cx-lost', '', el('div', '', '', el('h2', '', title), el('p', '', text), ...acts));
 }
 
 export class App implements Host {
@@ -62,13 +81,25 @@ export class App implements Host {
   private slow = 1;
   private slowT = 0;
   private seed = 0;
+  /** The Daily Run being flown, and today's best go at it (its ghost and splits last as long as the page does). */
+  private day: Daily | null = null;
+  private dayBest: { n: number; ghost: Ghost; time: number; splits: number[] } | null = null;
   /** The next Survival stage, being built while you're in the warp. */
   private nextStage: { gen: Generator<number, Stage, void>; def: TrackDef; track: Track; stage: Stage | null; ready: boolean; t: number } | null = null;
   private fade = el('div', 'cx-fade');
-  private avg = 16;
-  private avgT = 0;
-  private calm = 0;
-  private lowT = 0;
+  /** What's known about this machine, and the one keeping it smooth. */
+  private learnt: Learnt;
+  private known = false;
+  private gov = new Governor();
+  private better = false;
+  private lost = false;
+  /** This run's inputs; what's playing it back, if anything; and the bar when that has the whole screen. */
+  private tape: Tape | null = null;
+  private show: Replayer | null = null;
+  private bar: ReplayBar | null = null;
+  private take = 0;
+  private snap: Photo | null = null;
+  private photoFrom: 'paused' | 'replay' = 'paused';
   private job = 0;
   private hangarDrag = 0;
   private slowmo = 0;
@@ -78,10 +109,20 @@ export class App implements Host {
   constructor(
     root: HTMLElement,
     private api: GameApi,
+    claim: (keys: (e: KeyboardEvent) => void) => void,
   ) {
     root.append(this.box);
     const q = new URLSearchParams(location.search);
     const forced = import.meta.env.DEV ? (q.get('tier') as Tier | null) : null;
+    let was: string | null = null;
+    try {
+      was = localStorage.getItem(TIER_KEY);
+    } catch {
+      /* guess instead */
+    }
+    const l = parseLearnt(was);
+    this.known = !!l;
+    this.learnt = l ?? { tier: guess(this.touch), res: 1, top: 'ultra' };
     this.view = new View(this.box, forced ?? this.tier(), this.reduced);
     this.view.pinned = !!forced;
     this.view.rig.scale = this.settings.shake * (this.reduced ? 0.25 : 1);
@@ -91,6 +132,7 @@ export class App implements Host {
     this.menus = new Menus(this);
     this.box.append(this.hud.root, this.menus.root, this.fade);
     this.box.classList.toggle('touch', this.touch);
+    this.hud.onTold = (k) => this.tell(k);
     this.controls.onPause = () => this.pause();
     this.controls.onRestart = () => this.mode === 'run' && this.restart();
     this.controls.onDevice = (d) => this.hud.device(d);
@@ -99,7 +141,13 @@ export class App implements Host {
       t.addEventListener(k, f, o);
       this.offs.push(() => t.removeEventListener(k, f, o));
     };
-    on(window, 'keydown', (e) => this.esc(e as KeyboardEvent), true);
+    claim((e) => this.esc(e));
+    // A controller's shoulder buttons jump between a replay's highlights.
+    on(window, 'padtab', (e) => {
+      if (this.mode !== 'replay') return;
+      this.show?.skip((e as CustomEvent<number>).detail > 0 ? 1 : -1);
+      this.bar?.wake();
+    });
     on(window, 'resize', () => this.size());
     on(document, 'visibilitychange', () => {
       if (document.hidden) {
@@ -110,8 +158,16 @@ export class App implements Host {
     for (const k of ['pointerdown', 'keydown']) on(window, k, () => this.wake(), true);
     on(this.view.renderer.domElement, 'webglcontextlost', (e) => {
       e.preventDefault();
-      this.held = true;
-      this.box.append(el('p', 'cx-lost', 'The graphics driver restarted. Reload the page to fly again.'));
+      // The graphics card has let go of everything we gave it. Stop cleanly; whatever was finished is already saved.
+      this.held = this.lost = true;
+      this.job++;
+      this.controls.on = false;
+      this.api.setMenuNav(true);
+      this.sound.suspend(true);
+      this.box.classList.remove('flying');
+      const again = btn('cx-go small', '', () => location.reload(), el('b', '', 'RELOAD'));
+      this.box.append(sorry('THE PICTURE STOPPED', 'Your computer’s graphics restarted. Nothing you’d finished is lost. Reload to carry on.', again, btn('cx-nb', 'LEAVE', () => this.api.exit())));
+      again.focus();
     });
     // Drag the craft round in the hangar.
     let dragX = NaN;
@@ -148,6 +204,12 @@ export class App implements Host {
     this.sound.music?.play(this.mode === 'menu' || this.mode === 'loading' || !this.def ? 'hangar' : this.def.world);
   }
   private esc(e: KeyboardEvent) {
+    if (this.lost) return;
+    if (this.mode === 'photo' ? this.snap?.key(e) : this.mode === 'replay' && this.replayKey(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (this.mode !== 'run' && this.menus.key(e)) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -168,58 +230,47 @@ export class App implements Host {
     this.box.classList.toggle('tall', h > w);
   }
 
-  /** The graphics level to start on: what you chose, what we learned last time, or a guess from the hardware. */
+  /** The graphics level to use: what you chose, or what we've learnt about this machine. */
   private tier(): Tier {
-    const s = this.settings.quality;
-    if (s !== 'auto') return s;
-    try {
-      const t = localStorage.getItem(TIER_KEY) as Tier | null;
-      if (t && ORDER.includes(t)) return t;
-    } catch {
-      /* guess instead */
-    }
-    return guess(this.touch);
+    return this.settings.quality === 'auto' ? this.learnt.tier : this.settings.quality;
   }
   quality(): string {
     return this.view.tier;
   }
-  /** Watches frame times: sharpness first, then a lower level from the next event if that isn't enough. */
+  /** Watches frame times and turns the sharpness (core/quality.ts). Before drawing, never after: resizing wipes the picture. */
   private tune(dt: number) {
-    if (this.view.pinned || dt > 0.09) return;
-    const ms = dt * 1000;
-    this.avg += (ms - this.avg) * 0.06;
-    this.avgT += dt;
-    if (this.avgT < 0.8) return;
-    const v = this.view;
-    if (this.avg > RES.slow) {
-      this.avgT = 0;
-      this.calm = 0;
-      if (v.res > RES.min + 0.01) v.setRes(Math.max(RES.min, v.res * RES.down));
-      else {
-        this.lowT += 0.8;
-        if (this.lowT > 4 && this.settings.quality === 'auto') {
-          this.lowT = 0;
-          this.learn(-1);
-        }
-      }
-    } else if (this.avg < RES.fast + 2.2) {
-      this.calm += this.avgT;
-      this.avgT = 0;
-      this.lowT = 0;
-      // Only try more after a good long smooth stretch, or it would hunt up and down.
-      if (this.calm > 7 && v.res < 1) {
-        this.calm = 0;
-        v.setRes(Math.min(1, v.res * RES.up));
-      } else if (this.calm > 40 && v.res >= 1 && this.avg < 12 && this.settings.quality === 'auto') {
-        this.calm = 0;
-        this.learn(1);
-      }
-    } else this.avgT = 0;
+    if (this.view.pinned) return;
+    if (this.gov.frame(dt * 1000)) this.view.setRes(this.gov.res);
   }
-  private learn(step: number) {
-    const i = clamp(ORDER.indexOf(this.view.tier) + step, 0, this.touch ? 1 : 3);
+  /** After the loading card's trial frames: how sharp to begin. True if this level is hopeless and should be built again lower. */
+  private trial(): boolean {
+    if (this.view.pinned) return false;
+    const auto = this.settings.quality === 'auto';
+    const j = judge(this.view.probe() * 1.15, this.view.res);
+    const i = ORDER.indexOf(this.view.tier);
+    this.better = auto && j.tier > 0;
+    if (auto && j.tier < 0 && i > 0) {
+      this.learnt = { tier: ORDER[i - 1], res: 1, top: ORDER[i - 1] };
+      this.remember();
+      return true;
+    }
+    this.gov = new Governor(this.known && auto ? Math.min(j.res, Math.max(Q.min, this.learnt.res)) : j.res);
+    this.view.setRes(this.gov.res);
+    return false;
+  }
+  /** An event is over: keep what it taught us for next time. */
+  private lesson() {
+    if (this.view.pinned || this.settings.quality !== 'auto' || this.gov.flown < 15) return;
+    this.learnt = learn(this.learnt, this.gov, this.touch);
+    const i = ORDER.indexOf(this.learnt.tier);
+    // Lots to spare from start to finish: one level up from the next event, if it's never let us down before.
+    if (this.better && this.gov.res >= 0.99 && i < Math.min(ORDER.indexOf(this.learnt.top), this.touch ? 1 : 3)) this.learnt = { ...this.learnt, tier: ORDER[i + 1] };
+    this.remember();
+  }
+  private remember() {
+    this.known = true;
     try {
-      localStorage.setItem(TIER_KEY, ORDER[i]);
+      localStorage.setItem(TIER_KEY, JSON.stringify(this.learnt));
     } catch {
       /* next visit guesses again */
     }
@@ -274,31 +325,45 @@ export class App implements Host {
   }
   /** Sprints are races against the class; a hunt is you and the boss (see AGENTS.md). `solo` is time attack. */
   fly(def: TrackDef, solo = false) {
+    this.day = null;
     const level = solo || def.kind === 'hunt' ? null : this.settings.level;
     void this.begin(def, new Run(def, this.kit(), 'race', def.id === 'skyline' && !this.save.taught, level));
   }
+  /** Today's event, in the loaner. It belongs to the day it's started on, however late it finishes. */
+  flyDaily(n = dayOf(new Date())) {
+    const D = (this.day = dailyFor(n));
+    void this.begin(D.def, new Run(D.def, D.kit, 'race'));
+  }
+  /** What you're sitting in: yours, or the day's. */
+  private ride(): { craft: CraftId; paint: string } {
+    return this.day ?? this.save;
+  }
+  private ghostFor(def: TrackDef): Ghost | null {
+    if (!this.day) return loadGhost(def.id);
+    return this.dayBest?.n === this.day.n ? this.dayBest.ghost : null;
+  }
   survive() {
+    this.day = null;
     this.seed = (Math.random() * 0x7fffffff) | 0;
     const def = survivalStage(this.seed, 0);
     void this.begin(def, new Run(def, this.kit(), 'survival'));
   }
 
   /** Builds the world a slice at a time behind the loading card, warms its shaders, then rolls. */
-  async begin(def: TrackDef, run: Run) {
+  async begin(def: TrackDef, run: Run): Promise<void> {
     if (this.mode === 'loading') return;
     const job = ++this.job;
     this.mode = 'loading';
     this.def = def;
     this.controls.on = false;
-    this.menus.open('loading', { def, title: run.mode === 'survival' ? 'SURVIVAL' : def.name, sub: run.mode === 'survival' ? 'THE ROAD DOESN’T END' : run.field ? `${def.place}  //  ${LEVELS[run.field.level]} CLASS` : def.kind === 'sprint' ? `${def.place}  //  TIME ATTACK` : def.place });
+    this.menus.open('loading', { def, title: run.mode === 'survival' ? 'SURVIVAL' : this.day ? `DAILY RUN #${this.day.n}` : def.name, sub: this.day ? `${def.name}  //  ${this.day.twists.map((t) => t.name).join(' + ')}` : run.mode === 'survival' ? 'THE ROAD DOESN’T END' : run.field ? `${def.place}  //  ${LEVELS[run.field.level]} CLASS` : def.kind === 'sprint' ? `${def.place}  //  TIME ATTACK` : def.place });
     this.wake();
     this.sound.music?.mood(0, false, 1);
     const stale = () => this.gone || job !== this.job;
     await rest(60);
     if (stale()) return;
     this.view.closeHangar();
-    const want = this.settings.quality === 'auto' ? this.tier() : this.settings.quality;
-    if (!this.view.pinned && want !== this.view.tier) this.view.setTier(want);
+    if (!this.view.pinned && this.tier() !== this.view.tier) this.view.setTier(this.tier());
     const gen = this.view.build(def, run.track);
     let step = gen.next();
     while (!step.done) {
@@ -311,21 +376,31 @@ export class App implements Host {
       step = gen.next();
     }
     this.view.show(step.value);
-    this.view.setCraft(this.save.craft, this.save.paint);
-    this.ghost = run.mode === 'race' && !run.field ? loadGhost(def.id) : null;
+    const ride = this.ride();
+    this.view.setCraft(ride.craft, ride.paint);
+    this.ghost = run.mode === 'race' && !run.field ? this.ghostFor(def) : null;
     this.view.setGhost(this.ghost);
     await rest(0);
     if (stale()) return;
     this.menus.progress(0.8);
     await this.view.warm(run);
     if (stale()) return;
+    // Far too much for this machine? Put up a lighter version now, behind the loading card, rather than stutter later.
+    if (this.trial()) {
+      this.view.clearStage();
+      this.mode = 'menu';
+      return this.begin(def, run);
+    }
     this.menus.progress(1);
     this.start(run, 3.4);
   }
 
   private start(run: Run, intro: number) {
     const def = run.def;
+    this.dropShow();
     this.run = run;
+    const seed = this.seed;
+    this.tape = new Tape({ def, kit: run.kit, mode: run.mode, tutorial: run.tutorial, level: run.field?.level ?? null, introLen: intro, next: (s) => survivalStage(seed, s) });
     run.introLen = intro;
     this.evAt = 0;
     this.acc = 0;
@@ -336,7 +411,7 @@ export class App implements Host {
     this.gap = NaN;
     this.view.post.feel.white = 0;
     this.view.reset(run);
-    const best = run.field ? undefined : this.save.best[def.id];
+    const best = run.field ? undefined : this.day ? (this.dayBest?.n === this.day.n ? this.dayBest : undefined) : this.save.best[def.id];
     this.hud.start(run, def, run.mode === 'survival' ? this.save.survival.dist : best?.time ?? 0, run.mode === 'survival' ? [] : best?.splits ?? [], this.save.told);
     this.controls.release();
     this.mode = 'run';
@@ -366,6 +441,19 @@ export class App implements Host {
       const next = new Run(r.def, this.kit(), 'survival');
       return this.start(next, 1.5);
     }
+    if (this.day) {
+      // Gone midnight? Yesterday's is over once you've finished it; if you hadn't, you still can.
+      const now = dayOf(new Date());
+      if (now !== this.day.n && this.save.daily.log[this.day.n]) {
+        this.sound.engine(false);
+        this.box.classList.remove('flying');
+        this.mode = 'menu';
+        return this.flyDaily(now);
+      }
+      this.ghost = this.ghostFor(r.def);
+      this.view.setGhost(this.ghost);
+      return this.start(new Run(r.def, this.day.kit, 'race'), 1.5);
+    }
     const next = new Run(r.def, this.kit(), 'race', r.def.id === 'skyline' && !this.save.taught, r.field ? this.settings.level : null);
     if (!r.field && this.save.best[r.def.id]) {
       this.ghost = loadGhost(r.def.id);
@@ -382,7 +470,7 @@ export class App implements Host {
     this.controls.release();
     this.api.setMenuNav(true);
     this.sound.duck(true);
-    this.menus.open('pause', { title: 'PAUSED', sub: this.run.mode === 'survival' ? `SURVIVAL  //  STAGE ${this.run.stage + 1}` : this.run.def.name });
+    this.menus.open('pause', { title: 'PAUSED', sub: this.run.mode === 'survival' ? `SURVIVAL  //  STAGE ${this.run.stage + 1}` : this.day ? `DAILY RUN #${this.day.n}` : this.run.def.name });
   }
   resume() {
     if (this.mode !== 'paused') return;
@@ -400,6 +488,9 @@ export class App implements Host {
     this.sound.engine(false);
     this.sound.duck(false);
     this.dropNext();
+    this.dropPhoto();
+    this.dropShow();
+    this.tape = null;
     this.run = null;
     this.controls.on = false;
     this.api.setMenuNav(true);
@@ -408,6 +499,7 @@ export class App implements Host {
     this.view.openHangar(this.save.craft, this.save.paint);
     this.mode = 'menu';
     this.def = null;
+    this.day = null;
     this.sound.music?.play('hangar');
     this.sound.music?.mood(0.2, false, 1);
     this.menus.open('home');
@@ -427,16 +519,22 @@ export class App implements Host {
         if (this.hangarDrag) h.drag(this.hangarDrag);
         this.hangarDrag = 0;
         this.view.drawHangar(dt, sizeW, sizeH);
-        this.tune(dt);
       }
       return;
     }
     const run = this.run;
     if (!run || this.mode === 'loading') return;
     if (this.mode === 'paused') return;
+    if (this.mode === 'photo') return this.snap?.frame(dt);
+    if (this.show && (this.mode === 'results' || this.mode === 'replay')) {
+      this.show?.frame(dt);
+      this.bar?.tick(dt);
+      return;
+    }
+    if (this.mode === 'run') this.tune(dt);
     this.advance(run, dt);
     this.draw(run, dt);
-    this.tune(dt);
+    this.hud.rate(this.settings.fps ? dt : 0, this.view.tier, this.view.res);
   }
 
   /** How worked up the music should be: the chain, the fight, the danger. */
@@ -457,9 +555,11 @@ export class App implements Host {
     this.slowT = Math.max(0, this.slowT - dt);
     this.slow = damp(this.slow, this.slowT > 0 ? this.slowmo : 1, this.slowT > 0 ? 18 : 5, dt);
     this.acc += dt * this.slow;
-    const input = this.controls.read(run, dt);
+    const input = trim(this.controls.read(run, dt));
+    const tape = this.mode === 'run' ? this.tape : null;
     let n = 0;
     while (this.acc >= DT && n < 14) {
+      tape?.push(run, input);
       run.step(DT, input);
       this.controls.spent();
       this.acc -= DT;
@@ -468,7 +568,10 @@ export class App implements Host {
     if (n === 14) this.acc = 0;
     const len = run.ev.length;
     this.evAt = Math.max(this.evAt, run.evHead - len);
-    for (; this.evAt < run.evHead; this.evAt++) this.event(run, run.ev[this.evAt % len]);
+    for (; this.evAt < run.evHead; this.evAt++) {
+      tape?.note(run.ev[this.evAt % len]);
+      this.event(run, run.ev[this.evAt % len]);
+    }
     this.sound.fly(run, dt);
     if (run.state === 'warp') this.warp(run, dt);
     else this.view.post.feel.white = damp(this.view.post.feel.white, 0, 3, dt);
@@ -619,6 +722,7 @@ export class App implements Host {
         this.view.setWarp(false);
         this.view.show(n.stage);
         this.view.craft?.resetTrail();
+        this.tape?.stage();
         run.enterStage(n.def, n.track);
         this.def = n.def;
         this.hud.track(n.def);
@@ -641,29 +745,36 @@ export class App implements Host {
 
   private finish(run: Run) {
     if (this.mode !== 'run') return;
+    this.tape?.close(run);
     this.mode = 'results';
     this.controls.on = false;
     this.api.setMenuNav(true);
     this.sound.engine(false);
+    this.lesson();
     this.box.classList.remove('flying');
     const race = run.mode === 'race';
     const def = race ? run.def : null;
     const field = run.field;
     const order = field?.standings() ?? null;
     const place = order ? order.findIndex((o) => o.i < 0) + 1 : 0;
-    const prev = def && !field ? this.save.best[def.id]?.splits.slice() ?? [] : [];
-    const out = field
+    const prev = this.day ? (this.dayBest?.n === this.day.n ? this.dayBest.splits : []) : def && !field ? this.save.best[def.id]?.splits.slice() ?? [] : [];
+    const day = this.day;
+    const out = day
+      ? bankDaily(this.save, day.n, day.def, { time: run.finalTime, score: Math.round(run.score), kills: run.stats.kills })
+      : field
       ? bankField(this.save, run.def, { time: run.finalTime, place, level: field.level, score: Math.round(run.score), kills: run.stats.kills })
       : race
       ? bankRace(this.save, run.def, { time: run.finalTime, score: Math.round(run.score), splits: run.splits, kills: run.stats.kills })
       : bankSurvival(this.save, { dist: run.dist, score: Math.round(run.score), stage: run.stage, kills: run.stats.kills });
-    if (race) this.save.taught = true;
+    if (race && !day) this.save.taught = true;
     storeSave(this.save);
-    if (def && !field && out.record) storeGhost(def.id, { craft: this.save.craft, paint: this.save.paint, n: run.trailN, data: run.trail });
+    if (day && (this.dayBest?.n !== day.n || run.finalTime < this.dayBest.time)) this.dayBest = { n: day.n, time: run.finalTime, splits: run.splits.slice(), ghost: { craft: day.craft, paint: day.paint, n: run.trailN, data: run.trail } };
+    if (def && !day && !field && out.record) storeGhost(def.id, { craft: this.save.craft, paint: this.save.paint, n: run.trailN, data: run.trail });
     this.menus.open('results', {
-      def, title: race ? run.def.place.toUpperCase() : `REACHED STAGE ${run.stage + 1}`, time: run.finalTime, penalty: run.penalty, splits: run.splits.slice(), prevSplits: prev,
+      def, day, title: race ? run.def.place.toUpperCase() : `REACHED STAGE ${run.stage + 1}`, time: run.finalTime, penalty: run.penalty, splits: run.splits.slice(), prevSplits: prev,
       order, level: field?.level ?? 0, score: Math.round(run.score), dist: run.dist, stage: run.stage, stats: run.stats, out,
     });
+    void this.offer();
     const m = field ? Math.max(0, 4 - place) : def ? medalFor(def, run.finalTime) : 0;
     setTimeout(() => {
       if (this.gone || this.mode !== 'results') return;
@@ -672,9 +783,105 @@ export class App implements Host {
     }, 950);
   }
 
+  // ---------------------------------------------------------------------------------------------- the replay
+
+  /** Checks the tape really is this run before offering it, then plays the best of it behind the results if that's cheap here. */
+  private async offer() {
+    const tape = this.tape;
+    const mine = ++this.take;
+    const stale = () => this.gone || this.lost || mine !== this.take || this.mode !== 'results';
+    // Let the results land first.
+    await rest(1300);
+    if (!tape || stale()) return;
+    const ok = await faithful(tape, stale);
+    if (stale()) return;
+    if (!ok) return void (this.tape = null);
+    this.menus.canReplay();
+    this.attract();
+  }
+  private attract() {
+    const smooth = this.view.pinned || (this.gov.stuck < 1 && this.gov.res > Q.min + 0.01);
+    if (this.tape && this.settings.replay && !this.reduced && smooth) this.show = new Replayer(this.view, this.sound, this.tape, true, false);
+  }
+  replay() {
+    if (this.mode !== 'results' || !this.tape) return;
+    this.dropShow();
+    this.mode = 'replay';
+    this.menus.open('');
+    this.sound.duck(false);
+    this.show = new Replayer(this.view, this.sound, this.tape, false, this.reduced);
+    this.show.play(true);
+    this.bar = new ReplayBar(this.show, { back: () => this.leaveReplay(), photo: () => this.photo() });
+    this.box.insertBefore(this.bar.root, this.fade);
+    this.bar.root.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+  }
+  private leaveReplay() {
+    if (this.mode !== 'replay') return;
+    this.dropShow();
+    this.mode = 'results';
+    this.menus.again();
+    this.attract();
+  }
+  private dropShow() {
+    this.take++;
+    this.show?.stop();
+    this.show = null;
+    this.bar?.root.remove();
+    this.bar = null;
+  }
+  private replayKey(e: KeyboardEvent): boolean {
+    const r = this.show;
+    if (!r || !this.bar || e.metaKey || e.ctrlKey || e.altKey) return false;
+    this.bar.wake();
+    const onRange = (document.activeElement as HTMLElement | null)?.tagName === 'INPUT';
+    if (e.key === 'Escape') this.leaveReplay();
+    else if (e.code === 'Space' || e.code === 'KeyK') return !e.repeat && r.play(!r.playing), true;
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !onRange) r.skip(e.key === 'ArrowRight' ? 1 : -1);
+    else if (e.code === 'KeyC') this.bar.view();
+    else return false;
+    return true;
+  }
+  /** Stops time and hands over the camera, from the pause menu or a replay. */
+  photo() {
+    const from = this.mode;
+    const run = from === 'replay' ? this.show?.run : this.run;
+    if ((from !== 'paused' && from !== 'replay') || !run || this.show?.busy) return;
+    if (from === 'replay') this.show!.play(false);
+    this.mode = 'photo';
+    this.photoFrom = from;
+    this.menus.open('');
+    this.bar?.root.classList.add('away');
+    this.box.classList.remove('flying');
+    this.snap = new Photo(this.view, this.api, this.touch, run, run.def.id, () => this.leavePhoto());
+    this.box.insertBefore(this.snap.root, this.fade);
+  }
+  private leavePhoto() {
+    if (this.mode !== 'photo') return;
+    this.dropPhoto();
+    if (this.photoFrom === 'replay') {
+      this.mode = 'replay';
+      this.bar?.root.classList.remove('away');
+      this.bar?.root.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+      // Lay the scene out again for the director.
+      this.show?.seek(this.show.at);
+    } else {
+      this.mode = 'run';
+      this.box.classList.add('flying');
+      this.view.sync(this.run!, 1e-4);
+      this.view.render(1 / 60);
+      this.pause();
+    }
+  }
+  private dropPhoto() {
+    this.snap?.close();
+    this.snap = null;
+  }
+
   destroy() {
     this.gone = true;
     this.job++;
+    this.dropPhoto();
+    this.dropShow();
     cancelAnimationFrame(this.raf);
     for (const f of this.offs) f();
     this.controls.destroy();
@@ -701,7 +908,8 @@ export function guess(touch: boolean): Tier {
     /* no hint */
   }
   if (/swiftshader|llvmpipe|basic render|software/i.test(name)) return 'low';
-  if (touch) return (navigator.hardwareConcurrency ?? 4) >= 6 ? 'medium' : 'low';
+  if (touch) return 'low';
+  // Everything else starts modestly and is moved up a level at a time if flying it was easy.
   if (/RTX|Radeon RX|RX \d{4}|GTX 1[06-9]|Apple M\d (Pro|Max|Ultra)|Apple M[3-9]/i.test(name)) return 'high';
-  return (navigator.hardwareConcurrency ?? 4) >= 4 ? 'medium' : 'low';
+  return (navigator.hardwareConcurrency ?? 4) >= 6 ? 'medium' : 'low';
 }

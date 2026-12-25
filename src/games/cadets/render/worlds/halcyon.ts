@@ -219,7 +219,8 @@ export function* buildHalcyon(ctx: Ctx): WorldBuilder {
   // The canyon walls: rows of towers, close ones detailed, far ones plain, their feet lost in the haze far below.
   const near = towers(r).map((g) => new Field(g, wall, { back: 120, front: Math.min(view, 1000) }, true));
   yield 0.2;
-  const far = farTowers().map((g) => new Field(g, wall, { back: 60, front: view + 200 }));
+  const plain = mats.uber({ windows: true, field: true, panel: 14, rim: 0.35, env: 1 });
+  const far = farTowers().map((g) => new Field(g, plain, { back: 60, front: view + 200 }));
   const tint = (): [number, number, number] => {
     const k = range(r, 0.7, 1.25);
     const w = range(r, -0.12, 0.12);

@@ -33,6 +33,8 @@ export interface TrackDef {
   scenes?: readonly { id: SceneId; s: number }[];
   /** Finish times in seconds. Set from bot runs (tests/cadets-sim.test.ts keeps them honest). */
   medals: { gold: number; silver: number; bronze: number };
+  /** How strongly it pulls: 1 (or nothing) is normal. */
+  gravity?: number;
   /** Timing lines, as fractions; the finish is always the last. */
   sectors: readonly number[];
 }

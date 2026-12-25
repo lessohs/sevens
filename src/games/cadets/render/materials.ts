@@ -64,6 +64,7 @@ export class Materials {
       uRim: { value: o.rim ?? 0.6 },
       uFlash: { value: 0 },
       uKey: { value: o.key2 ?? 0 },
+      uEnvK: { value: o.env ?? 1 },
       uAlarm: { value: new THREE.Vector4(...new THREE.Color(o.alarm ?? '#ffffff').toArray(), o.alarm ? 1 : 0) },
       ...(o.uniforms ?? {}),
     };
@@ -152,7 +153,7 @@ export class Materials {
           flat varying vec4 vInst;
           #endif
           uniform sampler2D tPanel, tRock;
-          uniform float uPanel, uRock, uRim, uFlash, uKey, uBeat, uHeat;
+          uniform float uPanel, uRock, uRim, uFlash, uKey, uEnvK, uBeat, uHeat;
           uniform vec3 uRimCol; uniform vec4 uAlarm;
           #ifdef PAINTED
           uniform vec3 uPaintA, uPaintB, uPaintGlow; uniform float uPaintMetal;
@@ -184,6 +185,15 @@ export class Materials {
             float cNV = clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
             vec3 cWN = inverseTransformDirection(normal, viewMatrix);
             outgoingLight += uRimCol * uRim * pow(1. - cNV, 3.5) * (.35 + .65 * clamp(cWN.y * .6 + .5, 0., 1.)) * (1. - cCavity * .7);
+            #ifndef USE_ENVMAP
+            { // The lowest level has no baked reflections: the sky's three colours, straight up, do for both.
+              vec3 rW = reflect(normalize(vWP - cameraPosition), cWN); float rr = clamp(roughnessFactor, 0., 1.);
+              vec3 mid = mix(uHorizon, uZenith, .45), amb = mix(uNadir, mid, cWN.y * .5 + .5);
+              vec3 sharp = mix(uNadir, mix(uHorizon, uZenith, clamp(rW.y * 1.4, 0., 1.)), smoothstep(-.12, .1, rW.y)) + uGlow * pow(max(dot(rW, uSunDir), 0.), 12.) * .5;
+              vec3 f0 = mix(vec3(.04), diffuseColor.rgb, metalnessFactor); f0 += (1. - rr) * (1. - f0) * pow(1. - cNV, 4.) * .6;
+              outgoingLight += (diffuseColor.rgb * (1. - metalnessFactor) * amb + f0 * mix(sharp, amb, rr)) * uEnvK * (1. - cCavity * .5);
+            }
+            #endif
             outgoingLight += diffuseColor.rgb * uKey * (.25 + .75 * cNV * cNV);
             outgoingLight += uFlash * vec3(1.6, 1.5, 1.3) * (.35 + pow(1. - cNV, 2.));
           }
