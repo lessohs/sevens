@@ -16,7 +16,7 @@ export interface SkinState {
   /** Where your own head is, as the camera sees it, and how big: whatever you wear on it isn't drawn (a mask, in first person). */
   uHead: { value: THREE.Vector4 };
 }
-export const skinState = (): SkinState => ({ uSweat: { value: 0.35 }, uHurt: { value: 0 }, uGlow: { value: 0.25 }, uTime: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 0 }, uHead: { value: new THREE.Vector4() } });
+export const skinState = (): SkinState => ({ uSweat: { value: 0.35 }, uHurt: { value: 0 }, uGlow: { value: 0.25 }, uTime: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 0 }, uHead: { value: new THREE.Vector4(0, 0, 0, 0) } });
 
 let micro: THREE.DataTexture | null = null;
 /** A small tiling texture: RG = sweat drop slope, B = drop height, A = fine skin grain. */
