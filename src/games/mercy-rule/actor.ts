@@ -8,18 +8,23 @@ import { GRIP } from './movedata.ts';
 import { POWERS } from './powers.ts';
 import { file } from './retry.ts';
 import { type FighterId, STATS } from './roster.ts';
+import { Tails } from './tails.ts';
 import { armed, B, CAGE, LANDED, moveLen, moveOf, type P, type State } from './sim.ts';
 
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
 
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
-const v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), v6 = V(), q1 = Q(), q2 = Q(), q3 = Q();
+const v0 = new THREE.Vector3();
+const v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), v6 = V(), q1 = Q(), q2 = Q(), q3 = Q(), q4 = Q();
 const UP = new THREE.Vector3(0, 1, 0), I = Q();
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 /** Moves `a` towards `b` at a rate that doesn't depend on the frame rate. */
 export const damp = (a: number, b: number, k: number, dt: number) => b + (a - b) * Math.exp(-k * dt);
 
+/** How thick an arm is, sleeve and all: above the elbow, below it, and the hand. */
+const ARM = [0.066, 0.052, 0.04];
+const LEG = [0.1, 0.07, 0.055];
 const LIMB: Record<string, [string, string, string]> = { h: ['upperarm_', 'lowerarm_', 'hand_'], f: ['thigh_', 'calf_', 'foot_'] };
 /** How fast one kind of movement blends into another, in seconds. */
 const FADE: Record<string, number> = { atk: 0.05, cast: 0.07, jump: 0.07, hit: 0.035, stagger: 0.04, crumple: 0.05, bstun: 0.03, parry: 0.05, blk: 0.08, air: 0.05, thrown: 0.09, thr: 0.07, ko: 0.07, down: 0.1, getup: 0.12, duck: 0.11, win: 0.35, dizzy: 0.25, intro: 0 };
@@ -49,15 +54,19 @@ export class Actor {
   private lean = V();
   private grip = [1, 1];
   private curl: { bone: THREE.Bone; axis: THREE.Vector3; a: number }[][] = [[], []];
-  private face: Record<string, number> = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0 };
+  private face: Record<string, number> = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0, glare: 0 };
   private blink = 2;
   private braid: { p: THREE.Vector3; o: THREE.Vector3; len: number }[] = [];
   private look = V();
+  /** Loose cloth. */
+  private readonly tails: Tails;
   private flash = 0;
   private hurt = 0;
   private stepped: (() => void) | null = null;
-  /** Leave the camera's own arms alone when looking around. */
-  own = false;
+  /** We're looking out of this one's eyes. */
+  mine = false;
+  private ready = 0;
+  private grasp = 0;
   private lo: number;
   readonly scale: number;
 
@@ -70,6 +79,7 @@ export class Actor {
     model.root.position.y = -this.lo;
     this.scale = (model.rest.head.y - this.lo) / 1.6;
     this.fingers();
+    this.tails = new Tails(model);
     if (model.bones.braid_0) {
       const n = Object.keys(model.bones).filter((b) => b.startsWith('braid_')).length;
       for (let i = 0; i < n; i++) { const p = model.rest[`braid_${i}`].clone(); this.braid.push({ p, o: p.clone(), len: i ? p.distanceTo(model.rest[`braid_${i - 1}`]) : 0 }); }
@@ -86,12 +96,92 @@ export class Actor {
   onStep(f: () => void) { this.stepped = f; }
 
   private near = 0;
-  /** Flips and high kicks can put your own hips right in front of your eyes: clothes nearer than that aren't drawn. */
-  clear(cam: THREE.Camera, on: boolean) {
-    const v = v1.setFromMatrixPosition(this.model.bones.pelvis.matrixWorld).applyMatrix4(cam.matrixWorldInverse), d = v.length(), front = clamp((-v.z / d - 0.55) / 0.27, 0, 1);
-    v2.copy(this.headAt).applyMatrix4(cam.matrixWorldInverse);
-    this.model.state.uHead.value.set(v2.x, v2.y, v2.z, this.near ? 0.19 : 0);
-    this.model.state.uNear.value = Math.max(this.near, on && this.near && front > 0 ? (d - 0.06) * Math.min(1, front * 4) + front * 0.1 : 0);
+  /** Whatever you wear on your own head isn't drawn, wherever your head is just now. */
+  clear(cam: THREE.Camera) {
+    const v = v1.copy(this.headAt).applyMatrix4(cam.matrixWorldInverse);
+    this.model.state.uHead.value.set(v.x, v.y, v.z, this.near ? 0.19 : 0);
+  }
+  private sunk = 0;
+  private shrug = new THREE.Vector2();
+  private dip = 0;
+  private flail = 0;
+  /** Off your feet your chest swings up between your eyes and them. So your body drops down out of the picture, and your hands fly out in
+   * front of you: low while you're going up, over your head as you come down. Only for your own eyes: everything that's worked out from
+   * where the body is was worked out before. */
+  sink(cam: THREE.Camera, p: P, dt: number) {
+    const off = p.st === 'air' || p.st === 'down';
+    this.sunk = damp(this.sunk, off ? 1 : 0, off ? 16 : 7, dt); this.flail = damp(this.flail, p.st === 'air' ? 1 : 0, p.st === 'air' ? 13 : 8, dt);
+    if (this.sunk < 0.01) return;
+    const S = this.scale, B = this.model.bones, t = this.clock;
+    this.group.position.addScaledVector(v1.set(0, -1, 0).applyQuaternion(cam.quaternion), 0.32 * S * this.sunk);
+    this.group.updateMatrixWorld(true);
+    if (this.flail < 0.02) return;
+    for (const k of 'lr') {
+      const out = k === 'l' ? -1 : 1, n = k === 'l' ? 0 : 1.9, up = clamp(-0.13 - p.vy * 0.034, -0.27, 0.06);
+      const to = new THREE.Vector3(out * (0.30 + 0.05 * Math.sin(t * 5.1 + n)), up + 0.05 * Math.sin(t * 6.3 + n * 2), -0.46 - 0.05 * Math.sin(t * 4.3 + n)).multiplyScalar(S).applyQuaternion(cam.quaternion).add(cam.position);
+      this.bend(LIMB.h, k, v1.setFromMatrixPosition(B['hand_' + k].matrixWorld).clone().lerp(to, this.flail));
+    }
+    this.twists();
+  }
+  /** Nothing of your own arms ever comes so close to your eyes that the picture cuts through it (you'd see inside your own hand). */
+  room(cam: THREE.PerspectiveCamera, dt: number) {
+    const S = this.scale, B = this.model.bones, ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * cam.aspect;
+    // Nor do your shoulders: leaning into a blow slides your body back and down out of the picture, and your fists stay where they are.
+    let down = 0, back = 0;
+    for (const k of 'lr') {
+      const s = v1.setFromMatrixPosition(B['upperarm_' + k].matrixWorld).applyMatrix4(cam.matrixWorldInverse), R = 0.085 * S, cy = Math.hypot(1, ty), cx = Math.hypot(1, tx);
+      const under = (-s.z * ty + s.y) / cy + R, over = (-s.z * ty - s.y) / cy + R, side = (-s.z * tx - Math.abs(s.x)) / cx + R, front = -s.z + R;
+      const g = clamp(Math.min(under, over, side, front) / (0.05 * S), 0, 1);
+      if (g <= 0) continue;
+      const a = 1 / (under * cy + 0.02) ** 2, b = 1 / (front + 0.02) ** 2;
+      down = Math.max(down, g * under * cy * a / (a + b)); back = Math.max(back, g * front * b / (a + b));
+    }
+    // A flip or a high kick puts your hips there too: down they go, and the leg swings up from under the picture.
+    const p = v1.setFromMatrixPosition(B.pelvis.matrixWorld).applyMatrix4(cam.matrixWorldInverse), R = 0.19 * S, under = -p.z * ty + p.y + R, over = -p.z * ty - p.y + R, side = -p.z * tx - Math.abs(p.x) + R;
+    const g = clamp((Math.min(under, over, side) - 0.02) / (0.22 * S), 0, 1) * clamp((-p.z - 0.05) / 0.2, 0, 1), hips = under * g * g * (3 - 2 * g);
+    this.dip = damp(this.dip, hips, hips > this.dip ? 45 : 11, dt); down = Math.max(down, this.dip);
+    this.shrug.set(Math.max(down, damp(this.shrug.x, down, 11, dt)), Math.max(back, damp(this.shrug.y, back, 11, dt)));
+    if (this.shrug.x + this.shrug.y > 0.002) {
+      const hands = ['hand_l', 'hand_r'].map((n) => new THREE.Vector3().setFromMatrixPosition(B[n].matrixWorld));
+      const feet = this.dip > 0.01 ? ['foot_l', 'foot_r'].map((n) => new THREE.Vector3().setFromMatrixPosition(B[n].matrixWorld)) : null;
+      // Upside down, your hands swing out wide, so you see what you kicked.
+      const wide = clamp(this.dip / 0.3, 0, 1);
+      if (wide > 0.02) hands.forEach((h, i) => h.lerp(v1.set((i ? 0.44 : -0.44) * S, -0.2 * S, -0.5 * S).applyMatrix4(cam.matrixWorld), wide * 0.8));
+      this.group.position.addScaledVector(v1.set(0, -Math.min(0.75 * S, this.shrug.x), Math.min(0.3 * S, this.shrug.y)).applyQuaternion(cam.quaternion), 1);
+      this.group.updateMatrixWorld(true);
+      for (const k of 'lr') this.bend(LIMB.h, k, hands[k === 'l' ? 0 : 1]), feet && this.bend(LIMB.f, k, feet[k === 'l' ? 0 : 1]);
+    }
+    let moved = this.shrug.x + this.shrug.y > 0.002;
+    for (const k of 'lr') moved = this.part(cam, LIMB.h, 'middle_03_', k, ARM, 0.03, v0.set(k === 'l' ? -0.012 : 0.012, -0.02, -0.025)) || moved;
+    if (moved) this.twists();
+  }
+  /** The same courtesy to someone else's eyes: a fist or a foot stops just short of them, in one piece. The picture freezes there. */
+  spare(cam: THREE.PerspectiveCamera) {
+    let moved = false;
+    for (const k of 'lr') {
+      moved = this.part(cam, LIMB.h, 'middle_03_', k, ARM, 0.075, v0.set(0, -0.02, -0.06)) || moved;
+      this.part(cam, LIMB.f, 'ball_', k, LEG, 0.075, v0.set(0, -0.02, -0.06));
+    }
+    if (moved) this.twists();
+  }
+  /** Moves the end of a limb until none of it is within `room` of where the picture starts. `lean` is which way to go, all else being equal. */
+  private part(cam: THREE.PerspectiveCamera, limb: [string, string, string], tip: string, k: string, thick: number[], room: number, lean: THREE.Vector3): boolean {
+    const S = this.scale, B = this.model.bones, z = cam.near, h = z * Math.tan(cam.fov * Math.PI / 360), w = h * cam.aspect;
+    for (let pass = 0; pass < 3; pass++) {
+      const at = [...limb, tip].map((b) => new THREE.Vector3().setFromMatrixPosition(B[b + k].matrixWorld).applyMatrix4(cam.matrixWorldInverse));
+      let gap = 1, lever = 1;
+      for (let i = 0; i < 3; i++) {
+        const a = at[i], d = v2.copy(at[i + 1]).sub(a), l = d.lengthSq();
+        for (let x = -2; x <= 2; x++) for (let y = -1; y <= 1; y++) {
+          const p = v3.set(x * w / 2, y * h, -z), t = clamp(v4.copy(p).sub(a).dot(d) / l, 0, 1), c = v4.copy(a).addScaledVector(d, t).sub(p), g = c.length() - thick[i] * S;
+          if (g < gap) { gap = g; lever = i > 1 ? 1 : i ? 0.45 + t * 0.55 : 0.4; v5.copy(c); }
+        }
+      }
+      if (gap > room) return pass > 0;
+      v5.add(lean).normalize().multiplyScalar((room + 0.002 - gap) / lever);
+      this.bend(limb, k, at[2].add(v5).applyMatrix4(cam.matrixWorld));
+    }
+    return true;
   }
   /** First person: the head moves to its own layer, which your own eyes don't draw (its shadow and reflection stay). */
   headless(on: boolean) {
@@ -213,6 +303,15 @@ export class Actor {
       const f = (0.36 - 0.03 * Y - 0.04 * lead) * S, a = out * (0.15 + 0.02 * Y + 0.09 * lead - 0.2 * trail) * S, u = (-0.08 + 0.19 * Y + 0.09 * lead - 0.01 * trail) * S;
       this.bend(LIMB.h, k, hand.lerp(v3.set(eye.x + at.fx * f + at.fz * a, eye.y + u, eye.z + at.fz * f - at.fx * a), W).clone());
     }
+    // Through your own eyes the fists, and what's in them, are carried up where you can see them, whatever this fighter's stance does.
+    this.ready = damp(this.ready, this.mine && CARRIED.has(p.st) ? 1 : 0, p.st === 'atk' ? 24 : 11, dt);
+    this.grasp = damp(this.grasp, p.arm > 0 ? 1 : 0, 9, dt);
+    if (this.ready > 0.02) for (const k of 'lr') {
+      const S = this.scale, out = k === 'l' ? 1 : -1, hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld).clone(), eye = v2.setFromMatrixPosition(bones.head.matrixWorld).clone(), sway = Math.sin(this.clock * 2.3 + (k === 'l' ? 0 : 1.1)) * 0.006;
+      const spot = (c?: number[]) => (c ? new THREE.Vector3(eye.x + (at.fx * c[0] + at.fz * out * c[1]) * S, eye.y + (c[2] + sway) * S, eye.z + (at.fz * c[0] - at.fx * out * c[1]) * S) : hand.clone());
+      const to = spot(BARE[p.id][k as 'l' | 'r']).lerp(spot(CARRY[p.id][k as 'l' | 'r']), this.grasp);
+      if (to.distanceToSquared(hand) > 1e-8) this.bend(LIMB.h, k, hand.lerp(to, this.ready));
+    }
     // Reaching out for them: a drain, a mark, a finger on the switch.
     const w0 = p.st === 'cast' ? POWERS[p.id][p.pw - 1] : null, out = w0 && (w0.kind === 'drain' ? at.t > w0.s - 9 && at.t < w0.s + w0.n : (w0.kind === 'mark' || w0.kind === 'dark') && at.t > 4 && at.t < w0.s + 9);
     this.point = damp(this.point, out ? 1 : 0, out ? 15 : 11, dt);
@@ -225,11 +324,23 @@ export class Actor {
       const foot = v1.setFromMatrixPosition(bones[k ? 'foot_r' : 'foot_l'].matrixWorld);
       this.bend(LIMB.f, k ? 'r' : 'l', new THREE.Vector3(foot.x - at.fx * 0.08 * this.tuck, foot.y + (k ? 0.2 : 0.32) * this.tuck, foot.z - at.fz * 0.08 * this.tuck));
     }
+    // An open hand held out in front mustn't fill the picture of whoever's looking: hands that aren't hitting keep their distance from those eyes.
+    const blow = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, calm = p.st !== 'thr' && p.st !== 'thrown' && p.st !== 'parry' && p.st !== 'cast';
+    for (const [n, k] of (['l', 'r'] as const).entries()) {
+      const free = this.shy && calm && !(blow && (blow.hits || (blow.limb[0] === k && !/[fk]$/.test(blow.limb))));
+      this.off[n] = damp(this.off[n], free ? 1 : 0, free ? 9 : 20, dt);
+      if (!this.shy || this.off[n] < 0.02) continue;
+      const hand = v1.setFromMatrixPosition(bones['hand_' + k].matrixWorld).clone(), way = v2.setFromMatrixPosition(bones['middle_01_' + k].matrixWorld).sub(this.shy).clone(), d = Math.max(0.05, way.length()), body = v3.setFromMatrixPosition(bones.spine_03.matrixWorld).distanceTo(this.shy);
+      const far = Math.max(d, Math.min((d ** 5 + 0.72 ** 5) ** 0.2, body - 0.2));
+      if (far - d > 0.004) this.bend(LIMB.h, k, hand.addScaledVector(way, ((far - d) / d) * this.off[n]));
+    }
     if (mark && p.st === 'atk' && p.mv) this.reach(p, at.t, mark);
     this.gaze(p, aim, dt);
     this.hands(name, p.arm > 0, dt);
+    if (this.ready * this.grasp > 0.02) this.carry(at, this.ready * this.grasp);
     this.twists();
     if (this.braid.length) this.swing(frozen ? 0 : dt);
+    this.tails.update(frozen ? dt * 0.06 : dt);
 
     // ---- skin and face
     const low = 1 - p.hp / STATS[p.id].hp;
@@ -239,6 +350,7 @@ export class Actor {
     state.uTime.value += dt;
     this.flash = damp(this.flash, 0, 14, dt);
     state.uFlash.value = this.flash;
+    state.uPower.value = damp(state.uPower.value, p.mv === 'sup' && p.st === 'atk' ? 1 : p.st === 'cast' ? 0.8 : p.arm || p.fast ? 0.45 : p.meter >= 100 ? 0.22 : 0, 8, dt);
     state.uGlow.value = damp(state.uGlow.value, p.id !== 'blackout' ? 0 : 0.2 + (p.meter / 100) * 0.7 + (p.fast ? 1.4 : 0) + (p.arm ? 0.6 : 0) + (p.st === 'cast' ? 1.6 : 0) + (p.st === 'atk' && p.mv && moveOf(p.id, p.mv).zap ? 2.4 : 0) + (p.st === 'thr' ? 2 : 0), 10, dt);
     this.mood(p, name, dt);
 
@@ -281,6 +393,9 @@ export class Actor {
   private tuck = 0;
   private point = 0;
   private shield = new THREE.Vector3();
+  private off = [0, 0];
+  /** The eyes looking at this body from close up, if any. */
+  shy: THREE.Vector3 | null = null;
   private twist = 0;
   /** Which way the body is turned right now. */
   get facing() { return this.yaw + this.twist; }
@@ -392,11 +507,28 @@ export class Actor {
       const k = s ? 'r' : 'l', h = B['hand_' + k];
       v1.copy(R['hand_' + k]).sub(R['lowerarm_' + k]).normalize();
       twistOf(h.quaternion, v1, q1);
-      h.quaternion.slerp(q1, 0.82 * clamp((this.grip[s] - 0.4) / 0.4, 0, 1));
+      h.quaternion.slerp(q1, 0.8 + 0.12 * clamp((this.grip[s] - 0.4) / 0.4, 0, 1));
       this.grip[s] = damp(this.grip[s], full && (s || this.model.id !== 'anvil') ? 1 : s && this.point > 0.3 ? 0.12 : g[s], 14, dt);
       const w = this.grip[s];
       const done = new Set<THREE.Bone>();
       for (const c of this.curl[s]) { q1.setFromAxisAngle(c.axis, c.a * (0.14 + 0.86 * w)); if (done.has(c.bone)) c.bone.quaternion.multiply(q1); else c.bone.quaternion.copy(q1); done.add(c.bone); }
+    }
+  }
+
+  /** Turns the fists so what's in them points up and forward: along the forearm first, then a little at the wrist. */
+  private carry(at: { fx: number; fz: number }, much: number) {
+    const { bones: B, rest: R } = this.model;
+    for (const k of 'lr') {
+      const c = CARRY[this.model.id][k as 'l' | 'r'];
+      if (!c) continue;
+      const h = B['hand_' + k], out = k === 'l' ? 1 : -1, al = v1.copy(R['middle_01_' + k]).sub(R['hand_' + k]).normalize(), up = v2.copy(R['index_01_' + k]).sub(R['pinky_01_' + k]);
+      up.addScaledVector(al, -up.dot(al)).normalize();
+      h.getWorldQuaternion(q1); al.applyQuaternion(q1); up.applyQuaternion(q1);
+      const want = v3.set(at.fx * c[3] + at.fz * out * c[4], c[5], at.fz * c[3] - at.fx * out * c[4]).normalize(), flat = v4.copy(want).addScaledVector(al, -want.dot(al)).normalize();
+      const t = Math.atan2(v5.crossVectors(up, flat).dot(al), up.dot(flat));
+      q2.setFromAxisAngle(al, t * much); up.applyQuaternion(q2);
+      q3.setFromUnitVectors(up, want); q4.identity().slerp(q3, Math.min(1, 0.75 / Math.max(1e-3, up.angleTo(want))) * much);
+      this.spin(h, q4.multiply(q2).clone());
     }
   }
 
@@ -411,7 +543,7 @@ export class Actor {
   }
 
   private mood(p: P, name: string, dt: number) {
-    const f = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0 };
+    const f = { blink: 0, pain: 0, rage: 0, open: 0, smirk: 0, glare: 0 };
     const low = p.hp / STATS[p.id].hp < 0.35;
     if (p.st === 'hit' || p.st === 'stagger' || p.st === 'crumple' || p.st === 'thrown') f.pain = 1;
     else if (p.st === 'air') { f.pain = 0.6; f.open = 0.6; } else if (p.st === 'atk' || p.st === 'thr') f.rage = p.t < moveLen(moveOf(p.id, p.mv || 'l1')) * 0.7 ? (moveOf(p.id, p.mv || 'l1').d > 60 ? 1 : 0.65) : 0.3;
@@ -419,8 +551,8 @@ export class Actor {
     else if (p.st === 'bstun') f.pain = 0.6;
     else if (p.st === 'ko') { f.open = 0.5; f.blink = 0.8; } else if (p.st === 'dizzy') { f.open = 0.45; f.blink = 0.45; f.pain = 0.2; } else if (p.st === 'down') f.pain = 0.8;
     else if (p.st === 'win') f.smirk = 0.8;
-    else if (name === 'intro') f.smirk = p.id === 'blackout' ? 0.6 : 0.2;
-    else { f.rage = 0.18; f.open = low ? 0.3 + 0.2 * Math.sin(this.clock * 5) : 0; }
+    else if (name === 'intro') { f.glare = 0.8; f.smirk = p.id === 'blackout' ? 0.6 : 0.2; }
+    else { f.glare = low ? 0.7 : 1; f.open = low ? 0.3 + 0.2 * Math.sin(this.clock * 5) : 0; }
     this.blink -= dt;
     if (this.blink < 0) this.blink = 1.2 + Math.random() * 3.6;
     if (this.blink < 0.13) f.blink = 1;
@@ -470,6 +602,19 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const HEAD = /^(head(_\d+)?$|eye_|teeth|tongue|lashes|hair|braid_|beard|moustache|tie_|studs)/;
 
 const ROUND = new Set(['free', 'blk', 'duck', 'parry']);
+const CARRIED = new Set(['free', 'duck', 'dash', 'jump', 'tech']);
+/** How a weapon's carried, as its owner sees it. The fist from the eyes: forward, out to its own side, up (metres). Then which way the weapon points: forward, out, up. */
+type Carry = [number, number, number, number, number, number];
+const CARRY: Record<FighterId, { l?: Carry; r?: Carry }> = {
+  cormac: { l: [0.43, 0.26, -0.26, 0.42, 0.14, 0.9], r: [0.36, 0.26, -0.31, 0.5, 0.06, 0.86] },
+  nightjar: { l: [0.41, 0.25, -0.25, 0.62, 0.10, 0.74], r: [0.35, 0.26, -0.29, 0.62, -0.02, 0.74] },
+  anvil: { r: [0.40, 0.31, -0.43, 0.42, 0.06, 0.9] },
+  blackout: { l: [0.43, 0.25, -0.25, 0.60, 0.08, 0.76], r: [0.35, 0.27, -0.30, 0.66, 0.02, 0.70] },
+};
+/** The same with empty hands, for the stances that hold them out of sight. */
+const BARE: Record<FighterId, { l?: [number, number, number]; r?: [number, number, number] }> = {
+  cormac: { r: [0.29, 0.21, -0.25] }, nightjar: {}, anvil: {}, blackout: { l: [0.40, 0.20, -0.26], r: [0.29, 0.20, -0.23] },
+};
 function twistOf(q: THREE.Quaternion, axis: THREE.Vector3, out: THREE.Quaternion) {
   const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
   out.set(axis.x * d, axis.y * d, axis.z * d, q.w);

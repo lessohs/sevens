@@ -73,8 +73,13 @@ class Body:
         s.tuv = uv
 
     def canvas(s, atlas, N):
-        m = s.atlas == atlas; names = list(s.reg); c = Canvas(N, s.P, s.N, s.Q[m], s.tuv[m], np.stack([s.reg[k] for k in names] + [s.ao], 1), names + ['ao'])
+        m = s.atlas == atlas; names = list(s.reg); c = Canvas(N, s.P, s.N, s.Q[m], s.tuv[m], np.concatenate([np.stack([s.reg[k] for k in names] + [s.ao, s.mh], 1), s.P0, s.N0], 1), names + ['ao', 'mh', 'px', 'py', 'pz', 'nx', 'ny', 'nz'])
         c.kind = None; return c
+
+    def sculpt(s, who):
+        """Puts the muscles on. The big shapes move the model; muscled() draws the rest into the texture."""
+        from muscle import Muscles
+        s.mus = Muscles(s, who); s.P0, s.N0 = s.P.copy(), s.N.copy(); s.mh = s.mus(s.P, s.N); s.P = s.P + s.N * s.mh[:, None]; s.N = normals(s.P, s.Q)
 
     def bake_ao(s, extra=None):
         import bpy
@@ -122,6 +127,14 @@ def base_skin(c, B, who, old=0.):
         a = cells(P, 75, 31); c.mix(np.array(base) * [.66, .5, .4], smooth(.32, .16, a[:, 0] + fine * .1) * (a[:, 2] > .55) * .5 * old)
 
 
+def muscled(c, B, fine=1.):
+    """What the model is too coarse for: sharp valleys between muscles, fibres under thin skin, shade in the creases."""
+    a = c.a; P, N = np.stack([a['px'], a['py'], a['pz']], 1), np.stack([a['nx'], a['ny'], a['nz']], 1); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-6)
+    h, v, f, top = B.mus.raw(P, N); val = smooth(.70, 1., v) * smooth(.002, .007, top); h = h - val * np.minimum(.0026 * B.mus.U, np.maximum(h, 0) * .4); c.h += np.clip(h - a['mh'], -.006, .006)
+    q = P - f * (P * f).sum(1, keepdims=True) * .955; big = smooth(.006, .015, top) * (1 - val); fib = vnoise(q, 300, 201) * .65 + vnoise(q, 620, 202) * .45
+    c.h += fib * big * .00034 * fine; deep = np.maximum(val, smooth(-.0015, -.0065, h)); c.ao *= 1 - .50 * deep; c.tint((.66, .50, .46), deep * .55); c.tint((1.10, 1.03, .98), smooth(.55, 1., top / max(top.max(), 1e-6)) * .35); return val, top
+
+
 def scar(c, pts, r, col, depth=.0009, raised=False):
     t = c.tube(pts, r, .35); m = smooth(0, .55, t); c.mix(col, m * .75); c.h += (1 if raised else -1) * depth * smooth(0, .8, t) + (-1 if raised else 1) * 0
     if not raised: c.h += depth * .7 * smooth(0, .25, t) * smooth(.55, .25, t)
@@ -130,6 +143,34 @@ def scar(c, pts, r, col, depth=.0009, raised=False):
 
 def veins(c, mask, col, amt=.0007, f=26, seed=60):
     v = np.maximum(ridge(c.P, f, seed, .10), .7 * ridge(c.P + .5, f * 1.7, seed + 1, .10)); v = smooth(0, 1, v) * mask; c.h += v * amt; c.tint(col, v * .35)
+
+
+def streak(px, py, a, b, r0, r1):
+    """How deep inside a tapering stroke from a to b each point is, seen from the front: 1 on the line, 0 at its edge."""
+    ab = np.subtract(b, a); t = np.clip(((px - a[0]) * ab[0] + (py - a[1]) * ab[1]) / (ab @ ab), 0, 1)
+    return np.clip(1 - np.hypot(px - a[0] - ab[0] * t, py - a[1] - ab[1] * t) / (r0 + (r1 - r0) * t), 0, 1)
+
+
+def sculpted(c, ax, y, z, eye, m, nt, de, face, who):
+    """What stage paint does for a face seen across a ring: eyes ringed dark, brows that hang over them, cheeks cut in."""
+    k = {'cormac': 1.15, 'nightjar': .8, 'blackout': 1.}[who]; ey = y - eye[1]; ex = ax - eye[0]; front = face
+    # the socket, deepest at the inner corner under the brow
+    c.tint((.42, .27, .24), smooth(.034, .015, de) * smooth(-.004, .012, ey) * .62 * k); c.tint((.45, .30, .27), np.clip(1 - np.hypot(ax - .0155, ey - .006) / .013, 0, 1) * front * .75 * k)
+    c.tint((.60, .42, .40), smooth(.027, .016, de) * smooth(.002, -.008, ey) * .45 * k)
+    # lash lines
+    c.mix((.012, .008, .008), smooth(.0205, .0150, de) * smooth(-.002, .004, ey + ex * .15) * {'nightjar': .95, 'cormac': .62, 'blackout': .85}[who])
+    c.mix((.018, .010, .010), smooth(.0185, .0155, de) * smooth(.000, -.005, ey) * {'nightjar': .7, 'cormac': .32, 'blackout': .55}[who])
+    # cut in under the cheekbone, with the bone itself catching light
+    ho = streak(ax, y, (.066, eye[1] - .034), (.036, m[1] + .010), .019, .012) * smooth(.028, .038, ax); ho = smooth(0, .95, ho); c.h -= ho * .0016 * k; c.tint((.60, .42, .38), ho * .62 * k)
+    bo = streak(ax, y, (.063, eye[1] - .017), (.034, eye[1] - .031), .013, .011); bo = smooth(0, 1, bo); c.h += bo * .0011 * k; c.tint((1.16, 1.08, 1.02), bo * .7)
+    # nose: a hard ridge, dark either side
+    side = smooth(.0045, .0085, ax) * smooth(.020, .012, ax) * smooth(nt[1] - .002, nt[1] + .012, y) * smooth(eye[1] + .016, eye[1] - .002, y) * front; c.tint((.62, .46, .42), side * .5 * k)
+    c.tint((1.14, 1.09, 1.04), smooth(.0045, .0015, ax) * smooth(nt[1] - .004, nt[1] + .004, y) * smooth(eye[1] + .014, eye[1], y) * front * .6)
+    # from the nostril down past the mouth, between the brows, and under the lip
+    fo = streak(ax, y, (.0165, nt[1] + .003), (.0300, m[1] - .003), .0060, .0040) * front; fo = smooth(0, 1, fo); c.h -= fo * .0009 * {'cormac': 1.5, 'nightjar': .35, 'blackout': .7}[who]; c.tint((.60, .42, .38), fo * .6 * {'cormac': 1.2, 'nightjar': .35, 'blackout': .7}[who])
+    fr = streak(ax, y, (.0062, eye[1] + .013), (.0088, eye[1] + .034), .0040, .0020) * front; fr = smooth(0, 1, fr); c.h -= fr * .00045 * k; c.tint((.55, .38, .34), fr * .7 * k)
+    c.tint((.55, .40, .37), np.clip(1 - np.hypot(ax / .017, (y - m[1] + .0165) / .0055), 0, 1) * front * .7 * k)
+    c.tint((.70, .54, .50), smooth(.054, .068, ax) * smooth(eye[1] + .012, eye[1] + .028, y) * smooth(eye[1] + .075, eye[1] + .05, y) * .55 * k)
 
 
 def head(B, who, N):
@@ -147,14 +188,14 @@ def head(B, who, N):
     inside = smooth(.012, .0, np.abs(y - m[1])) * smooth(m[2] - .006, m[2] - .014, z) * smooth(.021, .017, ax) * face; c.mix((.10, .02, .018), inside)
     # eyelids: darker, with a lash line
     de = np.linalg.norm((np.stack([ax, y, z], 1) - eye) * [1, 1.35, .6], axis=1); c.tint((.68, .5, .47), smooth(.030, .012, de) * (.75 if who != 'nightjar' else .9))
-    if who == 'nightjar': c.mix((.012, .008, .008), smooth(.0215, .0145, de) * smooth(-.004, .004, y - eye[1] + (ax - eye[0]) * .15) * .8)  # kohl
+    if who != 'anvil': sculpted(c, ax, y, z, eye, m, nt, de, face, who)
     # brows: fine strands along an arch
-    bx = (ax - eye[0]) / .023; arch = {'anvil': (.0205, .0045, .0062), 'nightjar': (.0215, .0055, .0040), 'cormac': (.0200, .0035, .0068), 'blackout': (.0195, .0050, .0052)}[who]
+    bx = (ax - eye[0]) / .023; arch = {'anvil': (.0205, .0045, .0062), 'nightjar': (.0205, .0066, .0056), 'cormac': (.0190, .0038, .0088), 'blackout': (.0185, .0058, .0074)}[who]
     by = eye[1] + arch[0] + arch[1] * (1 - (bx - .35) ** 2) - .003 * np.clip(bx, 0, 2); t = (y - by) / (arch[2] * (1.05 - .45 * np.clip(bx + .2, 0, 1)))
     env = smooth(-1.12, -.85, bx) * smooth(1.35, .85, bx) * smooth(1.05, .45, np.abs(t)) * (z > eye[2] - .02)
     ang = np.radians(np.interp(bx, [-1, -.5, .3, 1.2], [70, 35, 10, -18])); a, b = ax * np.cos(ang) + y * np.sin(ang), -ax * np.sin(ang) + y * np.cos(ang)
-    st = smooth(-.45, .45, vnoise(np.stack([a * .07, b, z * .0], 1), 850, 15)) * .62 + .3 * smooth(-.3, .6, vnoise(np.stack([a * .09, b, z * 0], 1), 1400, 16)) + .34
-    hc = {'anvil': (.008, .006, .005), 'nightjar': (.010, .007, .006), 'cormac': (.20, .17, .145), 'blackout': (.012, .009, .008)}[who]
+    st = smooth(-.45, .45, vnoise(np.stack([a * .07, b, z * .0], 1), 850, 15)) * .45 + .25 * smooth(-.3, .6, vnoise(np.stack([a * .09, b, z * 0], 1), 1400, 16)) + (.34 if who == 'anvil' else .70 * smooth(1.05, .55, np.abs(t)))
+    hc = {'anvil': (.008, .006, .005), 'nightjar': (.010, .007, .006), 'cormac': (.062, .044, .032), 'blackout': (.012, .009, .008)}[who]
     c.mix(hc, env * np.clip(st, 0, 1) * .97); c.h += env * st * .00035; c.rough += env * .15
     # stubble and shaved scalp
     jaw = smooth(m[1] + .028, m[1] + .006, y - np.clip(ax - .035, 0, 1) * 1.15) * smooth(chin_y - .045, chin_y - .012, y) * smooth(B.earL[2] - .022, B.earL[2] + .006, z) * (1 - smooth(.15, .4, lip))
@@ -175,7 +216,17 @@ def head(B, who, N):
         c.mix((.42, .10, .08), ridge(P, 240, 46, .10) * (c.a['nose'] + c.a['cheek']) * .28)
         ub = smooth(-.012, -.017, y - eye[1]) * smooth(-.028, -.021, y - eye[1]) * smooth(.024, .015, np.abs(ax - eye[0])); c.tint((.72, .5, .52), ub * .6); c.h -= smooth(.6, 1, np.sin(y * 2 * np.pi / .0042 + ax * 90)) * ub * .00025
         scar(c, [(.055, eye[1] + .035, eye[2] + .0), (.030, eye[1] + .046, eye[2] + .02)], .0032, (.62, .42, .35), .0008)
+    if who == 'cormac':
+        # ash, thumbed on in a hurry: he does his own
+        ash = lambda t: smooth(.0, .55, t) * (.45 + .75 * np.clip(vnoise(P * [1, .35, 1], 620, 91) + .35, 0, 1)); q = fbm(P, 210, 3, 92) * .0035
+        cx = np.maximum(ash(streak(x + q, y, (.001, eye[1] + .066), (-.002, eye[1] + .029), .0068, .0052)), ash(streak(x, y + q, (-.0165, eye[1] + .0535), (.0160, eye[1] + .0515), .0054, .0062)))
+        run = ash(streak(x + q, y, (.0135, eye[1] + .050), (.0165, eye[1] + .034), .0034, .0012)) * .5
+        c.mix((.030, .027, .027), np.clip(np.maximum(cx, run), 0, 1) * face * .86); c.rough += cx * face * .18
     if who == 'nightjar':
+        # a wing off each eye, and three feathers of red under it
+        front = z > eye[2] - .045; w = np.maximum(streak(ax, y, (eye[0] + .010, eye[1] + .0035), (eye[0] + .0345, eye[1] + .0145), .0050, .0006), streak(ax, y, (eye[0] + .013, eye[1] - .003), (eye[0] + .029, eye[1] + .001), .0026, .0005)); c.mix((.012, .008, .009), smooth(.0, .30, w) * .93 * front)
+        for i in range(3):
+            a0 = eye[0] - .004 + i * .0100; f1 = streak(ax, y, (a0, eye[1] - .0175 + i * .0022), (a0 + .0050, eye[1] - .0375 + i * .0045), .0036, .0009); e1 = np.clip(vnoise(P * [1, .3, 1], 800, 93 + i) + .5, 0, 1); c.mix((.50, .012, .016), smooth(.0, .28, f1) * (.72 + .28 * e1) * .95 * front); c.rough -= smooth(0, .3, f1) * .08
         c.mix((.020, .014, .012), scalp * .96); c.b -= scalp * .6
         scar(c, [(-.012, nt[1] + .016, nt[2]), (.013, nt[1] + .020, nt[2] - .004)], .0028, (.58, .33, .25), .0006)
         scar(c, [(.046, m[1] + .008, m[2] - .02), (.030, m[1] - .010, m[2])], .0024, (.60, .36, .27), .0006)
@@ -236,6 +287,23 @@ def lichtenberg(n=512, seed=4, start=(256, 500), ang=-90, L=60):
     return im
 
 
+def cross(n=1100):
+    """A high Celtic cross, ring and knotwork, for a back."""
+    im = np.zeros((n, n), np.float32); c = n // 2; cy = int(n * .36); L = cv2.LINE_AA; w, r = int(n * .075), int(n * .215)
+    arm = lambda k, v: (cv2.fillPoly(im, [np.array([[c - k, 20 + w - k], [c - k * .8, cy], [c - k, n - 20 - w + k], [c + k, n - 20 - w + k], [c + k * .8, cy], [c + k, 20 + w - k]], np.int32)], v, L), cv2.fillPoly(im, [np.array([[c - n * .33 + w - k, cy - k], [c, cy - k * .8], [c + n * .33 - w + k, cy - k], [c + n * .33 - w + k, cy + k], [c, cy + k * .8], [c - n * .33 + w - k, cy + k]], np.int32)], v, L))
+    cv2.circle(im, (c, cy), r + 26, 1., -1, L); cv2.circle(im, (c, cy), r - 26, 0., -1, L); cv2.circle(im, (c, cy), r + 12, 0., 5, L); cv2.circle(im, (c, cy), r - 12, 0., 5, L)
+    arm(w + 14, 0.); arm(w, 1.); arm(w - 13, 0.); arm(w - 21, 1.)
+    def braid(p, q, amp, turns, th=15):
+        p, q = np.array(p, float), np.array(q, float); d = (q - p) / np.linalg.norm(q - p); s = np.array([-d[1], d[0]]); t = np.linspace(0, 1, 240)
+        for ph in (0, 2.094, 4.189):
+            X = (p + np.outer(t, q - p) + np.outer(np.sin(t * turns * 6.283 + ph) * amp, s)).astype(np.int32); cv2.polylines(im, [X], False, 0., th, L); cv2.polylines(im, [X], False, .92, th - 9, L)
+    braid((c, 60), (c, cy - w), w * .5, 1.5); braid((c, cy + w), (c, n - 60), w * .5, 4); braid((c - n * .30, cy), (c - w, cy), w * .48, 1.5); braid((c + w, cy), (c + n * .30, cy), w * .48, 1.5)
+    cv2.circle(im, (c, cy), int(w * .95), 1., -1, L); cv2.circle(im, (c, cy), int(w * .74), 0., 6, L); cv2.circle(im, (c, cy), int(w * .4), 0., 6, L)
+    for i in range(24):   # light behind it
+        a = i * np.pi / 12 + .13; a0, a1 = r + 60, r + (150 if i % 2 else 220); cv2.line(im, (int(c + np.cos(a) * a0), int(cy + np.sin(a) * a0)), (int(c + np.cos(a) * a1), int(cy + np.sin(a) * a1)), .8, 7, L)
+    arm2 = im.copy(); return arm2
+
+
 def wing(n=768):
     """A nightjar's spread wing, as solid feather shapes with fine barring."""
     im = np.zeros((n, n), np.float32); o = np.array([90., 200.])
@@ -252,11 +320,11 @@ def wing(n=768):
 
 def arms(B, who, N):
     c = B.canvas('arms', N); P = c.P; base_skin(c, B, who, {'cormac': 1.}.get(who, 0)); base = np.array(TONE[who][0]); blood = TONE[who][1]; J = B.J; c.emit = np.zeros(len(P), np.float32)
-    vc = {'anvil': (.8, .8, .85)}.get(who, (.72, .88, .92))
+    muscled(c, B, {'cormac': 1.5, 'anvil': 1.2}.get(who, .7)); vc = {'anvil': (.8, .8, .85)}.get(who, (.72, .88, .92))
     for k in 'lr':
         sg = P[:, 0] > 0 if k == 'l' else P[:, 0] < 0; al, ac, up = frames(B, k); wr, el, sh = J['hand_' + k][0], J['lowerarm_' + k][0], J['upperarm_' + k][0]
         fa = (wr - el) / np.linalg.norm(wr - el); t = (P - el) @ fa / np.linalg.norm(wr - el); hand = (P - wr) @ al; dorsal = smooth(-.1, .5, c.Nr @ up)
-        veins(c, sg * smooth(-.6, .3, t) * smooth(.085, .06, hand) * (.45 + .55 * dorsal), vc, {'anvil': .0010, 'cormac': .0011, 'nightjar': .0005, 'blackout': .0007}[who], 24)
+        veins(c, sg * smooth(-.6, .3, t) * smooth(.085, .06, hand) * (.45 + .55 * dorsal), vc, {'anvil': .0016, 'cormac': .0016, 'nightjar': .0006, 'blackout': .0010}[who], 24)
         for f in ('index', 'middle', 'ring', 'pinky', 'thumb'):
             for i, r in (('01', .012), ('02', .009), ('03', .007)):
                 p = J[f'{f}_{i}_{k}'][0]; d = np.linalg.norm(P - p - up * .006, axis=1); s = smooth(r * 1.25, r * .3, d) * dorsal * sg
@@ -311,19 +379,20 @@ def body(B, who, N):
     c = B.canvas('body', N); P = c.P; base_skin(c, B, who, {'cormac': 1.}.get(who, 0)); base = np.array(TONE[who][0]); J = B.J; x, y, z = P.T; ax = np.abs(x); c.emit = np.zeros(len(P), np.float32)
     front = smooth(.0, .5, c.Nr[:, 2]); sp3, pel = J['spine_03'][0], J['pelvis'][0]; navel = pel[1] + (sp3[1] - pel[1]) * .32; chest = J['clavicle_l'][0][1]
     c.mix({'anvil': (.045, .021, .013)}.get(who, base * [.62, .42, .36]), smooth(.3, .75, c.a['nip']) * .85)
-    amt = {'anvil': 1., 'nightjar': .62}.get(who, .4); H = (chest - navel)
-    g = lambda d, w: np.exp(-(d / w) ** 2)
-    ln = g(ax, .009) * smooth(navel - .06, navel - .01, y) * smooth(chest - .06, chest - .16, y) * .0030
-    for i, h in enumerate((.10, .30, .49)): ln = np.maximum(ln, g(y - navel - H * h - ax * .10 * (1 if i == 2 else .3), .008) * smooth(.085, .05, ax) * .0026)
-    ln = np.maximum(ln, g(ax - .078 - (y - navel) * .06, .011) * smooth(navel - .07, navel, y) * smooth(navel + H * .62, navel + H * .45, y) * .0024)
-    for i in range(4): ln = np.maximum(ln, g((y - navel - H * (.36 + i * .085)) - (ax - .12) * .75, .007) * smooth(.095, .11, ax) * smooth(.185, .15, ax) * .0018)
-    ln = ln * (1 + .5 * fbm(P, 30, 2, 65)); c.h -= ln * .75 * amt * front; c.tint((.72, .6, .55), ln / .003 * amt * front * .16)
-    sp = g(x, .012) * smooth(.2, -.4, c.Nr[:, 2]) * smooth(pel[1], pel[1] + .1, y) * .004; c.h -= sp * amt
+    H = chest - navel; val, top = muscled(c, B, {'cormac': 1.5, 'anvil': 1.2}.get(who, .7)); veins(c, smooth(.55, .8, (y - navel) / (chest - navel)) * front * .5 + smooth(navel + .02, navel - .06, y) * smooth(.12, .06, ax) * front * .6, (.8, .86, .9) if who != 'anvil' else (.85, .85, .88), {'cormac': .0009, 'anvil': .0007}.get(who, .0002), 20, 64)
     if who == 'anvil':
         gg = R(5)
         for i in range(16):
             q = np.array([gg.uniform(-.2, .2), gg.uniform(navel - .02, chest + .02), .12 if gg.random() < .7 else -.1]); d = gg.normal(size=3) * [.03, .03, .004]; scar(c, [q - d + [0, 0, .02], q, q + d + [0, 0, .02]], gg.uniform(.003, .007), (.20, .11, .078), .0012, gg.random() < .4)
         scald(c, chest)
+    if who == 'cormac':
+        ink = (.030, .042, .050); wear = lambda m: np.clip(m * (.86 + fbm(P, 500, 2, 57) * .35 - .30 * smooth(.2, .8, fbm(P, 40, 3, 58))), 0, 1)
+        c.mix(ink, wear(c.decal(cross(), (0, chest - .20 * H / .39, -.12), (-1, 0, 0), (0, 1, 0), .31 * H / .39, .05, .16)) * .93)
+        for i, ch in enumerate('STAY DOWN'): X = (i - 4) * .0315 * H / .39; c.mix(ink, wear(c.decal(text_img(ch, FONT), (X, chest - .034 - .010 * np.cos(X * 9), .14), (1, 0, -X * 1.5), (0, 1, .25), .030 * H / .39, .02, .16)) * .92)
+        for i, w_ in enumerate(('D. ROURKE', 'M. KEANE', 'P. DEVLIN', 'S. HARTE', 'J. QUIGLEY', 'T. BOYLE', 'C. MOLLOY')): c.mix(ink, wear(c.decal(text_img(w_, FONT, 120), (.150 * H / .39, navel + H * (.60 - i * .085), .055), (.42, 0, -.9), (0, 1, 0), .085, .1, .07)) * .80)
+        hr = smooth(.15, .6, vnoise(P * [1, .25, 1], 1500, 59)) * front * np.exp(-(ax / .085) ** 2) * smooth(navel - .02, chest - .16, y) * smooth(chest - .02, chest - .07, y); c.mix((.42, .38, .34), hr * .42); c.h += hr * .0001
+        g_ = R(12)
+        for i in range(9): q = np.array([g_.uniform(-.16, .16), g_.uniform(navel - .03, chest), .12 if g_.random() < .6 else -.1]); d = g_.normal(size=3) * [.026, .026, .004]; scar(c, [q - d, q + g_.normal(size=3) * .004, q + d], g_.uniform(.002, .0045), (.60, .40, .33), .0009, g_.random() < .3)
     if who == 'nightjar':
         w = wing()
         for sgn in (1, -1):

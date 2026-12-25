@@ -309,6 +309,24 @@ test('any attack that lands can flow into any other, each once, and a jump follo
   }
 });
 
+test('up in the air after them, any order of attacks lands, and you never drift inside them', () => {
+  const keys = [B.light, B.kick, B.heavy];
+  for (const a of FIGHTERS) for (const b of FIGHTERS) for (const x of keys) for (const y of keys) {
+    const s = ready(a, b, 1.1), seq = [B.light, B.heavy | B.duck, B.jump, x, y];
+    let k = 0, held = 0, near = 9;
+    for (let f = 0; f < 200; f++) {
+      const [p, o] = s.p;
+      let q = 0;
+      if (!k) { q = seq[k++]; held = 3; } else if (held > 0) held--;
+      else if (!s.stop && k < seq.length && ((p.st === 'atk' && p.touch === 1 && o.combo > 0) || (p.st === 'jump' && p.t > 8))) { q = seq[k++]; held = 3; }
+      step(s, [q, 0], NOINTRO);
+      if (p.y > 0.6 && o.st === 'air') near = Math.min(near, Math.hypot(p.x - o.x, p.z - o.z));
+    }
+    assert.ok(s.p[0].best >= 4, `${a} on ${b}: ${s.p[0].best} hits`);
+    assert.ok(near > 0.9, `${a} on ${b}: ${near.toFixed(2)} m apart`);
+  }
+});
+
 test('jumping clears low attacks and floor waves, and always comes back down', () => {
   for (const id of FIGHTERS) {
     const s = ready('blackout', id, 1.2), hp = s.p[1].hp;

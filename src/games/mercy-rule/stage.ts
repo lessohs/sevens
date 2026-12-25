@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { LIGHT } from './ink.ts';
+import { LIVE, Live } from './live.ts';
 import type { Quality } from './quality.ts';
 import { retry } from './retry.ts';
 import { FIRES, KEYS, LIGHT_RANGE } from './stagedata.ts';
@@ -27,6 +29,8 @@ export interface Stage {
   mirror(r: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera, hide: THREE.Object3D[]): boolean;
   /** Something hit the fence here, this hard. */
   rattle(x: number, y: number, z: number, power: number): void;
+  /** The light strips round the walls. */
+  live: Live;
   /** How worked up the crowd is, 0 to 1. */
   hype: { value: number };
   /** Dims every lamp (1 is normal): for supers and blackouts. */
@@ -52,6 +56,8 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
     return t;
   };
   const time = { value: 0 }, lightK = { value: 1 }, hype = { value: 0.25 };
+  const oct = Array.from({ length: 8 }, (_, k) => new THREE.Vector3(Math.cos(((22.5 + 45 * k) * Math.PI) / 180) * 5, 0, Math.sin(((22.5 + 45 * k) * Math.PI) / 180) * 5));
+  const live = keep(new Live(oct));
 
   const [gltf, lmNear, lmFar, crowdTex] = await Promise.all([retry(() => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url('stage.glb'))), tex('lm_near.webp', true), tex('lm_far.webp', true), tex('crowd.webp', true)]);
   for (const t of [lmNear!, lmFar!]) t.channel = 1;
@@ -91,11 +97,11 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   /** Rain on it: rings spreading in the puddles, and (on the cage floor) a real reflection. */
   function wet(m: THREE.MeshStandardMaterial, mirror: boolean) {
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uTime: time, uMirror: mirrorTex, uMirrorMat: mirrorMat, uMirrorOn: mirrorOn });
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n varying vec3 vWp; varying vec4 vMir; uniform mat4 uMirrorMat;').replace('#include <project_vertex>', '#include <project_vertex>\n vWp = ( modelMatrix * vec4( transformed, 1. ) ).xyz; vMir = uMirrorMat * vec4( vWp, 1. );');
+      Object.assign(sh.uniforms, { uTime: time, uMirror: mirrorTex, uMirrorMat: mirrorMat, uMirrorOn: mirrorOn }, mirror ? live.uniforms : {});
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n varying vec3 vWp; varying vec4 vMir; uniform mat4 uMirrorMat; ${mirror ? `varying vec3 vLive; ${LIVE}` : ''}`).replace('#include <project_vertex>', '#include <project_vertex>\n vWp = ( modelMatrix * vec4( transformed, 1. ) ).xyz; vMir = uMirrorMat * vec4( vWp, 1. );' + (mirror ? ' vLive = live( vWp.xz * ( 1. + .4 * step( dot( vWp.xz, vWp.xz ), .01 ) ) + vec2( 1e-4 ) );' : ''));
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vWp; varying vec4 vMir; uniform sampler2D uMirror; uniform float uTime, uMirrorOn; ${NOISE}
+          ${mirror ? 'varying vec3 vLive;' : ''} varying vec3 vWp; varying vec4 vMir; uniform sampler2D uMirror; uniform float uTime, uMirrorOn; ${NOISE}
           vec2 ring( vec2 p, float t ) { vec2 i = floor( p ), f = fract( p ) - .5; float r = h21( i ); float a = fract( t * ( .7 + r * .6 ) + r * 7. ); vec2 o = ( vec2( h21( i + 3.1 ), h21( i + 7.7 ) ) - .5 ) * .5; vec2 d = f - o; float l = length( d ), w = sin( ( l - a * .42 ) * 70. ) * smoothstep( .05, .0, abs( l - a * .42 ) ) * ( 1. - a ); return d / max( l, .001 ) * w; }
           float mrWet = 0.;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -112,7 +118,10 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
             float fr = ( .05 + .95 * pow( 1. - ndv, 5. ) ) * ( 1. - rg * .55 ); float metal = metalnessFactor * ( 1. - rg );
             vec3 tint = mix( vec3( 1. ), diffuseColor.rgb * 1.6, metalnessFactor * ( 1. - mrWet ) );
             outgoingLight = mix( outgoingLight, mr * tint, saturate( max( fr, mrWet * ( .22 + .78 * pow( 1. - ndv, 3. ) ) ) + metal * .22 ) );
-          }` : ''}
+          }
+          // The strips light the floor in front of them.
+          vec2 lq = abs( vWp.xz ); float le = 4.62 - max( max( lq.x, lq.y ), ( lq.x + lq.y ) * .7071 );
+          outgoingLight += vLive * ( diffuseColor.rgb * ( 2.2 * exp( - le * 1.5 ) + .42 * exp( - le * .45 ) ) + mrWet * .05 * exp( - le * .8 ) );` : ''}
           #include <opaque_fragment>`);
     };
     m.customProgramCacheKey = () => `mr-wet-${mirror}`;
@@ -123,11 +132,11 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   let hitN = 0;
   const link = keep(new THREE.MeshStandardMaterial({ color: 0x9aa0a4, metalness: 0.85, roughness: 0.42, transparent: true, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1 }));
   link.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: time, uHits: { value: hits }, uPow: { value: power } });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n varying vec2 vL; uniform float uTime; uniform vec4 uHits[4]; uniform float uPow[4];').replace('#include <begin_vertex>', `#include <begin_vertex>
-      vL = uv; float edge = smoothstep( 0., .5, uv.y ) * smoothstep( 2.43, 1.9, uv.y );
+    Object.assign(sh.uniforms, { uTime: time, uHits: { value: hits }, uPow: { value: power } }, live.uniforms);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n varying vec2 vL; varying vec3 vLive; uniform float uTime; uniform vec4 uHits[4]; uniform float uPow[4]; ${LIVE}`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vL = uv; vLive = live( ( modelMatrix * vec4( position, 1. ) ).xz ) * ( exp( - uv.y * 3.2 ) + exp( ( uv.y - 2.43 ) * 4. ) ); float edge = smoothstep( 0., .5, uv.y ) * smoothstep( 2.43, 1.9, uv.y );
       for ( int i = 0; i < 4; i ++ ) { float a = uTime - uHits[i].w, d = distance( ( modelMatrix * vec4( position, 1. ) ).xyz, uHits[i].xyz ); transformed += normal * edge * uPow[i] * exp( -a * 3.2 ) * ( exp( -d * 1.3 ) * .10 * cos( a * 34. ) + .016 * sin( d * 7. - a * 40. ) ); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n varying vec2 vL;').replace('#include <map_fragment>', `
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n varying vec2 vL; varying vec3 vLive;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vLive * .5;').replace('#include <map_fragment>', `
       vec2 q = vec2( vL.x + vL.y, vL.x - vL.y ) / .078; vec2 fw = fwidth( q ); vec2 e = fract( q + .5 ) - .5; float w = .052;
       vec2 cov = clamp( ( w - abs( e ) ) / max( fw, 1e-4 ) + .5, 0., 1. ); vec2 av = vec2( w * 2. ); cov = mix( cov, av, smoothstep( .16, .5, fw ) );
       vec2 prof = clamp( e / w, -1., 1. ); float over = step( .5, fract( ( floor( q.x + .5 ) + floor( q.y + .5 ) ) * .5 ) );
@@ -135,7 +144,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix( roughnessFactor, .75, far );')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n vec3 lt = normalize( dFdx( - vViewPosition ) * dFdy( vL ).y - dFdy( - vViewPosition ) * dFdx( vL ).y ), lb = normalize( cross( normal, lt ) ); normal = normalize( normal + ( lt * bend.x + lb * bend.y ) * .85 );');
   };
-  const fence = new THREE.Group(), oct = Array.from({ length: 8 }, (_, k) => new THREE.Vector3(Math.cos(((22.5 + 45 * k) * Math.PI) / 180) * 5, 0, Math.sin(((22.5 + 45 * k) * Math.PI) / 180) * 5));
+  const fence = new THREE.Group();
   for (let k = 0; k < 8; k++) {
     const a = oct[k], b = oct[(k + 1) % 8], w = a.distanceTo(b), g = keep(new THREE.PlaneGeometry(w, 2.43, 22, 12)), uv = g.attributes.uv as THREE.BufferAttribute;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * 2.43);
@@ -145,7 +154,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
     m.renderOrder = 4;
     fence.add(m);
   }
-  scene.add(fence);
+  scene.add(fence, live.mesh);
 
   // ---- the lamps that cast live shadows
   const lights = KEYS.map((k) => {
@@ -155,7 +164,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
     l.castShadow = !!k.s;
     l.shadow.mapSize.setScalar(q.shadow);
     l.shadow.camera.near = 2; l.shadow.camera.far = 13;
-    l.shadow.bias = -0.00025; l.shadow.normalBias = 0.014; l.shadow.radius = 2.2;
+    l.shadow.bias = -0.00025; l.shadow.normalBias = 0.014; l.shadow.radius = 2.2; l.shadow.intensity = 0.72;
     l.userData.i = k.i;
     scene.add(l, l.target);
     return l;
@@ -213,7 +222,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   fg.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(FIRES.flat()), 3));
   fg.instanceCount = FIRES.length;
   const fire = new THREE.Mesh(fg, keep(new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: time },
+    transparent: true, depthWrite: false, ...LIGHT, uniforms: { uTime: time },
     vertexShader: 'attribute vec3 at; varying vec2 vUv; varying float vS; void main() { vUv = uv; vS = at.x + at.z * 3.; vec2 f = normalize( ( cameraPosition - at ).xz ); vec3 p = at + vec3( f.y, 0., -f.x ) * position.x + vec3( 0., position.y - .06, 0. ); gl_Position = projectionMatrix * viewMatrix * vec4( p, 1. ); }',
     fragmentShader: `uniform float uTime; varying vec2 vUv; varying float vS; ${NOISE} void main() { vec2 p = vUv; float t = uTime * 1.7 + vS; float n = fbm( vec2( p.x * 4., p.y * 3. - t * 1.6 ) ), n2 = fbm( vec2( p.x * 9. + 5., p.y * 6. - t * 2.9 ) ); float x = ( p.x - .5 ) + ( n - .5 ) * .55 * p.y; float w = .30 * ( 1. - p.y * .85 ) * smoothstep( 0., .08, p.y ); float f = smoothstep( w, w * .25, abs( x ) ) * smoothstep( 1., .1, p.y + ( n2 - .4 ) * 1.1 ); vec3 c = mix( vec3( 1.2, .16, .02 ), vec3( 3.4, 1.7, .5 ), smoothstep( .3, 1., f * ( 1.2 - p.y ) ) ); gl_FragColor = vec4( c * f * 1.7, 1. ); }`,
   })));
@@ -222,7 +231,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
 
   // ---- light you can see in the wet air
   const beamM = keep(new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: time, uK: lightK },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, ...LIGHT, uniforms: { uTime: time, uK: lightK },
     vertexShader: 'varying vec3 vN, vV, vW; varying float vY; attribute vec3 tint; varying vec3 vT; void main() { vY = uv.y; vT = tint; vec4 w = modelMatrix * vec4( position, 1. ); vW = w.xyz; vec4 mv = viewMatrix * w; vV = -mv.xyz; vN = normalize( normalMatrix * normal ); gl_Position = projectionMatrix * mv; }',
     fragmentShader: `uniform float uTime, uK; varying vec3 vN, vV, vW, vT; varying float vY; ${NOISE} void main() { float e = abs( dot( normalize( vN ), normalize( vV ) ) ); float a = pow( e, 2.2 ) * pow( vY, 1.6 ) * smoothstep( .4, 2.5, length( vV ) ); a *= .55 + .7 * fbm( vW.xy * .9 + vW.z * .7 + vec2( 0., uTime * .22 ) ); gl_FragColor = vec4( vT * a * uK, 1. ); }`,
   }));
@@ -246,7 +255,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   rg.setIndex([0, 1, 2, 0, 2, 3]);
   rg.setAttribute('drop', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: 3600 * 4 }, () => Math.random())), 4));
   const rain = new THREE.Mesh(rg, keep(new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: time, uK: lightK },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, ...LIGHT, uniforms: { uTime: time, uK: lightK },
     vertexShader: `attribute vec4 drop; uniform float uTime; varying float vA; varying vec2 vP;
       void main() { vec3 box = vec3( 22., 13., 22. ); float v = 8.5 + drop.w * 3.; vec3 p = vec3( drop.x * box.x + uTime * .7, drop.y * box.y - uTime * v, drop.z * box.z ); vec3 o = cameraPosition - box * .5; p = mod( p - o, box ) + o; vec3 dir = normalize( vec3( .08, -1., 0. ) ); vec3 to = cameraPosition - p; float d = length( to ); vec3 side = normalize( cross( dir, to ) ); p += side * position.x * ( .0016 + d * .00055 ) - dir * position.y * ( .22 + drop.w * .12 ); vP = position.xy;
         float lit = exp( - dot( p.xz, p.xz ) * .035 ) * .8 + .25; vA = lit * smoothstep( .5, 1.6, d ) * smoothstep( 12., 5., d ) * step( -1.3, p.y ); gl_Position = projectionMatrix * viewMatrix * vec4( p, 1. ); }`,
@@ -256,7 +265,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   scene.add(rain);
 
   // ---- what the wet skin and steel reflect: the place itself
-  const place = scene.children.filter((o) => o !== rain && o !== beams && !lights.includes(o as (typeof lights)[number]));
+  const place = scene.children.filter((o) => o !== rain && o !== beams && o !== live.mesh && !lights.includes(o as (typeof lights)[number]));
   let env: THREE.WebGLRenderTarget | null = null;
   const reflect = () => {
     const pm = new THREE.PMREMGenerator(renderer), was = scene.children.map((o) => [o, o.visible] as const), k = scene.environmentIntensity;
@@ -281,7 +290,7 @@ export async function loadStage(renderer: THREE.WebGLRenderer, q: Quality): Prom
   const plane = new THREE.Plane(), clip = new THREE.Vector4(), qv = new THREE.Vector4(), size = new THREE.Vector2();
   const R = new THREE.Matrix4().makeScale(1, -1, 1);
   const stage: Stage = {
-    scene, lights, hype,
+    scene, lights, hype, live,
     update(t, _dt, cam) {
       time.value = t;
       sky.position.copy(cam.position);

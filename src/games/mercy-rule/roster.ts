@@ -40,10 +40,10 @@ export interface Stats {
 }
 
 export const STATS: Record<FighterId, Stats> = {
-  anvil: { hp: 1110, walk: 1.6, dash: 3.6, parry: 9, soft: 0.92, meter: 0.9, eye: 1.78 },
+  anvil: { hp: 1140, walk: 1.6, dash: 3.6, parry: 9, soft: 0.92, meter: 0.9, eye: 1.78 },
   nightjar: { hp: 950, walk: 2.15, dash: 4.9, parry: 10, soft: 0.96, meter: 1.05, eye: 1.5 },
-  cormac: { hp: 980, walk: 1.85, dash: 4.2, parry: 14, soft: 1.05, meter: 1, eye: 1.66 },
-  blackout: { hp: 950, walk: 2.45, dash: 5.6, parry: 10, soft: 0.93, meter: 1.15, eye: 1.56 },
+  cormac: { hp: 955, walk: 1.85, dash: 4.2, parry: 14, soft: 1.05, meter: 1, eye: 1.66 },
+  blackout: { hp: 980, walk: 2.45, dash: 5.6, parry: 10, soft: 0.93, meter: 1.15, eye: 1.56 },
 };
 
 export const BIOS: Record<FighterId, Bio> = {
@@ -57,7 +57,7 @@ export const BIOS: Record<FighterId, Bio> = {
     ],
     ending: 'He reads eleven names into the ring microphone. Danny’s is the last. Then he hangs his rosary on the cage door and walks out through a crowd that has forgotten how to cheer.',
     play: 'Patient. Longest parry in the game and the fastest hands. Make them miss, then make them sorry.',
-    color: '#c9b27a', bars: { power: 6, speed: 7, reach: 6, toughness: 6 }, s1: 'Confession: five punches in under a second', s2: 'Turn the Other Cheek: arms down, inviting a hit. Take the bait and he counters', trait: 'Parry window half as long again as anyone else’s',
+    color: '#ffb52e', bars: { power: 6, speed: 7, reach: 6, toughness: 6 }, s1: 'Confession: five punches in under a second', s2: 'Turn the Other Cheek: arms down, inviting a hit. Take the bait and he counters', trait: 'Parry window half as long again as anyone else’s',
   },
   nightjar: {
     name: 'Nok Srisuk', alias: 'NIGHTJAR', from: 'Khlong Toei, Bangkok', age: 26, height: '1.67 m', style: 'Muay Thai',
@@ -69,7 +69,7 @@ export const BIOS: Record<FighterId, Bio> = {
     ],
     ending: 'The crew list has forty names. Fah’s has a line through it and a port written beside it. It is not a grave. It is an address. Nok is gone before the lights come down.',
     play: 'Elbows, knees and the best kicks in the cage. Her push kick keeps slow fighters exactly where she wants them.',
-    color: '#d2323c', bars: { power: 7, speed: 8, reach: 7, toughness: 5 }, s1: 'Night Dive: a flying knee that crosses the cage', s2: 'Updraft: a push kick that sends them into the fence', trait: 'Elbows cut: her opponents bleed sooner',
+    color: '#ff3347', bars: { power: 7, speed: 8, reach: 7, toughness: 5 }, s1: 'Night Dive: a flying knee that crosses the cage', s2: 'Updraft: a push kick that sends them into the fence', trait: 'Elbows cut: her opponents bleed sooner',
   },
   anvil: {
     name: 'Sarki Danjuma', alias: 'THE ANVIL', from: 'Kano, Nigeria', age: 38, height: '2.02 m', style: 'Dambe',
@@ -81,7 +81,7 @@ export const BIOS: Record<FighterId, Bio> = {
     ],
     ending: 'He takes the winner’s purse in scrap: one ship, whole. It takes him four months, alone, with a cutting torch and a chain. He sends every man from the beach a piece of it.',
     play: 'Slow, huge, and very hard to stop. His heaviest punches plough straight through yours, and his throw takes a sixth of your health.',
-    color: '#c8742a', bars: { power: 10, speed: 3, reach: 8, toughness: 10 }, s1: 'Freight: a shoulder charge that shrugs off punches', s2: 'Reel In: hooks you with the chain from across the cage', trait: 'Big swings can’t be interrupted by a single hit',
+    color: '#ff7a1e', bars: { power: 10, speed: 3, reach: 8, toughness: 10 }, s1: 'Freight: a shoulder charge that shrugs off punches', s2: 'Reel In: hooks you with the chain from across the cage', trait: 'Big swings can’t be interrupted by a single hit',
   },
   blackout: {
     name: 'Kai Reyes', alias: 'BLACKOUT', from: 'Port Meridian', age: 24, height: '1.76 m', style: 'Tricking and capoeira',
@@ -93,6 +93,6 @@ export const BIOS: Record<FighterId, Bio> = {
     ],
     ending: 'Every screen that ever paid to watch goes black at once, and then shows its owner’s name and face to everybody else’s. Then the cage lights die, and when they come back there is only a mask on the floor, still smiling.',
     play: 'Flips, spins and a shock from across the cage. Hits fast from strange angles, but can’t take many back.',
-    color: '#35c8f2', bars: { power: 5, speed: 10, reach: 8, toughness: 3 }, s1: 'Arc Flash: a bolt of electricity that hits from range', s2: 'Short Circuit: vanishes, and hits from behind', trait: 'Fills the rage bar faster than anyone',
+    color: '#22d4ff', bars: { power: 5, speed: 10, reach: 8, toughness: 3 }, s1: 'Arc Flash: a bolt of electricity that hits from range', s2: 'Short Circuit: vanishes, and hits from behind', trait: 'Fills the rage bar faster than anyone',
   },
 };

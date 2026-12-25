@@ -120,7 +120,7 @@ export const SUPER = 100;
 const PUSH = 4, LEAP = 4.5, FALL = 12.5, SPENT = 60, FEET = 7;
 export const LANDED = 200;
 /** Which rules a player's copy of the game has. Two different ones can't fight each other online: raise it whenever anything here changes. */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 const rootLen = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
@@ -224,7 +224,7 @@ function startMove(s: State, i: number, k: MoveKey, ev: Ev[]) {
   if (k === 'sup') {
     p.meter = 0;
     p.safe = Math.max(p.safe, m.s - 2);
-    s.stop = 30;
+    s.stop = 50;
     ev.push({ k: 'super', who: i });
   }
   ev.push({ k: 'move', who: i, mv: k });
@@ -255,13 +255,14 @@ export const guarding = (p: P, held: number): Aim => (held & B.duck || p.gd & B.
 
 /** Hits someone can take before they touch the ground again. */
 const JUGGLE = 7;
-function defend(o: P, m: Move, held: number, from: Aim): 'hit' | 'block' | 'parry' | 'miss' {
+function defend(o: P, m: Move, held: number, from: Aim, up = 0): 'hit' | 'block' | 'parry' | 'miss' {
   if (o.safe > 0 || o.st === 'getup' || o.st === 'down' || o.st === 'thrown' || o.st === 'thr' || o.st === 'tech' || o.st === 'ko' || o.st === 'win') return 'miss';
   const at = guarding(o, held), ducking = o.st === 'duck' || (o.st === 'blk' && at === 'low');
   if (ducking && m.v === 'H') return 'miss';
-  if (o.st === 'air' && (m.v === 'L' || o.y > 1.35 || o.jug >= JUGGLE)) return 'miss';
+  // In the air, mid-combo, anything reaches: a low kick finds their legs. Only so high above whoever's hitting, though, and only so often.
+  if (o.st === 'air' && ((m.v === 'L' && !o.combo) || o.y - up > 1.35 || o.jug >= JUGGLE)) return 'miss';
   // Jumped over it.
-  if (m.v === 'L' && o.y > 0.2) return 'miss';
+  if (m.v === 'L' && o.y > 0.2 && o.st !== 'air') return 'miss';
   if ((o.st === 'blk' || o.st === 'parry') && o.gT <= STATS[o.id].parry && m.throw === undefined) return 'parry';
   if (o.st === 'blk' || o.st === 'bstun') {
     if (at === 'low') return m.v === 'O' ? 'hit' : 'block';
@@ -307,7 +308,7 @@ function hurt(s: State, i: number, m: Move, k: From, h: number, ev: Ev[]) {
   if (o.combo > p.best) p.best = o.combo;
   const big = m.d >= 75 || !!m.knock || !!m.launch;
   // The first blow stops time; the ones after it flow.
-  s.stop = k === 'sup' ? (last ? 16 : 7) : big ? (n ? 9 : 12) : n ? 5 : 7;
+  s.stop = k === 'sup' ? (last ? 30 : 7) : big ? (n ? 9 : 12) : n ? 5 : 7;
   // Up there together: the one hitting stays up too.
   if (p.y > 0 && o.y > 0 && p.vy < 1.6) p.vy = 1.6;
   // Head turned by hooks, snapped back by straights, folded by body shots.
@@ -381,7 +382,7 @@ function knockout(s: State, i: number, m: Move, ev: Ev[]) {
     return;
   }
   endRound(s, i, 'ko', ev);
-  s.stop = 20;
+  s.stop = 34;
   if (m.launch || m.knock || o.st === 'air') { set(o, 'air'); o.vy = 3.2; o.y = Math.max(o.y, 0.05); o.vx = p.fx * 2.6; o.vz = p.fz * 2.6; o.re = 'la'; } else { set(o, 'ko'); o.vx = p.fx; o.vz = p.fz; }
 }
 
@@ -389,7 +390,7 @@ function finished(s: State, i: number, m: Move, ev: Ev[]) {
   const p = s.p[i], o = s.p[1 - i], last = !m.hits || p.done >= (1 << m.hits.length) - 1;
   if (!last) { set(o, 'stagger'); o.stun = 40; o.vx = o.vz = 0; return; }
   endRound(s, i, 'finish', ev);
-  s.stop = 26;
+  s.stop = 40;
   set(o, 'air');
   o.re = m.knock || m.launch ? 'la' : 'kd';
   o.vy = 3.6; o.y = 0.05; o.vx = p.fx * 3.4; o.vz = p.fz * 3.4;
@@ -434,7 +435,7 @@ function strike(s: State, i: number, inputs: readonly number[], ev: Ev[]) {
 
 /** A blow arrives: they dodge it, parry it, block it or take it. `far`: it was thrown, so there's no arm to catch. */
 function meet(s: State, i: number, m: Move, k: From, h: number, inputs: readonly number[], ev: Ev[], far: boolean): 'hit' | 'block' | 'parry' | 'miss' {
-  const p = s.p[i], o = s.p[1 - i], from = far ? 'mid' : aimed(p.id, k as MoveKey), r = defend(o, m, inputs[1 - i], from);
+  const p = s.p[i], o = s.p[1 - i], from = far ? 'mid' : aimed(p.id, k as MoveKey), r = defend(o, m, inputs[1 - i], from, p.y);
   if (r === 'miss') return r;
   if (!far) p.done |= 1 << h;
   if (r === 'parry') {
@@ -628,7 +629,8 @@ function fence(p: P) {
   }
 }
 
-const TECH = 11;
+/** How long, once grabbed, you can still press throw back and get out. */
+export const TECH = 11;
 function runThrow(s: State, i: number, held: readonly number[], ev: Ev[]) {
   const p = s.p[i], o = s.p[1 - i], m = moveOf(p.id, 'thr');
   // Pressed throw back in time: both let go.
@@ -893,6 +895,20 @@ function move(s: State, i: number, ev: Ev[]) {
 
 function apart(s: State) {
   const [a, b] = s.p;
+  // Trading blows in the air: held at arm's length, so you hit them instead of drifting inside them.
+  for (const [p, o] of [[a, b], [b, a]]) {
+    if (o.st !== 'air' || p.y <= 0 || p.st === 'air') continue;
+    const dx = o.x - p.x, dz = o.z - p.z, d = rootLen(dx, dz), k = Math.min(0.03, 1.12 - d);
+    if (k <= 0 || d < 1e-5) return;
+    // (And carried along together, rather than flying on into them.)
+    const nx = dx / d, nz = dz / d, close = (p.vx - o.vx) * nx + (p.vz - o.vz) * nz;
+    if (close > 0) { p.vx -= nx * close; p.vz -= nz * close; }
+    o.x += nx * k; o.z += nz * k; fence(o);
+    // Nowhere left to push them: back off instead.
+    const left = Math.min(k, 1.12 - rootLen(o.x - p.x, o.z - p.z));
+    if (left > 1e-4 && k - left < 1e-4) { p.x -= nx * left; p.z -= nz * left; fence(p); }
+    return;
+  }
   if (a.st === 'thr' || b.st === 'thr' || a.st === 'down' || b.st === 'down' || a.st === 'ko' || b.st === 'ko' || a.y > 0.9 || b.y > 0.9) return;
   let dx = b.x - a.x, dz = b.z - a.z, d = rootLen(dx, dz);
   const min = 0.8;

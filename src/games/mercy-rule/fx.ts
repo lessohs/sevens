@@ -1,6 +1,7 @@
 // Everything that flies: sweat, blood, sparks, water, dust, electricity, and the streaks behind a fast fist.
 
 import * as THREE from 'three';
+import { LIGHT } from './ink.ts';
 
 const N = 700, DECALS = 48;
 type Kind = 'sweat' | 'blood' | 'spark' | 'water' | 'dust' | 'arc' | 'glow' | 'ring';
@@ -31,10 +32,6 @@ export class Fx {
   private bolts: Bolt[] = [];
   private boltGeo = new THREE.BufferGeometry();
   private boltPos = new Float32Array(6 * 24 * 6 * 3);
-  private trails: { p: THREE.Vector3[]; on: number; col: THREE.Color; w: number }[] = [];
-  private trailGeo = new THREE.BufferGeometry();
-  private trailPos = new Float32Array(4 * 16 * 3 * 3);
-  private trailCol = new Float32Array(4 * 16 * 3 * 3);
   private flareT = 0;
   private flareK = 0;
 
@@ -69,19 +66,11 @@ export class Fx {
 
     this.boltGeo.setAttribute('position', new THREE.BufferAttribute(this.boltPos, 3).setUsage(THREE.DynamicDrawUsage));
     this.boltGeo.setDrawRange(0, 0);
-    const bm = new THREE.Mesh(this.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 6.5, 10), side: THREE.DoubleSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+    const bm = new THREE.Mesh(this.boltGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 6.5, 10), side: THREE.DoubleSide, ...LIGHT, transparent: true, depthWrite: false, fog: false }));
     bm.frustumCulled = false; bm.renderOrder = 8;
 
-    for (let i = 0; i < 4; i++) this.trails.push({ p: Array.from({ length: 16 }, () => new THREE.Vector3()), on: 0, col: new THREE.Color(), w: 0.05 });
-    this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailPos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.trailGeo.setAttribute('color', new THREE.BufferAttribute(this.trailCol, 3).setUsage(THREE.DynamicDrawUsage));
-    const ix: number[] = [];
-    for (let k = 0; k < 4; k++) for (let i = 0; i < 15; i++) { const a = (k * 16 + i) * 3; for (const e of [0, 1]) ix.push(a + e, a + e + 1, a + e + 3, a + e + 1, a + e + 4, a + e + 3); }
-    this.trailGeo.setIndex(ix);
-    const tm = new THREE.Mesh(this.trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
-    tm.frustumCulled = false; tm.renderOrder = 6;
     this.flare.position.set(0, 1.5, 0);
-    this.group.add(m, this.decals, bm, tm, this.flare);
+    this.group.add(m, this.decals, bm, this.flare);
   }
 
   private one(k: Kind, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, color: number, grav = 9.8, stretch = 0.02, drag = 0.4) {
@@ -130,8 +119,8 @@ export class Fx {
   }
 
   parry(at: THREE.Vector3, toward: THREE.Vector3) {
-    this.burst('spark', at, toward, 60, 5, 0.9, 0.007, 0.45, 0xffe08a, 5, 0.045);
-    this.ring(at, 0.75, 0.3, 0xffd070); this.glow(at, 0.7, 0.2, 0xffe6b0); this.light(at, 0xffd890, 40, 0.22);
+    // Only a few, thrown wide: a glare here would white out the drawing that the picture turns into.
+    this.burst('spark', at, toward, 12, 7, 1.6, 0.004, 0.4, 0xffe08a, 5, 0.03);
   }
 
   splash(x: number, z: number, k: number) {
@@ -145,16 +134,6 @@ export class Fx {
 
   bolt(from: () => THREE.Vector3, to: () => THREE.Vector3, life: number, w = 0.012) {
     if (this.bolts.length < 6) this.bolts.push({ from, to, t: 0, life, w });
-  }
-
-  /** Follow a hand or foot this frame; strength 0 lets the streak die. */
-  trail(k: number, at: THREE.Vector3, on: number, color: number, w: number) {
-    const t = this.trails[k];
-    if (t.on <= 0.01 && on > 0) t.p.forEach((p) => p.copy(at));
-    t.on = on > 0 ? on : t.on * 0.8;
-    t.col.set(color); t.w = w;
-    for (let i = 15; i > 0; i--) t.p[i].copy(t.p[i - 1]);
-    t.p[0].copy(at);
   }
 
   splat(x: number, z: number, size: number) {
@@ -187,7 +166,6 @@ export class Fx {
     this.flareT = Math.max(0, this.flareT - dt);
     this.flare.intensity = this.flareT * this.flareK;
     this.drawBolts(dt, cam);
-    this.drawTrails(cam);
   }
 
   private drawBolts(dt: number, cam: THREE.Camera) {
@@ -200,7 +178,7 @@ export class Fx {
         let px = a.x, py = a.y, pz = a.z;
         for (let i = 1; i <= 22; i++) {
           const t = i / 22, j = Math.sin(t * Math.PI) * Math.min(0.16, len * 0.09), u = (Math.random() - 0.5) * 2 * j, v = (Math.random() - 0.5) * 2 * j;
-          const x = a.x + (z.x - a.x) * t + side.x * u + up.x * v, y = a.y + (z.y - a.y) * t + side.y * u + up.y * v, q = a.z + (z.z - a.z) * t + side.z * u + up.z * v, w = b.w * k * (0.6 + Math.random() * 0.8);
+          const x = a.x + (z.x - a.x) * t + side.x * u + up.x * v, y = a.y + (z.y - a.y) * t + side.y * u + up.y * v, q = a.z + (z.z - a.z) * t + side.z * u + up.z * v, w = b.w * k * (0.6 + Math.random() * 0.8) * Math.min(1, Math.max(0, (Math.hypot(x - eye.x, y - eye.y, q - eye.z) - 0.12) / 0.9)); // a thread, however close to the eye it passes
           const sx = side.x * w, sy = side.y * w, sz = side.z * w;
           P.set([px - sx, py - sy, pz - sz, px + sx, py + sy, pz + sz, x + sx, y + sy, q + sz, px - sx, py - sy, pz - sz, x + sx, y + sy, q + sz, x - sx, y - sy, q - sz], n); n += 18;
           px = x; py = y; pz = q;
@@ -209,21 +187,6 @@ export class Fx {
     }
     this.boltGeo.setDrawRange(0, n / 3);
     if (n) this.boltGeo.attributes.position.needsUpdate = true;
-  }
-
-  private drawTrails(cam: THREE.Camera) {
-    const eye = E.setFromMatrixPosition(cam.matrixWorld);
-    this.trails.forEach((t, k) => {
-      for (let i = 0; i < 16; i++) {
-        const o = (k * 16 + i) * 9, a = t.p[i], b = t.p[Math.min(15, i + 1)];
-        S.copy(a).sub(b).cross(D.copy(eye).sub(a));
-        if (S.lengthSq() > 1e-10) S.normalize(); else S.set(0, 0, 0);
-        const w = t.w * Math.min(1, 0.25 + i / 5) * (1 - i / 16) * Math.min(1, t.on * 2), c = t.on * (1 - i / 16) ** 1.8 * Math.min(1, i / 4); // soft where it leaves the hand
-        this.trailPos.set([a.x - S.x * w, a.y - S.y * w, a.z - S.z * w, a.x, a.y, a.z, a.x + S.x * w, a.y + S.y * w, a.z + S.z * w], o);
-        this.trailCol.set([0, 0, 0, t.col.r * c, t.col.g * c, t.col.b * c, 0, 0, 0], o);
-      }
-    });
-    this.trailGeo.attributes.position.needsUpdate = true; this.trailGeo.attributes.color.needsUpdate = true;
   }
 
   dispose() {

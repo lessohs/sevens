@@ -10,59 +10,94 @@
 .mercy-rule.fighting { cursor: none; }
 .mercy-rule .mr-hide { display: none !important; }
 
-/* ---- over the fight */
-.mercy-rule .mr-hud { position: absolute; inset: 0; pointer-events: none; padding: max(18px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left)); transition: opacity .3s; }
-.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-pow { opacity: 0; }
-.mercy-rule .mr-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 18px; align-items: start; transition: opacity .3s; }
-.mercy-rule .mr-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; gap: 12px; }
-.mercy-rule .mr-name { font: 900 24px/1 'MR Display', Impact, sans-serif; letter-spacing: .01em; text-shadow: 0 1px 6px #000a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mercy-rule .mr-pips { color: var(--yellow); font-size: 15px; letter-spacing: 3px; text-shadow: 0 1px 4px #000; }
+/* ---- over the fight: bars cut on a slant, words thrown at the wall in each fighter's own paint (--c, --d; --k is the dark under it) */
+.mercy-rule { --slant: -20deg; --stroke: url('./assets/art/stroke.webp'); --slash: url('./assets/art/slash.webp'); --splat: url('./assets/art/splat.webp'); }
+.mercy-rule .mr-hud { position: absolute; inset: 0; pointer-events: none; padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left)); transition: opacity .3s; }
+.mercy-rule .mr-hud.film .mr-top, .mercy-rule .mr-hud.film .mr-meter, .mercy-rule .mr-hud.film .mr-pow, .mercy-rule .mr-hud.film .mr-combo { opacity: 0; }
+/* A super is landing: only the health bars and the count matter. */
+.mercy-rule .mr-hud.super .mr-meter, .mercy-rule .mr-hud.super .mr-pow { opacity: 0; }
+.mercy-rule .mr-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 26px; align-items: start; transition: opacity .3s; }
+.mercy-rule .mr-side { position: relative; padding-left: 104px; } .mercy-rule .mr-side.right { padding: 0 104px 0 0; }
+.mercy-rule .mr-face { position: absolute; left: 6px; top: -6px; width: 96px; height: 82px; overflow: hidden; transform: skewX(var(--slant)); background: linear-gradient(135deg, var(--c), var(--d) 78%); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d8b0, 0 8px 22px #000a; }
+.mercy-rule .mr-side.right .mr-face { left: auto; right: 6px; transform: skewX(calc(var(--slant) * -1)); background: linear-gradient(225deg, var(--c), var(--d) 78%); }
+.mercy-rule .mr-face img { position: absolute; left: -14%; top: -4%; width: 128%; transform: skewX(calc(var(--slant) * -1)); filter: contrast(1.08); } .mercy-rule .mr-side.right .mr-face img { transform: skewX(var(--slant)); }
+.mercy-rule .mr-side.hit .mr-face img { filter: brightness(1.5) sepia(1) saturate(6) hue-rotate(-38deg); }
+.mercy-rule .mr-row { display: flex; justify-content: space-between; align-items: center; margin-top: 7px; gap: 12px; }
+.mercy-rule .mr-name { font: 900 30px/1 'MR Display', Impact, sans-serif; letter-spacing: .01em; text-transform: uppercase; transform: skewX(-9deg); text-shadow: 0 2px 0 #0009, 0 2px 10px #000c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 .12em; }
+.mercy-rule .mr-pips { color: var(--yellow); font-size: 20px; line-height: 1; letter-spacing: 4px; text-shadow: 0 1px 4px #000; }
 .mercy-rule .mr-side.right .mr-row { flex-direction: row-reverse; }
-.mercy-rule .mr-bar { position: relative; height: 20px; background: #0b0c0ecc; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
-.mercy-rule .mr-side.right .mr-bar { clip-path: polygon(0 0, 100% 0, 100% 100%, 12px 100%); }
-.mercy-rule .mr-bar i { position: absolute; inset: 2px; transform-origin: right; }
+.mercy-rule .mr-bar { position: relative; height: 27px; background: #0a0b0de8; transform: skewX(var(--slant)); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d8b0, 0 8px 22px #000a; overflow: hidden; }
+.mercy-rule .mr-side.right .mr-bar { transform: skewX(calc(var(--slant) * -1)); }
+.mercy-rule .mr-bar i { position: absolute; inset: 0; transform-origin: right; }
 .mercy-rule .mr-side.right .mr-bar i { transform-origin: left; }
-.mercy-rule .mr-ghost { background: #f3dcae; }
-.mercy-rule .mr-hp { background: linear-gradient(#ffffff38, #0000 45%, #0003), var(--c, #c9b27a); }
-.mercy-rule .mr-side.low .mr-hp { background: linear-gradient(#ffffff38, #0000 45%), var(--red); animation: mr-low .5s infinite alternate; }
-@keyframes mr-low { to { filter: brightness(1.6); } }
-.mercy-rule .mr-mid { text-align: center; min-width: 74px; }
-.mercy-rule .mr-clock { font: 900 46px/.86 'MR Display', Impact, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px #000b; }
-.mercy-rule .mr-clock.late { color: var(--red); }
-.mercy-rule .mr-roundn { font-size: 15px; font-weight: 600; color: var(--dim); text-shadow: 0 1px 4px #000; }
-.mercy-rule .mr-meter { position: absolute; bottom: max(22px, env(safe-area-inset-bottom)); width: min(27vw, 330px); height: 15px; background: #0b0c0ecc; transition: opacity .3s; }
-.mercy-rule .mr-meter.left { left: max(26px, env(safe-area-inset-left)); } .mercy-rule .mr-meter.right { right: max(26px, env(safe-area-inset-right)); width: min(16vw, 190px); height: 9px; }
-.mercy-rule .mr-meter i { position: absolute; inset: 2px; transform-origin: left; background: var(--c); opacity: .8; }
+.mercy-rule .mr-ghost { background: #fff3da; } .mercy-rule .mr-side.hit .mr-ghost { background: #ff4a30; }
+.mercy-rule .mr-hp { background: linear-gradient(#ffffff8c 0 14%, #ffffff26 15% 46%, #0000 47%, #00000048), linear-gradient(90deg, var(--d), var(--c) 62%); } .mercy-rule .mr-side.right .mr-hp { background: linear-gradient(#ffffff8c 0 14%, #ffffff26 15% 46%, #0000 47%, #00000048), linear-gradient(270deg, var(--d), var(--c) 62%); }
+.mercy-rule .mr-side.low .mr-hp { background: linear-gradient(#ffffff70 0 14%, #0000 47%), #ff2a1c; animation: mr-low .42s infinite alternate; }
+@keyframes mr-low { to { filter: brightness(1.7); } }
+.mercy-rule .mr-mid { position: relative; text-align: center; min-width: 96px; margin-top: -6px; padding: 5px 0 6px; isolation: isolate; } .mercy-rule .mr-mid::before { content: ''; position: absolute; inset: 0 -6px; z-index: -1; background: #08090bee; clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%); }
+.mercy-rule .mr-clock { font: 900 56px/.86 'MR Display', Impact, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px #000b; }
+.mercy-rule .mr-clock.late { color: #ff4a34; animation: mr-low .5s infinite alternate; }
+.mercy-rule .mr-roundn { font-size: 15px; line-height: 1.1; font-weight: 600; color: var(--dim); }
+.mercy-rule .mr-meter { position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); width: min(27vw, 350px); height: 19px; background: #0a0b0de8; transition: opacity .3s; transform: skewX(var(--slant)); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d880; }
+.mercy-rule .mr-meter.left { left: max(34px, env(safe-area-inset-left)); } .mercy-rule .mr-meter.right { right: max(34px, env(safe-area-inset-right)); width: min(16vw, 200px); height: 11px; transform: skewX(calc(var(--slant) * -1)); }
+.mercy-rule .mr-meter i { position: absolute; inset: 0; transform-origin: left; background: linear-gradient(#ffffff50, #0000 55%), linear-gradient(90deg, var(--d), var(--c)); opacity: .82; }
 .mercy-rule .mr-meter.right i { transform-origin: right; }
 .mercy-rule .mr-meter.half i { opacity: 1; }
-.mercy-rule .mr-meter.full i { background: var(--yellow); animation: mr-low .35s infinite alternate; }
-.mercy-rule .mr-meter::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #000b; }
-.mercy-rule .mr-meter span { position: absolute; bottom: 100%; left: 0; font-weight: 600; font-size: 15px; color: var(--bone); text-shadow: 0 1px 4px #000; } .mercy-rule .mr-meter.right span { left: auto; right: 0; }
-.mercy-rule .mr-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding-bottom: 14vh; }
-.mercy-rule .mr-center.low { place-content: end center; padding-bottom: 12vh; }
-.mercy-rule .mr-big { font: 900 clamp(54px, 13vw, 176px)/.84 'MR Display', Impact, sans-serif; letter-spacing: -.015em; opacity: 0; transform: scale(.94); transition: opacity .22s, transform .3s; text-shadow: 0 4px 30px #000c; text-wrap: balance; }
-.mercy-rule .mr-big.on { opacity: 1; transform: none; animation: mr-slam .2s cubic-bezier(.2, 1.4, .4, 1); }
-@keyframes mr-slam { from { transform: scale(1.7); opacity: 0; } }
-.mercy-rule .mr-big.hot { color: var(--yellow); } .mercy-rule .mr-big.blood { color: var(--red); } .mercy-rule .mr-big.calm { color: #cfe2ea; } .mercy-rule .mr-big.super { font-size: clamp(44px, 9vw, 120px); color: var(--bone); }
-.mercy-rule .mr-sub { font-size: clamp(18px, 2vw, 26px); font-weight: 600; min-height: 1.4em; text-shadow: 0 1px 8px #000; }
-.mercy-rule .mr-combo { position: absolute; left: max(30px, 5vw); top: 32%; opacity: 0; transform: translateX(-24px); transition: opacity .18s, transform .18s; text-shadow: 0 2px 14px #000c; }
-.mercy-rule .mr-combo.bad { left: auto; right: max(30px, 5vw); transform: translateX(24px); text-align: right; }
-.mercy-rule .mr-combo.on { opacity: 1; transform: none; }
-.mercy-rule .mr-combo b { display: block; font: 900 104px/.8 'MR Display', Impact, sans-serif; color: var(--yellow); animation: mr-pop .16s; } .mercy-rule .mr-combo.bad b { color: var(--red); }
-.mercy-rule .mr-combo span { font-weight: 600; font-size: 20px; white-space: pre; }
-@keyframes mr-pop { from { transform: scale(1.45); } }
-.mercy-rule .mr-calls { position: absolute; left: 0; right: 0; top: 24%; display: grid; justify-items: center; gap: 2px; }
-.mercy-rule .mr-call { font: 800 38px/1 'MR Display', Impact, sans-serif; text-shadow: 0 2px 12px #000d; animation: mr-call 1s both; } .mercy-rule .mr-call.good { color: var(--yellow); } .mercy-rule .mr-call.bad { color: #ff8d7d; }
-@keyframes mr-call { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
-.mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: max(13%, 116px); text-align: center; font-weight: 600; font-size: 24px; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
-.mercy-rule .mr-net { position: absolute; left: 0; right: 0; top: 96px; text-align: center; font-size: 17px; color: var(--bone); text-shadow: 0 1px 6px #000; }
+.mercy-rule .mr-meter.full { box-shadow: 0 0 0 3px #08090b, 0 0 0 4px var(--c), 0 0 26px var(--c); } .mercy-rule .mr-meter.full i { background: linear-gradient(#fffb, #0000 60%), var(--c); animation: mr-low .3s infinite alternate; }
+.mercy-rule .mr-meter::after { content: ''; position: absolute; left: calc(50% - 2px); top: 0; bottom: 0; width: 4px; background: #08090b; }
+.mercy-rule .mr-meter span { position: absolute; bottom: calc(100% + 5px); left: 2px; font: 900 21px/1 'MR Display', Impact, sans-serif; color: var(--bone); text-shadow: 0 2px 6px #000; transform: skewX(8deg); } .mercy-rule .mr-meter.right span { left: auto; right: 2px; font-size: 16px; transform: skewX(-8deg); } .mercy-rule .mr-meter.full span { color: var(--c); }
+/* Big words */
+.mercy-rule .mr-center { --c: var(--yellow); --d: var(--red); --k: #0b0c0f; position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; padding-bottom: 14vh; }
+.mercy-rule .mr-center.ko { place-content: start center; padding-top: 5vh; }
+.mercy-rule .mr-center.low { place-content: end center; padding-bottom: max(15vh, 118px); }
+.mercy-rule .mr-big { position: relative; isolation: isolate; font: 900 clamp(60px, 15vw, 210px)/.84 'MR Display', Impact, sans-serif; letter-spacing: -.012em; text-transform: uppercase; opacity: 0; transition: opacity .2s; transform: rotate(-4deg) skewX(-9deg); color: #fff; -webkit-text-stroke: .055em #08090b; paint-order: stroke fill; padding: 0 .25em; }
+.mercy-rule .mr-word { display: inline-block; white-space: nowrap; } .mercy-rule .mr-word + .mr-word { margin-left: .22em; } .mercy-rule .mr-big i { display: inline-block; font-style: normal; }
+.mercy-rule .mr-big::before, .mercy-rule .mr-big::after { content: ''; position: absolute; z-index: -1; -webkit-mask: var(--stroke) center / 100% 100% no-repeat; mask: var(--stroke) center / 100% 100% no-repeat; }
+.mercy-rule .mr-big::before { inset: 2% -7% -4% -9%; background: var(--d); transform: translate(.05em, .07em) scaleX(-1); } .mercy-rule .mr-big::after { inset: 6% -6% 2%; background: var(--c); }
+.mercy-rule .mr-big:empty::before, .mercy-rule .mr-big:empty::after { content: none; }
+.mercy-rule .mr-big.on { opacity: 1; } .mercy-rule .mr-big.on i { animation: mr-slam .2s cubic-bezier(.2, 1.5, .4, 1) both; } .mercy-rule .mr-big.on::after { animation: mr-wipe .16s ease-out both; } .mercy-rule .mr-big.on::before { animation: mr-wipe .22s .05s ease-out both; }
+@keyframes mr-slam { from { transform: scale(2.3) translateY(-.18em); opacity: 0; } }
+@keyframes mr-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.mercy-rule .mr-big.hot { font-size: clamp(80px, 20vw, 290px); } .mercy-rule .mr-big.ko { font-size: clamp(110px, min(26vw, 46vh), 420px); } .mercy-rule .mr-big.ko.long { font-size: clamp(64px, min(17vw, 34vh), 280px); } .mercy-rule .mr-big.who { font-size: clamp(56px, 11vw, 170px); } .mercy-rule .mr-big.who.line { font-size: clamp(34px, 5.6vw, 88px); transform: translateY(9vh); } @media (min-aspect-ratio: 6/5) { .mercy-rule .mr-big.who.line { transform: translate(-17vw, 9vh); } } .mercy-rule .mr-big.calm { --c: #cfe2ea; --d: #5d8ba0; } .mercy-rule .mr-big.super { font-size: clamp(44px, 9.6vw, 140px); margin-bottom: -7vh; }
+.mercy-rule .mr-sub { font-size: clamp(18px, 2vw, 27px); font-weight: 600; min-height: 1.4em; margin-top: .5em; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
+/* Combos */
+.mercy-rule .mr-combo { position: absolute; isolation: isolate; left: max(40px, 5vw); top: 30%; padding: 6px 60px 12px 26px; opacity: 0; transform: translateX(-40px) rotate(-5deg); transition: opacity .16s, transform .16s; }
+.mercy-rule .mr-combo.bad { left: auto; right: max(40px, 5vw); transform: translateX(40px) rotate(-5deg); padding: 6px 26px 12px 60px; text-align: right; }
+.mercy-rule .mr-combo.on { opacity: 1; transform: rotate(-5deg); }
+.mercy-rule .mr-combo::before, .mercy-rule .mr-combo::after { content: ''; position: absolute; z-index: -1; inset: 34% -4% -4% -6%; background: var(--c); -webkit-mask: var(--stroke) center / 100% 100% no-repeat; mask: var(--stroke) center / 100% 100% no-repeat; } .mercy-rule .mr-combo::before { background: var(--d); transform: translate(7px, 8px); } .mercy-rule .mr-combo.bad::before, .mercy-rule .mr-combo.bad::after { scale: -1 1; }
+.mercy-rule .mr-combo b { display: block; font: 900 clamp(84px, 8.4vw, 150px)/.78 'MR Display', Impact, sans-serif; color: #fff; -webkit-text-stroke: 9px #08090b; paint-order: stroke fill; transform: skewX(-9deg); animation: mr-pop .16s; }
+.mercy-rule .mr-combo span { display: block; margin-top: 15px; font-weight: 600; font-size: 21px; line-height: 1.1; white-space: nowrap; color: #0a0b0d; } .mercy-rule .mr-combo em { font: 900 32px/1 'MR Display', Impact, sans-serif; text-transform: uppercase; }
+@keyframes mr-pop { from { transform: skewX(-9deg) scale(1.6); } }
+/* Short calls: ink on a strip of paint */
+.mercy-rule .mr-calls { position: absolute; left: 0; right: 58%; top: 13%; display: grid; justify-items: end; gap: 7px; white-space: nowrap; } .mercy-rule .mr-calls.right { left: 58%; right: 0; top: 17.5%; justify-items: start; }
+.mercy-rule .mr-call { position: relative; isolation: isolate; font: 900 40px/1 'MR Display', Impact, sans-serif; text-transform: uppercase; color: #0a0b0d; padding: 5px 44px 7px 30px; animation: mr-call .95s both; } .mercy-rule .mr-call::before { content: ''; position: absolute; inset: -8% 0; z-index: -1; background: var(--bone); -webkit-mask: var(--slash) center / 100% 100% no-repeat; mask: var(--slash) center / 100% 100% no-repeat; } .mercy-rule .mr-call.good::before { background: var(--yellow); } .mercy-rule .mr-call.bad::before { background: #ff5a40; }
+@keyframes mr-call { 0% { opacity: 0; transform: translateX(-90px) skewX(-24deg); } 13% { opacity: 1; transform: translateX(8px) skewX(-9deg); } 20%, 72% { opacity: 1; transform: skewX(-9deg); } 100% { opacity: 0; transform: translateX(46px) skewX(-9deg); } }
+.mercy-rule .mr-prompt { position: absolute; left: 0; right: 0; bottom: max(14%, 124px); text-align: center; font-weight: 600; font-size: 25px; text-shadow: 0 1px 8px #000, 0 0 3px #000, 0 0 1px #000; }
+.mercy-rule .mr-net { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font-size: 17px; color: var(--bone); text-shadow: 0 1px 6px #000; }
+
+/* ---- the poster before a fight */
+.mercy-rule .mr-vsx { position: absolute; inset: 0; z-index: 5; overflow: hidden; background: #050608; }
+.mercy-rule .mr-half { position: absolute; inset: 0; overflow: hidden; background: var(--k); clip-path: polygon(0 0, 57% 0, 43% 100%, 0 100%); animation: mr-inl .36s cubic-bezier(.1, .9, .2, 1) both; } .mercy-rule .mr-half.r { clip-path: polygon(57.6% 0, 100% 0, 100% 100%, 43.6% 100%); animation-name: mr-inr; }
+.mercy-rule .mr-burst { position: absolute; inset: -30%; background: repeating-conic-gradient(from 4deg at 41% 50%, var(--d) 0 7deg, #0000 7deg 15deg, var(--c) 15deg 18deg, #0000 18deg 29deg, var(--d) 29deg 33deg, #0000 33deg 41deg); opacity: .9; animation: mr-turn 60s linear infinite; } .mercy-rule .mr-half.r .mr-burst { background: repeating-conic-gradient(from 12deg at 59% 50%, var(--d) 0 7deg, #0000 7deg 15deg, var(--c) 15deg 18deg, #0000 18deg 29deg, var(--d) 29deg 33deg, #0000 33deg 41deg); animation-direction: reverse; }
+.mercy-rule .mr-splat { position: absolute; left: -8%; top: 50%; width: min(66vw, 118vh); aspect-ratio: 1; background: radial-gradient(circle at 50% 42%, #fff8ea 0 13%, color-mix(in srgb, var(--c), #fff 45%) 30%, var(--c) 47%); -webkit-mask: var(--splat) center / 100% 100%; mask: var(--splat) center / 100% 100%; translate: 0 -54%; animation: mr-spread .5s .1s cubic-bezier(.1, .9, .2, 1) both; } .mercy-rule .mr-splat.under { background: var(--d); translate: 3% -50%; rotate: 24deg; scale: 1.14; animation-delay: .04s; } .mercy-rule .mr-half.r .mr-splat { left: auto; right: -8%; }
+.mercy-rule .mr-hero { position: absolute; left: 24%; top: 3%; height: 112%; translate: -50% 0; filter: drop-shadow(0 0 1px #000) drop-shadow(14px 18px 0 #0007); animation: mr-herol 2.6s cubic-bezier(.05, .9, .2, 1) both; } .mercy-rule .mr-half.r .mr-hero { left: 76%; animation-name: mr-heror; }
+.mercy-rule .mr-plate { position: absolute; isolation: isolate; left: 3vw; bottom: 9vh; transform: rotate(-4deg) skewX(-9deg); } .mercy-rule .mr-half.r .mr-plate { left: auto; right: 3vw; bottom: 13vh; text-align: right; }
+.mercy-rule .mr-plate h2 { font-size: min(9.6vw, 21vh); text-transform: uppercase; color: #fff; -webkit-text-stroke: .06em #08090b; paint-order: stroke fill; white-space: nowrap; } .mercy-rule .mr-plate span { display: inline-block; margin-top: .3em; padding: .12em .7em .16em; background: #08090b; font-weight: 600; font-size: clamp(18px, 2vw, 28px); }
+.mercy-rule .mr-bolt { position: absolute; left: 50%; top: 47%; width: min(25vw, 42vh); aspect-ratio: 1; translate: -50% -50%; display: grid; place-items: center; isolation: isolate; animation: mr-vs .3s .3s cubic-bezier(.2, 1.6, .4, 1) both; } .mercy-rule .mr-bolt::before { content: ''; position: absolute; inset: 0; z-index: -1; background: #08090b; -webkit-mask: var(--splat) center / 100% 100%; mask: var(--splat) center / 100% 100%; }
+.mercy-rule .mr-bolt b { font: 900 min(11vw, 19vh)/1 'MR Display', Impact, sans-serif; color: var(--yellow); transform: skewX(-12deg); }
+.mercy-rule .mr-vsbar { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; background: #08090b; } .mercy-rule .mr-vsbar i { display: block; height: 100%; background: var(--yellow); transform-origin: left; transform: scaleX(0); transition: transform .4s; } .mercy-rule .mr-vsx > p { position: absolute; left: 0; right: 0; bottom: 18px; margin: 0; text-align: center; font-weight: 600; font-size: 20px; text-shadow: 0 0 4px #000, 0 1px 6px #000; }
+/* It tears down the middle and the cage is behind it. */
+.mercy-rule .mr-vsx.done { background: none; pointer-events: none; } .mercy-rule .mr-vsx.done .mr-half.l { animation: mr-outl .42s cubic-bezier(.7, 0, .9, .4) both; } .mercy-rule .mr-vsx.done .mr-half.r { animation: mr-outr .42s cubic-bezier(.7, 0, .9, .4) both; }
+@keyframes mr-outl { to { transform: translate(-60%, 0) rotate(-3deg); } } @keyframes mr-outr { to { transform: translate(60%, 0) rotate(-3deg); } }
+.mercy-rule .mr-bolt, .mercy-rule .mr-vsbar, .mercy-rule .mr-vsx > p { transition: opacity .2s, transform .24s; } .mercy-rule .mr-vsx.done > :not(.mr-half) { opacity: 0; } .mercy-rule .mr-vsx.done .mr-bolt { animation: none; transform: scale(2.2); }
+@keyframes mr-inl { from { transform: translateX(-60%); } } @keyframes mr-inr { from { transform: translateX(60%); } } @keyframes mr-turn { to { rotate: 40deg; } } @keyframes mr-spread { from { transform: scale(.3); opacity: 0; } } @keyframes mr-herol { from { transform: translateX(-34%) scale(1.12); } } @keyframes mr-heror { from { transform: translateX(34%) scale(1.12); } } @keyframes mr-vs { from { scale: 4; opacity: 0; } }
 
 /* Abilities: yours big along the bottom, theirs small under their health. The dark part drains away as one recharges. */
 .mercy-rule .mr-pow { display: flex; gap: 8px; }
 .mercy-rule .mr-pow.left { position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); transform: translateX(-50%); transition: opacity .3s; }
 .mercy-rule .mr-pow.right { justify-content: flex-end; gap: 4px; margin-top: 7px; }
-.mercy-rule .mr-slot { position: relative; width: 54px; height: 54px; background: #0b0c0ecc; border-bottom: 3px solid var(--c); overflow: visible; }
-.mercy-rule .mr-slot svg { position: absolute; inset: 9px; width: 36px; height: 36px; fill: none; stroke: var(--bone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mercy-rule .mr-slot { position: relative; width: 58px; height: 54px; background: linear-gradient(160deg, #1b1d23ee, #0a0b0dee); border-bottom: 4px solid var(--c); overflow: visible; transform: skewX(-9deg); box-shadow: 0 0 0 2px #08090b; }
+.mercy-rule .mr-slot svg { position: absolute; inset: 8px 11px; width: 36px; height: 36px; fill: none; stroke: var(--bone); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .mercy-rule .mr-slot i { position: absolute; inset: 0; background: #000a; transform-origin: bottom; transform: scaleY(0); }
 .mercy-rule .mr-slot b { position: absolute; inset: 0; display: grid; place-items: center; font: 900 27px/1 'MR Display', Impact, sans-serif; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
 .mercy-rule .mr-slot::after { content: attr(data-key); position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: 3px; text-align: center; font-weight: 600; font-size: 15px; color: var(--bone); text-shadow: 0 1px 4px #000; }
@@ -71,7 +106,7 @@
 .mercy-rule .mr-slot.cut svg { opacity: .12; }
 .mercy-rule .mr-slot.no { animation: mr-no .22s; }
 @keyframes mr-no { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
-.mercy-rule .mr-pow.right .mr-slot { width: 25px; height: 25px; border-bottom-width: 2px; } .mercy-rule .mr-pow.right .mr-slot svg { inset: 3px; width: 19px; height: 19px; stroke-width: 2.2; } .mercy-rule .mr-pow.right .mr-slot b { font-size: 14px; } .mercy-rule .mr-pow.right .mr-slot::after { content: none; }
+.mercy-rule .mr-pow.right .mr-slot { width: 27px; height: 25px; border-bottom-width: 2px; } .mercy-rule .mr-pow.right .mr-slot svg { inset: 3px 4px; width: 19px; height: 19px; stroke-width: 2.2; } .mercy-rule .mr-pow.right .mr-slot b { font-size: 14px; } .mercy-rule .mr-pow.right .mr-slot::after { content: none; }
 
 .mercy-rule .mr-powers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 28px; margin: 18px 0 22px; }
 .mercy-rule .mr-powers > div { display: flex; gap: 14px; } .mercy-rule .mr-powers .mr-slot { flex: none; border-color: var(--yellow); } .mercy-rule .mr-powers b { display: flex; gap: 10px; align-items: center; font-size: 20px; } .mercy-rule .mr-powers p { margin: 2px 0; } .mercy-rule .mr-powers small { opacity: .65; font-size: 15px; }
@@ -86,37 +121,40 @@
 /* ---- menus */
 .mercy-rule .mr-screen { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; z-index: 2; animation: mr-in .25s both; padding: max(4vh, 24px) max(5vw, 22px); }
 @keyframes mr-in { from { opacity: 0; } }
-.mercy-rule .mr-screen.shade { background: linear-gradient(90deg, #06070af2 0, #06070ad0 34%, #06070a30 66%, #06070a00); }
+.mercy-rule .mr-screen.shade { background: linear-gradient(90deg, #06070af2 0, #06070ad0 34%, #06070a30 66%, #06070a00); } .mercy-rule .mr-screen.select { background: linear-gradient(97deg, #06070af5 0, #06070aea 36%, #06070a00 54%), linear-gradient(0deg, #06070ae0, #06070a00 26%); }
 .mercy-rule .mr-screen.full { background: #06070ae6; }
 .mercy-rule h1, .mercy-rule h2, .mercy-rule h3 { font-family: 'MR Display', Impact, sans-serif; font-weight: 900; margin: 0; line-height: .86; text-wrap: balance; }
 .mercy-rule .mr-title { display: flex; flex-direction: column; min-height: 100%; justify-content: center; gap: 2.4vh; }
-.mercy-rule .mr-title h1 { font-size: min(17vw, 27vh, 250px); letter-spacing: -.02em; line-height: .8; margin-left: -.03em; text-transform: uppercase; }
+.mercy-rule .mr-title h1 { font-size: min(15vw, 25vh, 230px); letter-spacing: -.02em; line-height: .8; margin-left: -.03em; text-transform: uppercase; }
 .mercy-rule .mr-title h1 span { display: block; }
+.mercy-rule .mr-logo { position: relative; isolation: isolate; width: max-content; transform: rotate(-4deg) skewX(-9deg); -webkit-text-stroke: .045em #08090b; paint-order: stroke fill; color: #fff; padding: .04em .3em .02em .06em; margin-bottom: .14em; } .mercy-rule .mr-logo::before, .mercy-rule .mr-logo::after { content: ''; position: absolute; z-index: -1; inset: 38% -10% -6% -12%; background: var(--red); -webkit-mask: var(--stroke) center / 100% 100% no-repeat; mask: var(--stroke) center / 100% 100% no-repeat; } .mercy-rule .mr-logo::before { background: var(--yellow); inset: 4% 2% 46% -8%; } .mercy-rule .mr-logo span + span { margin-left: .28em; }
+/* A name on a stroke of paint */
+.mercy-rule .mr-brush { position: relative; isolation: isolate; width: max-content; max-width: 100%; text-transform: uppercase; color: #fff !important; transform: rotate(-3deg) skewX(-9deg); transform-origin: left; -webkit-text-stroke: .055em #08090b; paint-order: stroke fill; padding: .06em .45em .1em .08em; margin: 0 0 .16em; }
+.mercy-rule .mr-brush::before, .mercy-rule .mr-brush::after { content: ''; position: absolute; z-index: -1; inset: 6% -2% 0 -8%; background: var(--c, var(--yellow)); -webkit-mask: var(--stroke) center / 100% 100% no-repeat; mask: var(--stroke) center / 100% 100% no-repeat; animation: mr-wipe .22s ease-out both; } .mercy-rule .mr-brush::before { background: var(--d, var(--red)); transform: translate(.05em, .08em); animation-delay: .06s; }
 .mercy-rule .mr-title p { margin: 0; font-size: 24px; color: var(--dim); }
 .mercy-rule .mr-list { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .mercy-rule .mr-btn { appearance: none; border: 0; background: none; color: var(--bone); font: 800 clamp(25px, 4.1vh, 34px)/1.1 'MR Display', Impact, sans-serif; padding: clamp(4px, .8vh, 8px) 14px clamp(4px, .8vh, 8px) 0; cursor: pointer; text-align: left; transition: transform .12s, color .12s; }
 .mercy-rule .mr-btn:hover:not(:disabled), .mercy-rule .mr-btn:focus-visible { color: var(--yellow); outline: none; transform: translateX(8px); }
 .mercy-rule .mr-btn:focus-visible { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
 .mercy-rule .mr-btn:disabled { opacity: .4; cursor: default; }
-.mercy-rule .mr-btn.solid { background: var(--yellow); color: var(--ink); padding: 12px 26px; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+.mercy-rule .mr-btn.solid { background: var(--c, var(--yellow)); color: var(--ink); font-weight: 900; text-transform: uppercase; padding: 13px 34px; clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); }
 .mercy-rule .mr-btn.solid:hover:not(:disabled), .mercy-rule .mr-btn.solid:focus-visible { background: var(--bone); color: var(--ink); text-decoration: none; }
 .mercy-rule .mr-btn.small { font: 600 20px/1.2 'MR Text', sans-serif; color: var(--dim); } .mercy-rule .mr-btn.small:hover, .mercy-rule .mr-btn.small:focus-visible { color: var(--bone); }
 .mercy-rule .mr-sel { display: grid; grid-template-rows: 1fr auto; gap: 18px; min-height: 100%; }
 .mercy-rule .mr-who { align-self: center; max-width: 470px; }
-.mercy-rule .mr-who h2 { font-size: min(9vw, 14vh, 124px); color: var(--c); }
+.mercy-rule .mr-who h2 { font-size: min(8.4vw, 14vh, 128px); }
 .mercy-rule .mr-who .mr-real { font-size: 24px; font-weight: 600; margin: 8px 0 0; }
 .mercy-rule .mr-who .mr-from { color: var(--dim); margin: 0 0 14px; }
 .mercy-rule .mr-who blockquote { margin: 0 0 14px; font-size: 23px; font-weight: 600; line-height: 1.25; }
 .mercy-rule .mr-who p { margin: 0 0 12px; text-wrap: pretty; }
 .mercy-rule .mr-bars { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; align-items: center; margin: 10px 0; max-width: 340px; }
-.mercy-rule .mr-bars i { display: block; height: 9px; background: linear-gradient(90deg, var(--c) var(--v), #ffffff1c var(--v)); }
+.mercy-rule .mr-bars i { display: block; height: 12px; transform: skewX(-20deg); background: repeating-linear-gradient(90deg, #0000 0 calc(10% - 3px), #08090b calc(10% - 3px) 10%), linear-gradient(90deg, var(--c) var(--v), #ffffff24 var(--v)); }
 .mercy-rule .mr-sp { list-style: none; margin: 0 0 14px; padding: 0; color: var(--bone); } .mercy-rule .mr-sp li { margin-bottom: 5px; }
-.mercy-rule .mr-cards { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-.mercy-rule .mr-card { appearance: none; border: 0; padding: 0; cursor: pointer; background: #15171c; color: var(--bone); width: clamp(72px, min(11vw, 14vh), 138px); position: relative; transition: transform .14s; }
-.mercy-rule .mr-card img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; filter: saturate(.5) brightness(.62); transition: filter .14s; }
-.mercy-rule .mr-card span { position: absolute; left: 8px; bottom: 5px; font: 800 clamp(16px, 2vw, 23px)/1 'MR Display', Impact, sans-serif; text-shadow: 0 1px 6px #000; }
-.mercy-rule .mr-card::after { content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 4px; background: var(--c); transform: scaleX(0); transition: transform .14s; }
-.mercy-rule .mr-card.on, .mercy-rule .mr-card:hover, .mercy-rule .mr-card:focus-visible { transform: translateY(-6px); outline: none; } .mercy-rule .mr-card.on img, .mercy-rule .mr-card:hover img { filter: none; } .mercy-rule .mr-card.on::after, .mercy-rule .mr-card:focus-visible::after { transform: none; }
+.mercy-rule .mr-cards { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; padding: 8px 0 0 16px; }
+.mercy-rule .mr-card { appearance: none; border: 0; padding: 0; cursor: pointer; color: var(--bone); width: clamp(76px, min(12vw, 17vh), 160px); aspect-ratio: 1.06; position: relative; overflow: hidden; background: linear-gradient(135deg, #2a2d35, #101217); transform: skewX(-12deg); box-shadow: 0 0 0 3px #08090b, 0 0 0 4px #efe7d870; transition: transform .14s, box-shadow .14s; }
+.mercy-rule .mr-card img { position: absolute; left: -16%; top: 0; width: 132%; transform: skewX(12deg); filter: grayscale(1) brightness(.62) contrast(1.1); transition: filter .14s, scale .14s; }
+.mercy-rule .mr-card span { position: absolute; left: 0; right: 0; bottom: 0; padding: .5em .5em .25em; font: 900 clamp(14px, 1.65vw, 23px)/1 'MR Display', Impact, sans-serif; text-transform: uppercase; white-space: nowrap; background: linear-gradient(#0000, #08090be0 60%); text-align: center; }
+.mercy-rule .mr-card.on, .mercy-rule .mr-card:hover, .mercy-rule .mr-card:focus-visible { background: linear-gradient(135deg, var(--c), var(--d) 80%); outline: none; } .mercy-rule .mr-card.on img, .mercy-rule .mr-card:hover img, .mercy-rule .mr-card:focus-visible img { filter: none; } .mercy-rule .mr-card.on { transform: skewX(-12deg) translateY(-7px) scale(1.05); box-shadow: 0 0 0 3px #08090b, 0 0 0 6px var(--c), 0 14px 34px #000b; } .mercy-rule .mr-card.on img { scale: 1.06; } .mercy-rule .mr-card:focus-visible { box-shadow: 0 0 0 3px #08090b, 0 0 0 6px #fff; }
 .mercy-rule .mr-card em { position: absolute; right: 7px; top: 5px; font: 600 14px/1 'MR Text', sans-serif; color: var(--yellow); text-shadow: 0 1px 4px #000; }
 .mercy-rule .mr-foot { display: flex; gap: 22px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
 .mercy-rule .mr-go { display: flex; gap: 18px; align-items: center; }
@@ -141,20 +179,22 @@
 .mercy-rule .mr-vs { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; } .mercy-rule .mr-vs h2 { font-size: clamp(44px, 7vw, 96px); }
 
 
-.mercy-rule .mr-end h2 { font-size: min(15vw, 24vh, 190px); } .mercy-rule .mr-end p { max-width: 30ch; color: var(--bone); font-size: clamp(19px, 3.4vh, 28px); line-height: 1.35; text-shadow: 0 1px 8px #000; }
+.mercy-rule .mr-end h2 { font-size: min(13vw, 22vh, 180px); } .mercy-rule .mr-end p { max-width: 30ch; color: var(--bone); font-size: clamp(19px, 3.4vh, 28px); line-height: 1.35; text-shadow: 0 1px 8px #000; }
 
 @media (max-width: 720px), (max-height: 460px) {
+  .mercy-rule .mr-calls.right { top: 22%; }
   .mercy-rule .mr-pow.left { gap: 5px; } .mercy-rule .mr-pow.left .mr-slot { width: 38px; height: 38px; } .mercy-rule .mr-pow.left .mr-slot svg { inset: 6px; width: 26px; height: 26px; } .mercy-rule .mr-pow.left .mr-slot b { font-size: 20px; } .mercy-rule .mr-pow.left .mr-slot::after { font-size: 13px; }
   .mercy-rule .mr-hud { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left)); }
-  .mercy-rule .mr-name { font-size: 17px; } .mercy-rule .mr-bar { height: 14px; } .mercy-rule .mr-clock { font-size: 34px; } .mercy-rule .mr-mid { min-width: 48px; } .mercy-rule .mr-roundn { display: none; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-top { gap: 8px; }
-  .mercy-rule .mr-combo b { font-size: 64px; } .mercy-rule .mr-combo span { font-size: 16px; } .mercy-rule .mr-call { font-size: 28px; } .mercy-rule .mr-prompt { bottom: auto; top: 86px; font-size: 19px; } 
+  .mercy-rule .mr-side { padding-left: 58px; } .mercy-rule .mr-side.right { padding-right: 58px; } .mercy-rule .mr-face { width: 50px; height: 44px; left: 4px; top: -3px; } .mercy-rule .mr-side.right .mr-face { right: 4px; } .mercy-rule .mr-name { font-size: 18px; } .mercy-rule .mr-row { margin-top: 5px; } .mercy-rule .mr-bar { height: 15px; } .mercy-rule .mr-clock { font-size: 36px; } .mercy-rule .mr-mid { min-width: 56px; } .mercy-rule .mr-roundn { display: none; } .mercy-rule .mr-pips { font-size: 11px; letter-spacing: 1px; } .mercy-rule .mr-top { gap: 8px; }
+  .mercy-rule .mr-combo b { font-size: 74px; -webkit-text-stroke-width: 6px; } .mercy-rule .mr-combo span { font-size: 15px; } .mercy-rule .mr-combo em { font-size: 21px; } .mercy-rule .mr-call { font-size: 25px; } .mercy-rule .mr-meter { height: 13px; } .mercy-rule .mr-meter span { font-size: 16px; } .mercy-rule .mr-prompt { bottom: auto; top: 86px; font-size: 19px; } 
   .mercy-rule .mr-btn { font-size: 27px; padding: 8px 12px 8px 0; } .mercy-rule .mr-who h2 { font-size: 52px; } .mercy-rule .mr-who blockquote { font-size: 20px; } .mercy-rule .mr-story p { font-size: 20px; } .mercy-rule .mr-task { top: 100px; font-size: 18px; } .mercy-rule .mr-task b { font-size: 27px; }
 }
 @media (max-width: 720px) and (orientation: portrait) {
+  .mercy-rule .mr-calls { top: 21%; right: 0; justify-items: start; } .mercy-rule .mr-calls.right { top: 26%; left: 0; justify-items: end; }
   .mercy-rule .mr-screen.shade { background: linear-gradient(0deg, #06070af5 0, #06070ae0 48%, #06070a30 84%, #06070a00); }
   .mercy-rule .mr-title { justify-content: flex-end; } .mercy-rule .mr-title h1 { font-size: min(34vw, 20vh); }
   .mercy-rule .mr-sel { padding-top: 30vh; gap: 0; } .mercy-rule .mr-who { align-self: end; font-size: 17px; } .mercy-rule .mr-who p { margin-bottom: 8px; } .mercy-rule .mr-who blockquote { margin-bottom: 8px; }
-  .mercy-rule .mr-cards { flex-wrap: nowrap; width: 100%; } .mercy-rule .mr-card { flex: 1; width: auto; min-width: 0; } .mercy-rule .mr-card img { aspect-ratio: 1; }
+  .mercy-rule .mr-cards { flex-wrap: nowrap; width: 100%; } .mercy-rule .mr-card { flex: 1; width: auto; min-width: 0; }
   .mercy-rule .mr-foot { gap: 14px; position: sticky; bottom: -24px; margin: 0 -22px -24px; padding: 14px 22px 22px; background: #06070a; } .mercy-rule .mr-go { flex-wrap: wrap; gap: 10px 18px; }
   .mercy-rule .mr-set { grid-template-columns: 110px 1fr; } .mercy-rule table { font-size: 16px; } .mercy-rule td, .mercy-rule th { padding-right: 7px; } .mercy-rule td:nth-child(5), .mercy-rule th:nth-child(5) { display: none; }
 }
@@ -162,8 +202,9 @@
   /* Higher up it lies across the other fighter's face. */
   .mercy-rule .mr-prompt { top: auto; bottom: 88px; }
   .mercy-rule .mr-title { gap: 8px; } .mercy-rule .mr-title h1 { font-size: 76px; } .mercy-rule .mr-title h1 span { display: inline; } .mercy-rule .mr-title .mr-list { display: grid; grid-template-columns: auto auto; column-gap: 40px; justify-content: start; }
-  .mercy-rule .mr-card { width: 58px; } .mercy-rule .mr-card img { aspect-ratio: 1; } .mercy-rule .mr-card span { font-size: 14px; left: 4px; }
+  .mercy-rule .mr-card { width: 66px; } .mercy-rule .mr-card span { font-size: 13px; }
   /* Choosing a fighter: the faces and the button stay on screen, the reading scrolls behind them. */
   .mercy-rule .mr-sel { gap: 0; } .mercy-rule .mr-foot { position: sticky; bottom: -24px; margin: 0 calc(-1 * max(5vw, 22px)) -24px; padding: 14px max(5vw, 22px) 16px; gap: 10px 18px; background: #06070a; } .mercy-rule .mr-foot .mr-go { flex: 1; justify-content: flex-end; flex-wrap: wrap; gap: 8px 16px; } .mercy-rule .mr-foot .mr-btn { font-size: 23px; } .mercy-rule .mr-foot .mr-seg { flex-wrap: nowrap; gap: 4px; } .mercy-rule .mr-foot .mr-seg button { padding: 7px 8px; font-size: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .mercy-rule .mr-big.on, .mercy-rule .mr-combo b, .mercy-rule .mr-side.low .mr-hp, .mercy-rule .mr-meter.full i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .mercy-rule .mr-big.on i, .mercy-rule .mr-big.on::before, .mercy-rule .mr-big.on::after, .mercy-rule .mr-combo b, .mercy-rule .mr-side.low .mr-hp, .mercy-rule .mr-clock.late, .mercy-rule .mr-meter.full i, .mercy-rule .mr-vsx *, .mercy-rule .mr-brush::before, .mercy-rule .mr-brush::after { animation: none; } .mercy-rule .mr-call { animation-name: mr-fade; } }
+@keyframes mr-fade { 0%, 100% { opacity: 0; } 12%, 75% { opacity: 1; } }
