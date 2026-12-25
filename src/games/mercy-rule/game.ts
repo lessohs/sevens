@@ -5,19 +5,20 @@ import type { GameApi } from '../types.ts';
 import { BTN } from '../../client/pad.ts';
 import { Brain, LEVELS as SKILLS } from './ai.ts';
 import { Audio, type Sound } from './audio.ts';
-import { button, h, Hud, LABEL } from './hud.ts';
+import { button, h, Hud, icon, LABEL } from './hud.ts';
 import { type Device, Input } from './input.ts';
 import { LEVELS, type Quality } from './quality.ts';
 import { AHEAD, Rollback, type Wire } from './rollback.ts';
 import { BIOS, FIGHTERS, type FighterId, STATS } from './roster.ts';
-import { B, clone, type Ev, type MoveKey, moveOf, newMatch, type Rules, RULES, type State, step, SUPER } from './sim.ts';
+import { POWERS } from './powers.ts';
+import { B, clone, type Ev, type MoveKey, moveOf, newMatch, POWER, type Rules, RULES, RULES_VERSION, type State, step, SUPER } from './sim.ts';
 import { World } from './world.ts';
 import './style.css';
 
 const portraits = import.meta.glob<string>('./assets/portraits/*.webp', { query: '?url', import: 'default', eager: true });
 const face = (id: FighterId) => portraits[`./assets/portraits/${id}.webp`] ?? '';
 
-interface Settings { quality: number; master: number; sfx: number; music: number; shake: number; blur: boolean; gore: boolean; fov: number; level: number }
+interface Settings { quality: number; master: number; sfx: number; music: number; shake: number; blur: boolean; gore: boolean; fov: number; level: number; look: number }
 interface Save { crowns: Partial<Record<FighterId, number>>; trained: boolean; last: FighterId }
 /** What was saved, keeping only what still makes sense: anything missing or damaged falls back to the default. */
 const load = <T extends object>(k: string, d: T, ok: (k: string, v: number | string) => boolean): T => {
@@ -28,7 +29,7 @@ const load = <T extends object>(k: string, d: T, ok: (k: string, v: number | str
   } catch { /* storage blocked, or not ours: start afresh */ }
   return out as T;
 };
-const LIMITS: Record<string, [number, number]> = { quality: [-1, LEVELS.length - 1], level: [0, SKILLS.length - 1], master: [0, 1], sfx: [0, 1], music: [0, 1], shake: [0, 1.5], fov: [50, 100] };
+const LIMITS: Record<string, [number, number]> = { quality: [-1, LEVELS.length - 1], level: [0, SKILLS.length - 1], master: [0, 1], sfx: [0, 1], music: [0, 1], shake: [0, 1.5], fov: [50, 100], look: [0.2, 3] };
 const OFFLINE = 'Something didn’t download. Check your connection and try again.';
 const store = (k: string, v: object) => { try { localStorage.setItem(`mercy-rule:${k}`, JSON.stringify(v)); } catch { /* storage blocked: play on without saving */ } };
 
@@ -41,13 +42,18 @@ interface Lesson { title: string; how: (k: Record<string, string>, id: FighterId
 
 const PITCH: Record<FighterId, number> = { cormac: 118, nightjar: 215, anvil: 88, blackout: 162 };
 const LESSONS: Lesson[] = [
-  { title: 'Throw a jab', how: (k) => `Press ${k.light}. Walk in with ${k.fwd} if you're too far away.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'l1' },
+  { title: 'Throw a jab', how: (k) => `Press ${k.light}${k.light === 'M1' ? ', the left mouse button' : ''}. Walk in with ${k.fwd} if you're too far away. Look around with ${k.look}.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'l1' },
   { title: 'Three in a row', how: (k) => `Press ${k.light}, ${k.light}, ${k.light}. Each hit lets you go straight into the next.`, dummy: 'stand', done: (e, s) => (e.k === 'hit' || e.k === 'counter') && e.who === 0 && e.mv === 'l3' && s.p[1].combo >= 3 },
-  { title: 'Finish with something bigger', how: (k) => `${k.light}, ${k.light}, then ${k.heavy}. The last punch hits much harder.`, dummy: 'stand', done: (e) => e.who === 0 && e.mv === 'e1' && (e.k === 'hit' || e.k === 'counter') },
+  { title: 'Finish with something bigger', how: (k) => `${k.light}, ${k.light}, then ${k.heavy}${k.heavy === 'M2' ? ', the right mouse button' : ''}. The last punch hits much harder.`, dummy: 'stand', done: (e) => e.who === 0 && e.mv === 'e1' && (e.k === 'hit' || e.k === 'counter') },
   { title: 'Launch, then hit them in the air', how: (k) => `Hold ${k.duck} and press ${k.heavy}. While they're up, hit them again.`, dummy: 'stand', done: (e, s) => e.k === 'hit' && e.who === 0 && s.p[1].jug >= 2 },
+  { title: 'Make your own combo', how: (k) => `When a hit lands, any attack you haven't used yet can follow it. Mix ${k.light}, ${k.heavy}, ${k.kick} and ${k.special} until you've landed six in a row.`, dummy: 'stand', done: (e) => (e.k === 'hit' || e.k === 'counter') && e.who === 0 && (e.n ?? 0) >= 6 },
+  { title: 'Go up after them', how: (k) => `Launch them with ${k.duck} and ${k.heavy}, then press ${k.jump} as it lands and hit them in the air.`, dummy: 'stand', done: (e, s) => e.k === 'hit' && e.who === 0 && s.p[0].y > 0 && s.p[1].jug >= 2 },
+  { title: 'Abilities', how: (k, id) => `Press ${k.p1}, ${k.p2}, ${k.p3} and ${k.p4}: ${POWERS[id].map((w) => w.name).join(', ')}. Each one recharges after you use it, and all of them work in the middle of a combo.`, dummy: 'stand', need: 4, done: (e) => e.k === 'power' && e.who === 0 },
   { title: 'Block', how: (k) => `Hold ${k.guard} when they swing. Low kicks need ${k.guard} and ${k.duck} together.`, dummy: 'swing', done: (e) => e.k === 'block' && e.who === 1 },
+  { title: 'Aim your guard', how: (k) => `Hold ${k.guard}, then press ${k.F} for high, ${k.L} for left, ${k.R} for right or ${k.B} for low. They swing from your left here: meet it squarely and it costs you nothing.`, dummy: 'swing', done: (e) => e.k === 'block' && e.who === 1 && e.n === 1 },
   { title: 'Parry', how: (k) => `Tap ${k.guard} just before the punch lands. They're wide open afterwards: hit them.`, dummy: 'swing', done: (e) => e.k === 'parry' && e.who === 0 },
   { title: 'Duck under it', how: (k) => `Hold ${k.duck} as the punch comes. High punches go over your head.`, dummy: 'swing', done: (e, s) => e.k === 'whiff' && e.who === 1 && s.p[0].st === 'duck' },
+  { title: 'Jump', how: (k) => `Press ${k.jump}. Low kicks and grabs pass under you, and you can attack on the way down.`, dummy: 'stand', done: (e) => e.k === 'jump' && e.who === 0 },
   { title: 'Throw someone who only blocks', how: (k) => `Get close and press ${k.throw}. Blocking doesn't stop a throw.`, dummy: 'block', done: (e) => e.k === 'throw' && e.who === 0 },
   { title: 'Your special', how: (k, id) => `Press ${k.special}: ${moveOf(id, 's1').name}. Hold ${k.back} and press ${k.special} for ${moveOf(id, 's2').name}.`, dummy: 'jab', done: (e) => e.k === 'move' && e.who === 0 && (e.mv === 's1' || e.mv === 's2') },
   { title: 'Let the rage out', how: (k, id) => `Your bar is full. Press ${k.super} up close: ${moveOf(id, 'sup').name}.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'sup' },
@@ -56,16 +62,13 @@ const LESSONS: Lesson[] = [
 /** `onEscape` is told what Escape (or B on a controller) should do. */
 export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void) => void): () => void {
   const el = h('div', 'mercy-rule'), canvas = h('canvas', 'mr-view'), hud = new Hud(), audio = new Audio();
-  const set = load<Settings>('settings', { quality: -1, master: 0.8, sfx: 1, music: 0.55, shake: 1, blur: true, gore: true, fov: 64, level: 1 }, (k, v) => typeof v === 'number' && v >= LIMITS[k][0] && v <= LIMITS[k][1] && (Number.isInteger(v) || (k !== 'quality' && k !== 'level')));
+  const set = load<Settings>('settings', { quality: -1, master: 0.8, sfx: 1, music: 0.55, shake: 1, blur: true, gore: true, fov: 64, level: 1, look: 1 }, (k, v) => typeof v === 'number' && v >= LIMITS[k][0] && v <= LIMITS[k][1] && (Number.isInteger(v) || (k !== 'quality' && k !== 'level')));
   const save = load<Save>('save', { crowns: {}, trained: false, last: 'cormac' }, (_, v) => FIGHTERS.includes(v as FighterId));
   const task = h('div', 'mr-task mr-hide'), taskT = h('b'), taskP = h('span');
   task.append(taskT, taskP);
-  const pauseBtn = button('II', () => pause(), 'mr-pausebtn');
-  pauseBtn.className = 'mr-pausebtn'; pauseBtn.setAttribute('aria-label', 'Pause');
-  el.append(canvas, hud.root, task, pauseBtn);
+  el.append(canvas, hud.root, task);
   root.append(el);
   const input = new Input(el);
-  input.bindTouch(hud.touch);
   hud.root.classList.add('mr-hide');
 
   let world: World | null = null, dead = false, raf = 0, last = 0, acc = 0, fight: Fight | null = null, paused = false, screen: HTMLElement | null = null, back: (() => void) | null = null;
@@ -144,12 +147,13 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     api.setMenuNav(false);
     input.active = true;
     input.clear();
+    if (input.device === 'keys') input.grab();
   }
   function leaveFight() {
     hud.root.classList.add('mr-hide'); task.classList.add('mr-hide');
     el.classList.remove('fighting');
     api.setMenuNav(true);
-    input.active = false;
+    input.active = false; input.release();
     lesson = -1;
   }
   const pan = (who: number) => (fight && fight.me >= 0 ? (who === fight.me ? 0 : 0.0) : who ? 0.3 : -0.3);
@@ -183,16 +187,19 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   }
   let dummyBrain: Brain | null = null;
 
+  let wasMine = 0;
   function tick(f: Fight) {
     let ev: Ev[];
-    const mine = input.active && !paused ? input.read(pad) : 0;
+    const mine = input.active && !paused ? input.read(pad, world!.away) : 0, asked = mine & ~wasMine & POWER;
+    wasMine = mine;
+    if (asked && f.me >= 0 && f.state.phase === 'fight') for (let n = 0; n < 4; n++) if (asked & (B.p1 << n) && (f.state.p[f.me].cd[n] || f.state.p[f.me].dark)) { hud.deny(n); audio.play('tick', 0.5, 0, 0.6); }
     if (f.roll) { ev = f.roll.tick(mine); f.state = f.roll.state; f.prev = f.roll.prev; }
     else {
       f.prev = clone(f.state);
       const s = f.state, b = f.brains, a: [number, number] = [f.me === 0 ? mine : b[0] ? b[0].think(s, 0) : 0, b[1] ? b[1].think(s, 1) : f.mode === 'practice' ? dummyButtons(s) : 0];
       if (f.mode === 'practice') {
         s.clock = 99 * 60;
-        for (const p of s.p) { if (p.combo === 0 || p.hp < 60) p.hp = STATS[p.id].hp; if (lesson === LESSONS.length - 1 || lesson < 0) s.p[0].meter = SUPER; }
+        for (const p of s.p) { for (let n = 0; n < 4; n++) p.cd[n] = Math.min(p.cd[n], 120); if (p.combo === 0 || p.hp < 60) p.hp = STATS[p.id].hp; if (lesson === LESSONS.length - 1 || lesson < 0) s.p[0].meter = SUPER; }
       }
       ev = step(s, a, f.rules);
     }
@@ -222,15 +229,35 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
       case 'move': { const m = moveOf(id, e.mv!), hv = m.d >= 60 || m.limb.endsWith('f'); audio.play(hv ? 'whooshH' : 'whoosh', me ? 0.5 : 0.7, 0, big ? 0.8 : 1.05, Math.max(0, (m.hits?.[0] ?? m.s) - 7) / 60); if (hv && !m.throw) audio.voice(PITCH[id], 'throw'); if (big && (e.mv === 's2' || e.mv === 'h')) P('chain', 0.7); break; }
       case 'hit': case 'counter': { const m = e.mv ? moveOf(id, e.mv) : null; P(e.heavy ? 'heavy' : m?.v === 'M' || m?.v === 'L' ? 'body' : 'light', me ? 0.95 : 1.05, big ? 0.85 : id === 'nightjar' ? 1.1 : 1); if (e.heavy || Math.random() < 0.35) audio.voice(PITCH[oid], 'hurt'); if (m?.zap) P('zap', 0.7); if (e.heavy && Math.random() < 0.6) P(me ? 'cheer' : 'gasp', 0.35, 1, 0.12); if (!me && s.p[f.me]?.hp < STATS[oid].hp * 0.2) P('heart', 0.9, 1, 0.2); break; }
       case 'armor': P('blockH', 1, 0.8); break;
-      case 'block': P(e.heavy ? 'blockH' : 'block', 1); break;
+      case 'block': P(e.heavy ? 'blockH' : 'block', 1); if (e.n) P('parry', 0.35, 0.8); break;
       case 'parry': P('parry', 1); P('tech', 0.5); P('cheer', 0.4, 1.05, 0.1); break;
       case 'throw': P('tech', 0.9); audio.voice(PITCH[id], 'throw'); break;
       case 'tech': P('tech', 1); P('parry', 0.4, 0.8); break;
       case 'slam': P('slam', 1.1); audio.voice(PITCH[oid], 'hurt'); P('gasp', 0.5, 1, 0.1); break;
       case 'land': P('slam', 0.7, 1.15); P('splash', 0.7); break;
       case 'wall': P('cage', 1); break;
+      case 'jump': P('whoosh', 0.4, 0.85); P('splash', 0.3, 1.2); break;
       case 'step': P('splash', 0.35, 1.3); P('whoosh', 0.3); break;
       case 'launch': P('cheer', 0.5, 1.1, 0.1); break;
+      case 'cast': audio.voice(PITCH[id], 'throw'); break;
+      case 'power': {
+        const w = POWERS[id][+e.mv![1] - 1].kind;
+        if (w === 'arm') { P('summon', 0.9, big ? 0.7 : 1); P('cheer', 0.4, 1.1, 0.1); if (id === 'blackout') P('zap', 0.5, 1.2); }
+        else if (w === 'drain') { P('drain', 1); P('gasp', 0.5, 0.9, 0.2); }
+        else if (w === 'shot') P(id === 'blackout' ? 'zap' : 'whoosh', 0.8, id === 'blackout' ? 0.8 : 1.5);
+        else if (w === 'ring') { P('bell', 1.2, 0.5); P('slam', 0.6, 0.8); }
+        else if (w === 'light') P('summon', 0.7, 0.6);
+        else if (w === 'fire') P('fire', 1);
+        else if (w === 'drop') P('chain', 0.9, 0.7);
+        else if (w === 'mark') { P('flock', 0.6, 0.7); P('heart', 1); }
+        else if (w === 'dark') { P('zap', 0.9, 0.6); P('blink', 0.7, 0.7); }
+        else if (w === 'rise') P('flock', 1);
+        else if (w === 'steel') { P('cage', 0.6, 0.6); P('blockH', 0.8, 0.7); }
+        else P('blink', 0.8, 1.4);
+        break;
+      }
+      case 'burst': P('break', 0.8 + Math.min(0.4, (e.n ?? 1) * 0.05), 1.15); P('flock', 0.6); break;
+      case 'fizz': if (e.y === 0) { P('slam', 1.3, 0.65); P('chain', 1, 0.6); P('splash', 0.9, 0.8); } else P('tick', 0.6, 0.7); break;
       case 'zap': P('zap', 1); break;
       case 'blink': P('blink', e.n ? 0.8 : 0.5, e.n ? 1.2 : 1); break;
       case 'break': P('break', 1); break;
@@ -254,7 +281,8 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     last = now;
     const w = world!, f = fight;
     if (test.hold) return;
-    if (input.active) { pad = api.readPad(); if (pad?.pressed[BTN.Menu]) { if (paused) resume(); else pause(); } } else pad = null;
+    if (input.active) { pad = api.readPad(); if (pad?.pressed[BTN.Menu]) { if (paused) resume(); else pause(); } if (pad && input.active) { const s = (v: number) => Math.sign(v) * Math.abs(v) ** 1.6 * 3.8 * dt * set.look; w.lookBy(-s(pad.ry), -s(pad.rx)); } } else pad = null;
+    hud.loose = input.active && input.loose;
     if (!f) return;
     const stop = paused && !f.roll;
     if (!stop) {
@@ -301,6 +329,15 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   }
   const first = <T extends HTMLElement>(e: T): T => { e.dataset.autofocus = ''; return e; };
 
+  /** There's nothing to play this with on a phone or tablet alone. */
+  const equipped = () => matchMedia('(any-pointer: fine)').matches || input.typed || !!api.readPad();
+  function needs(then: () => void): boolean {
+    if (equipped()) return false;
+    show(h('div', 'mr-screen shade', h('div', 'mr-title', h('h2', '', 'Not on touch'), h('p', '', 'Mercy Rule needs a keyboard and mouse, or a controller. Connect one and press any button on it, or open this page on a computer.'), h('div', 'mr-list', first(button('Try again', () => { if (!needs(then)) then(); }, 'solid')), button('Back', title, 'small')))), title);
+    screen!.querySelector('h2')!.style.fontSize = 'clamp(48px, 9vw, 130px)';
+    return true;
+  }
+
   function title() {
     leaveFight();
     party?.leave(); party = null; ladder = null;
@@ -322,6 +359,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
 
   /** Choose a fighter, see them in the cage, read who they are. */
   function pick(mode: Mode, onPick?: (id: FighterId) => void) {
+    if (!onPick && needs(() => pick(mode))) return;
     let cur: FighterId = save.last, foe: FighterId | null = null, choosing: 'me' | 'foe' = 'me';
     const who = h('div', 'mr-who'), cards = h('div', 'mr-cards'), go = first(button('', () => next(), 'solid')), foot = h('div', 'mr-go'), head = h('p');
     const view = (id: FighterId) => {
@@ -393,11 +431,11 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   };
 
   function settings(onBack: () => void) {
-    const slide = (k: 'master' | 'sfx' | 'music' | 'shake' | 'fov', lo: number, hi: number, st: number, label: string) => { const i = h('input'); i.type = 'range'; i.min = String(lo); i.max = String(hi); i.step = String(st); i.value = String(set[k]); i.setAttribute('aria-label', label); i.addEventListener('input', () => { set[k] = +i.value; applySettings(); }); return [h('span', '', label), i]; };
+    const slide = (k: 'master' | 'sfx' | 'music' | 'shake' | 'fov' | 'look', lo: number, hi: number, st: number, label: string) => { const i = h('input'); i.type = 'range'; i.min = String(lo); i.max = String(hi); i.step = String(st); i.value = String(set[k]); i.setAttribute('aria-label', label); i.addEventListener('input', () => { set[k] = +i.value; applySettings(); }); return [h('span', '', label), i]; };
     show(h('div', 'mr-screen full', h('div', 'mr-panel', h('h2', '', 'Settings'), h('div', 'mr-set',
       h('span', '', 'Graphics'), seg([['Auto', -1], ...LEVELS.map((q, i) => [q.name, i] as [string, number])], set.quality, (v) => { set.quality = v; applySettings(); }),
       ...slide('master', 0, 1, 0.05, 'Volume'), ...slide('sfx', 0, 1, 0.05, 'Fight sounds'), ...slide('music', 0, 1, 0.05, 'Music'),
-      ...slide('fov', 52, 84, 2, 'Field of view'), ...slide('shake', 0, 1.4, 0.1, 'Camera shake'),
+      ...slide('look', 0.2, 3, 0.1, 'Look speed'), ...slide('fov', 52, 84, 2, 'Field of view'), ...slide('shake', 0, 1.4, 0.1, 'Camera shake'),
       h('span', '', 'Motion blur'), seg([['On', true], ['Off', false]], set.blur, (v) => { set.blur = v; applySettings(); }),
       h('span', '', 'Blood'), seg([['On', true], ['Off', false]], set.gore, (v) => { set.gore = v; applySettings(); })), first(button('Back', onBack)))), onBack);
   }
@@ -412,9 +450,9 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
       line('h', k('heavy')), line('ov', k('F'), k('heavy')), line('up', k('duck'), k('heavy')), line('k', k('kick')), line('low', k('duck'), k('light')), line('thr', k('throw')), line('s1', k('special')), line('s2', k('B'), k('special')), line('sup', k('super')));
     const b = BIOS[id];
     show(h('div', 'mr-screen full', h('div', 'mr-panel', h('h2', '', 'Controls'), h('div', 'mr-cols',
-      row('Move', k('F'), k('L'), k('B'), k('R')), row('Light punch', k('light'), ...(input.device === 'keys' ? ['or left click'] : [])), row('Heavy punch', k('heavy'), ...(input.device === 'keys' ? ['or right click'] : [])), row('Kick', k('kick')), row('Throw, or break a throw', k('throw')), row('Block (hold)', k('guard')), row('Parry (tap just before a hit)', k('guard')), row('Duck', k('duck')), row('Dash', k('dash')), row('Special', k('special')), row('Rage move (full bar)', k('super')), row('Breaker (half bar, while being hit)', k('guard'))),
+      row('Move', k('F'), k('L'), k('B'), k('R')), row('Look around', input.device === 'keys' ? 'Mouse' : 'Right stick'), row('Light punch', k('light'), ...(input.device === 'keys' ? ['left click'] : [])), row('Heavy punch', k('heavy'), ...(input.device === 'keys' ? ['right click'] : [])), row('Kick', k('kick')), row('Throw, or break a throw', k('throw')), row('Block (hold)', k('guard')), row('Aim the block', k('guard'), 'and', k('F'), 'high', k('L'), 'left', k('R'), 'right', k('B'), 'low'), row('Parry (tap just before a hit)', k('guard')), row('Duck', k('duck')), row('Jump', k('jump')), row('Abilities', k('p1'), k('p2'), k('p3'), k('p4')), row('Low attack', k('duck'), 'and', k('light')), row('High attack', k('F'), 'and', k('heavy')), row('Dash', k('dash')), row('Special', k('special')), row('Rage move (full bar)', k('super')), row('Breaker (half bar, while being hit)', k('guard'))),
       h('h2', '', b.alias), h('div', 'mr-seg', ...FIGHTERS.map((f) => { const x = h('button', f === id ? 'on' : '', BIOS[f].alias); x.type = 'button'; x.addEventListener('click', () => moves(f, onBack)); return x; })),
-      h('p', '', `${b.trait}.`), table, h('p', '', 'A hit can always be cut short into a bigger move: light into kick, kick into heavy, heavy into special.'), first(button('Back', onBack)))), onBack);
+      h('p', '', `${b.trait}.`), h('div', 'mr-powers', ...POWERS[id].map((w, n) => h('div', '', h('div', 'mr-slot', icon(id, n)), h('div', '', h('b', '', w.name, k(`p${n + 1}`)), h('p', '', w.tell), h('small', '', `Ready again after ${w.cd / 60} seconds`))))), table, h('p', '', 'Combos: when a hit lands, any attack you haven’t used yet can follow it, in any order. Press jump after a hit to go up after them and every attack is fresh again. You can tap a couple of moves ahead.'), first(button('Back', onBack)))), onBack);
   }
 
   // ------------------------------------------------------------------ ladder
@@ -467,16 +505,20 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     if (n === LESSONS.length - 1) fight.state.p[0].meter = SUPER;
     taskT.textContent = l.title; taskP.textContent = l.how(LABEL[input.device], fight.ids[0]);
   }
-  input.onDevice = (d: Device) => { hud.setDevice(d); el.classList.toggle('touching', d === 'touch'); if (lesson >= 0 && fight) taskP.textContent = LESSONS[lesson].how(LABEL[d], fight.ids[0]); };
+  input.onDevice = (d: Device) => { hud.setDevice(d); if (lesson >= 0 && fight) taskP.textContent = LESSONS[lesson].how(LABEL[d], fight.ids[0]); };
   input.onDevice(input.device);
   input.onAny = () => audio.start();
+  input.onLook = (dx, dy) => { if (!paused) world?.lookBy(-dy * 0.0022 * set.look, -dx * 0.0022 * set.look); };
+  // Escape hands the mouse back without telling the page a key was pressed, so that's the pause button. (Some browsers do both.)
+  let freed = -1e9;
+  input.onFreed = () => { freed = performance.now(); pause(); };
 
   // ------------------------------------------------------------------ pause
   function pause() {
     const f = fight;
     if (!f || !input.active || f.over || paused) return;
     paused = true;
-    input.active = false; input.clear();
+    input.active = false; input.clear(); input.release();
     api.setMenuNav(true);
     el.classList.remove('fighting');
     const re = () => screenPause(f);
@@ -498,12 +540,13 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   }
 
   // ------------------------------------------------------------------ online
-  type Msg = { t: 'pick'; id: FighterId } | { t: 'go'; ids: [FighterId, FighterId] } | { t: 'ready' } | { t: 'start' } | { t: 'again' } | { t: 'r'; m: Wire };
+  type Msg = { t: 'pick'; id: FighterId; v?: number } | { t: 'go'; ids: [FighterId, FighterId] } | { t: 'ready' } | { t: 'start' } | { t: 'again' } | { t: 'old' } | { t: 'r'; m: Wire };
   let picks: (FighterId | null)[] = [null, null], ready = [false, false], wantAgain = [false, false], pending: { ids: [FighterId, FighterId]; loader: ReturnType<typeof loader> } | null = null, early: Wire[] = [], offs: (() => void)[] = [];
   const other = () => party?.members.find((m) => m.id !== party!.id);
   const isId = (x: unknown): x is FighterId => typeof x === 'string' && (FIGHTERS as string[]).includes(x);
 
   function lobby() {
+    if (needs(lobby)) return;
     const err = h('p', 'mr-err'), code = h('input', 'mr-field'), rooms = h('div', 'mr-list');
     code.maxLength = 4; code.autocomplete = 'off'; code.spellcheck = false; code.setAttribute('aria-label', 'Room code'); code.placeholder = 'CODE';
     const attempt = async (p: Promise<Party>) => { err.textContent = 'Connecting'; try { const x = await p; if (dead) { x.leave(); return; } joined(x); } catch (e) { err.textContent = e instanceof Error ? e.message : 'Could not connect. Try again.'; } };
@@ -545,7 +588,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
     picks = [null, null]; ready = [false, false]; wantAgain = [false, false]; early = []; pending = null;
     pick('online', (id) => {
       picks[mySide()] = id;
-      party?.send({ t: 'pick', id });
+      party?.send({ t: 'pick', id, v: RULES_VERSION });
       show(h('div', 'mr-screen shade', h('div', 'mr-title', h('h2', '', BIOS[id].alias), h('p', '', `Waiting for ${other()?.name ?? 'the other player'} to choose.`), h('div', 'mr-list', first(button('Leave the room', lobbyQuit, 'small'))))), lobbyQuit);
       go();
     });
@@ -581,6 +624,10 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   }
   function heard(d: Msg) {
     if (!d || typeof d !== 'object') return;
+    const old = d.t === 'pick' && d.v !== RULES_VERSION;
+    // Whoever notices tells the other, so both know why.
+    if (old) party?.send({ t: 'old' });
+    if (old || d.t === 'old') { gone('One of you has an older version of the game open. Both reload the page, then try again.'); return; }
     if (d.t === 'pick' && isId(d.id)) { picks[1 - mySide()] = d.id; go(); }
     if (d.t === 'go' && !party!.isHost && Array.isArray(d.ids) && d.ids.length === 2 && d.ids.every(isId)) void prepare(d.ids);
     if (d.t === 'ready') { ready[1 - mySide()] = true; launch(); }
@@ -600,7 +647,7 @@ export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void)
   function lobbyQuit() { paired = false; token++; pending?.loader.done(); pending = null; offs.forEach((f) => f()); offs = []; party?.leave(); party = null; paused = false; fight = null; title(); }
 
   // ------------------------------------------------------------------ Escape
-  onEscape(() => { if (input.active) pause(); else if (back) back(); else api.exit(); });
+  onEscape(() => { if (performance.now() - freed < 250) return; if (input.active) pause(); else if (back) back(); else api.exit(); });
 
   // For checking the game by script: hold the loop, then play many steps and draw only the last.
   const run = (n: number, bits?: number | ((i: number) => number), until?: string) => {
