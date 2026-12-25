@@ -49,7 +49,8 @@ export class Audio {
   start() {
     this.wanted = true;
     if (!this.made || this.gone) return;
-    if (this.ctx) { if (this.ctx.state === 'suspended') void this.ctx.resume(); return; }
+    // (iPhones have a third state, 'interrupted', after a call or the lock screen.)
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
     let c: AudioContext;
     try { c = new AudioContext({ latencyHint: 'interactive' }); } catch { return; }
     this.ctx = c;
@@ -78,7 +79,7 @@ export class Audio {
     if (!this.ctx) return;
     this.master.gain.value = this.vol.master ** 1.6; this.sfx.gain.value = this.vol.sfx ** 1.6; this.music.gain.value = this.vol.music ** 1.6 * 0.8;
   }
-  suspend(on: boolean) { if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume()); }
+  suspend(on: boolean) { if (this.ctx) (on ? this.ctx.suspend() : this.ctx.resume()).catch(() => {}); }
 
   /** How excited the crowd is and how hard the music pushes, both 0 to 1. */
   mood(hype: number, energy: number) {
@@ -119,7 +120,7 @@ export class Audio {
 
   dispose() {
     this.gone = true;
-    void this.ctx?.close();
+    this.ctx?.close().catch(() => {});
     this.ctx = null;
   }
 

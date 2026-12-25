@@ -274,7 +274,7 @@ def build(B, who, g, out, N):
             sh, el, _ = limbs(B, k); D = (el - sh) / np.linalg.norm(el - sh); path = [around(K, sh, D, .105 + .0 * i, 40, .0045)[i % 40] + D * (.012 * i / 40) for i in range(81)]; K.tube(np.array(path), .0055, 'armband_' + k, 'cord', 7, tile=.03)
             tail = [path[0] + np.array([0, -.012 * i, .002 * i]) for i in range(8)]; K.tube(np.array(tail), .004, 'armband_tail_' + k, 'cord', 6, W=B.SW[K.nearest(path[0][None])[0]], tile=.03)
         # hair: pulled back hard into a braid
-        hl = hairline(B, .060, .016); knot = B.pos[B.names.index('braid_0')]; p, n = scatter(B, smooth(-.002, .003, hl) * (B.reg['ear'] < .3), 1500, 2)
+        hl = hairline(B, .060, .016); knot = B.pos[B.names.index('braid_0')]; p, n = scatter(B, smooth(-.002, .003, hl) * (B.reg['pinna'] < .5), 1500, 2)
         K_flow = lambda q, t: (knot - q) - (lambda m: m * ((knot - q) * m).sum(1, keepdims=True))((q - [0, B.eyeL[1] + .03, B.earL[2]]) / np.linalg.norm(q - [0, B.eyeL[1] + .03, B.earL[2]], axis=1, keepdims=True)) * .75
         L = np.linalg.norm(p - knot, axis=1); strands(K, p, n, K_flow, np.clip(L * 1.12, .01, .24), .015, .0045, 8, 3, .85, cols=(0, 0, 1)); 
         fl = (np.abs(p[:, 0]) > .045) & (p[:, 2] > B.earL[2] + .02); strands(K, p[fl][:26], n[fl][:26], lambda q, t: np.array([[0, -1., .15]]) + np.stack([np.sign(q[:, 0]) * .25, q[:, 0] * 0, q[:, 0] * 0], 1), .09, .004, .003, 8, 5, .4, name='hair_loose', cols=(3,), wav=.25)
@@ -305,7 +305,7 @@ def build(B, who, g, out, N):
         path = np.array(path); s_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]; bs = np.arange(0, s_[-1], .0082); bp = np.stack([np.interp(bs, s_, path[:, i]) for i in range(3)], 1); HW = K.bone(('hand_l', 1)); K.solid('beads', 'bead', [ball(p, .0040 if i % 11 else .0056) + (HW,) for i, p in enumerate(bp)]); K.tube(bp, .0009, 'bead_cord', 'cord', 4, W=HW)
         ac = J['index_01_l'][0] - J['pinky_01_l'][0]; ac -= al * (ac @ al); ac /= np.linalg.norm(ac); up = np.cross(al, ac); c = wr + al * L * .30 + up * ((K.cast(wr + al * L * .30, up) or .02) + .004); K.solid('cross', 'steel', [box(c, al * .021, ac * .0030, up * .0019) + (HW,), box(c + al * .006, ac * .0125, al * .0030, up * .0019) + (HW,)])
         # swept back grey hair and a full beard
-        hl = hairline(B, .064, .018, .006); p, n = scatter(B, smooth(.0, .012, hl) * (B.reg['ear'] < .3), 2300, 4); strands(K, p, n, lambda q, t: np.stack([q[:, 0] * 1.5, -.25 - .55 * smooth(B.earL[2] + .02, B.earL[2] - .08, q[:, 2]) - .5 * smooth(.05, .075, np.abs(q[:, 0])), -1 + 0 * q[:, 0]], 1), .062, .010, .011, 7, 5, .30, cols=(0, 1, 1, 2), droop=.10, shade=(.5, 1.))
+        hl = hairline(B, .064, .018, .006); p, n = scatter(B, smooth(.0, .012, hl) * (B.reg['pinna'] < .5), 2300, 4); strands(K, p, n, lambda q, t: np.stack([q[:, 0] * 1.5, -.25 - .55 * smooth(B.earL[2] + .02, B.earL[2] - .08, q[:, 2]) - .5 * smooth(.05, .075, np.abs(q[:, 0])), -1 + 0 * q[:, 0]], 1), .062, .010, .011, 7, 5, .30, cols=(0, 1, 1, 2), droop=.10, shade=(.5, 1.))
         jw, mu, ch = beard_mask(B); p, n = scatter(B, jw, 1900, 6); le = .012 + .030 * smooth(.055, .0, np.linalg.norm((p - [0, ch, B.mouth[2]]) * [1, 1, .6], axis=1)); strands(K, p, n, lambda q, t: np.stack([-q[:, 0] * 2.2, -1 + 0 * q[:, 0], .30 - .2 * t + 0 * q[:, 0]], 1), le, .0075, -.0025, 5, 7, .30, 'beard', (1, 2, 2), True, shade=(.55, 1.05), wav=.18)
         p, n = scatter(B, mu, 420, 8); strands(K, p, n, lambda q, t: np.stack([np.sign(q[:, 0]) * (.5 + np.abs(q[:, 0]) * 30), -1 + 0 * q[:, 0], .25 + 0 * q[:, 0]], 1), .017, .0055, -.002, 4, 9, .4, 'moustache', (1, 2), True, shade=(.6, 1.05))
     if who == 'anvil':
@@ -353,7 +353,7 @@ def build(B, who, g, out, N):
         for _ in range(70): P = np.where(bd[:, None], P, P * .5 + (A_ @ P) * .5)
         P = K.push(P + normals(P, Q) * .003, .0035); P += normals(P, Q) * (.0045 * smooth(.030, .022, np.abs(P[:, 0])) * smooth(chin, chin + .012, P[:, 1]) * smooth(nt[1] + .008, nt[1] - .004, P[:, 1]))[:, None]; r = K.rect(2); th = np.arctan2(P[:, 0], P[:, 2] - B.earL[2] + .02); st = np.stack([(P[:, 1] - P[:, 1].min()) / np.ptp(P[:, 1]), (th - th.min()) / np.ptp(th)], 1); uv = np.stack([r[0] + st[:, 1] * (r[2] - r[0]), r[1] + st[:, 0] * (r[3] - r[1])], 1)[Q]
         K.parts.append(dict(name='mask', P=P, Q=Q, uv=uv, W=np.tile(K.bone(('head', 1)), (len(P), 1)), mat='mask', st=st, border=bd))
-        hl = hairline(B, .058, .050, .012); p, n = scatter(B, smooth(.0, .006, hl) * (B.reg['ear'] < .3), 1500, 4); strands(K, p, n, lambda q, t: np.stack([-.8 + 0 * q[:, 0] - q[:, 0] * 3, .15 - .9 * t + 0 * q[:, 0], .55 + (q[:, 2] - B.earL[2]) * 4], 1), .085, .012, .020, 7, 5, .22, cols=(0, 1, 1, 2), droop=.28, shade=(.32, 1.05), wav=.12)
+        hl = hairline(B, .058, .050, .012); p, n = scatter(B, smooth(.0, .006, hl) * (B.reg['pinna'] < .5), 1500, 4); strands(K, p, n, lambda q, t: np.stack([-.8 + 0 * q[:, 0] - q[:, 0] * 3, .15 - .9 * t + 0 * q[:, 0], .55 + (q[:, 2] - B.earL[2]) * 4], 1), .085, .012, .020, 7, 5, .22, cols=(0, 1, 1, 2), droop=.28, shade=(.32, 1.05), wav=.12)
     finish(K, who, g, out, N); B.hide = K.hide
 
 

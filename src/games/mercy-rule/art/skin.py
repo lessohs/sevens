@@ -33,6 +33,8 @@ class Body:
         s.eyeL = V[np.unique(base.F[base.faces('helper-l-eye')])].mean(0) / 10; s.eyeR = V[np.unique(base.F[base.faces('helper-r-eye')])].mean(0) / 10
         s.eye_r = np.linalg.norm(V[np.unique(base.F[base.faces('helper-l-eye')])] / 10 - s.eyeL, axis=1).max()
         s.earL = cen('ears/l-ear-scale-incr'); s.browL = cen(u + 'eyebrows-left-up')
+        # the ear itself, for keeping hair off it ('ear' is far wider: it fades out over half the side of the head)
+        s.reg['pinna'] = smooth(1.25, 1., np.hypot((s.P[:, 1] - s.earL[1] + .004) / .031, (s.P[:, 2] - s.earL[2] + .007) / .019)) * (np.abs(s.P[:, 0]) > .045)
         head = s.W[:, base.bones.index('head')] > .5; s.top = s.P[head][:, 1].max()
         # which texture each quad goes to
         isl = islands(FT); c = np.array([base.VT[FT[isl == i]].reshape(-1, 2).mean(0) for i in range(isl.max() + 1)]); n = np.bincount(isl)
@@ -158,13 +160,13 @@ def head(B, who, N):
     jaw = smooth(m[1] + .028, m[1] + .006, y - np.clip(ax - .035, 0, 1) * 1.15) * smooth(chin_y - .045, chin_y - .012, y) * smooth(B.earL[2] - .022, B.earL[2] + .006, z) * (1 - smooth(.15, .4, lip))
     must = smooth(nt[1] - .006, nt[1] - .013, y) * smooth(.034, .026, ax) * face * (y > m[1]) * (1 - smooth(.15, .4, lip)); beard = np.clip(jaw + must, 0, 1)
     side_y = np.interp(z, [B.earL[2] - .09, B.earL[2], B.earL[2] + .045, m[2]], [B.earL[1] - .035, B.earL[1] + .01, eye[1] + .012, eye[1] + .058])
-    scalp = smooth(0, .010, y - side_y + fbm(P, 160, 2, 40) * .006) * (1 - c.a['ear'] * 1.2).clip(0, 1); dots = cells(P, 1100, 41)[:, 0]
+    scalp = smooth(0, .010, y - side_y + fbm(P, 160, 2, 40) * .006) * (1 - c.a['pinna']); dots = cells(P, 1100, 41)[:, 0]
     if who == 'anvil':
         k = np.clip(beard * 1.0, 0, 1); c.mix((.010, .007, .006), k * .82 * (.75 + .25 * smooth(.6, .2, dots))); c.h += k * vnoise(P, 1800, 43) * .0004; c.rough += k * .2
         c.mix(base * .55, scalp * .55 * smooth(.45, .15, dots)); c.rough -= smooth(eye[1] + .05, B.top, y) * .10
         c.b -= k * .7
     if who == 'cormac':
-        c.mix((.24, .20, .175), beard * (.35 + .35 * smooth(.5, .15, dots))); c.mix((.16, .13, .115), scalp * (.55 + .25 * smooth(.5, .2, dots)))
+        c.mix((.24, .20, .175), beard * (.35 + .35 * smooth(.5, .15, dots))); c.mix((.15, .125, .108), scalp * (.8 + .12 * smooth(.5, .2, dots)))
         # brow lines, crow's feet, broken veins
         fh = smooth(eye[1] + .030, eye[1] + .040, y) * smooth(eye[1] + .078, eye[1] + .060, y) * smooth(.058, .035, ax) * face
         ln = np.sin((y + fbm(P, 24, 3, 44) * .011 + ax * ax * 1.4) * 2 * np.pi / .0105); c.h -= smooth(.62, 1, ln) * fh * .00055 * (.6 + .5 * fbm(P, 45, 2, 48)); c.tint((.8, .62, .56), smooth(.6, 1, ln) * fh * .4)
@@ -179,7 +181,7 @@ def head(B, who, N):
         scar(c, [(.046, m[1] + .008, m[2] - .02), (.030, m[1] - .010, m[2])], .0024, (.60, .36, .27), .0006)
         f = cells(P, 260, 47); c.mix(base * [.6, .48, .4], smooth(.30, .12, f[:, 0]) * (f[:, 2] > .6) * np.clip(c.a['cheek'] + c.a['nose'], 0, 1) * .5)
     if who == 'blackout':
-        c.mix((.06, .05, .047), scalp * (.45 + .4 * smooth(.5, .15, dots))); c.mix(base * .5, beard * .30 * smooth(.42, .15, dots))
+        c.mix((.10, .098, .096), scalp * (.8 + .12 * smooth(.5, .15, dots))); c.mix(base * .5, beard * .30 * smooth(.42, .15, dots))
     if who == 'anvil':
         e = B.eyeL; kel = (.21, .115, .08)
         scar(c, [(e[0] - .010, e[1] + .052, e[2] + .02), (e[0] - .002, e[1] + .022, e[2] + .02), (e[0] + .002, e[1] - .020, e[2] + .015), (e[0] + .012, e[1] - .052, e[2])], .0055, kel, .0014)

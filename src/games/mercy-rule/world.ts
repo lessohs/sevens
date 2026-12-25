@@ -12,7 +12,7 @@ import { type Ev, moveOf, type State } from './sim.ts';
 import { loadStage, type Stage } from './stage.ts';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion(), M = new THREE.Matrix4();
+const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 
 /** How much the eyes ride along with the recorded head (position, then turning) in each state. */
@@ -47,6 +47,11 @@ export class World {
   private dark = 1;
   private aim = new THREE.Vector3(0, 1.4, 0);
   private eyeP = new THREE.Vector3();
+  private eyeWas = new THREE.Vector3();
+  private rootWas = new THREE.Vector3();
+  private lookQ = new THREE.Quaternion();
+  private slip = new THREE.Vector3();
+  private head = new THREE.Euler(0, 0, 0, 'YXZ');
   private ride = [0.35, 0];
   private fovNow = 64;
   private lastSt = '';
@@ -121,7 +126,7 @@ export class World {
   /** What happened in the rules this step: sparks, shakes, cuts. */
   event(e: Ev, s: State) {
     const { fx, me } = this, p = s.p, a = this.actors[e.who], o = this.actors[1 - e.who];
-    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.fade(); this.shot = null; } return; }
+    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.fade(); this.shot = null; this.lastSt = ''; } return; }
     const mine = e.who === me, dir = A.set(p[e.who].fx, 0.12, p[e.who].fz).clone();
     const m = e.mv ? moveOf(p[e.who].id, e.mv) : null, at = o.mark(m?.v ?? 'H', a.chest, new THREE.Vector3());
     switch (e.k) {
@@ -177,7 +182,7 @@ export class World {
         fx.light(a.tip.lh, 0x46c8ff, 20, 0.3);
         break;
       }
-      case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); } break;
+      case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); this.lastSt = ''; } break;
       case 'super': this.drama = 1; this.hype = 1; this.setShot('face', e.who); break;
       case 'finish': this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
       case 'finished': case 'ko': this.hype = 1; this.shock = 1; this.drama = 0.8; this.flash = 0.16; if (e.k === 'finished' || me < 0) this.setShot('side', e.who); break;
@@ -201,7 +206,7 @@ export class World {
     else if (this.shot?.kind === 'show') { this.setShot(null); this.fade(); }
     if (s.phase === 'ko' && s.winner >= 0 && s.t > (me === s.winner || me < 0 ? 62 : 96) && this.shot?.kind !== 'win') this.setShot('win', s.winner);
     if (s.phase === 'over' && this.shot?.kind !== 'win' && this.shot?.kind !== 'pose') this.setShot('win', Math.max(0, s.winner));
-    const fp = me >= 0 && !this.shot;
+    const fp = me >= 0 && !this.shot && actors.length > 1;
 
     actors.forEach((ac, i) => {
       const o = actors[1 - i], see = o ? (this.shot?.kind === 'win' || this.shot?.kind === 'show' || this.shot?.kind === 'pose' ? this.cam.position : 1 - i === me && fp ? this.eyeP : o.eye) : this.cam.position;
@@ -237,7 +242,17 @@ export class World {
       // Big moves throw the head a long way; the eyes may lag behind it, but never far enough to end up in your own chest.
       const lag = B.copy(eye).sub(ac.eye), far = lag.length();
       if (far > 0.1) eye.copy(ac.eye).addScaledVector(lag, (0.1 + (far - 0.1) * 0.2) / far);
-      this.outside(eye, op);
+      // A sudden change of pose moves the head in one frame; the eyes catch up over the next few.
+      const cut = this.lastSt === '';
+      if (cut) this.slip.set(0, 0, 0);
+      else {
+        const jump = B.copy(eye).sub(this.eyeWas).sub(D.set(q.x - this.rootWas.x, 0, q.z - this.rootWas.z)), n = jump.length();
+        if (n > 0.07) this.slip.addScaledVector(jump, -(n - 0.07) / n);
+        this.slip.multiplyScalar(Math.exp(-13 * dt)).clampLength(0, 0.9);
+      }
+      this.eyeWas.copy(eye); this.rootWas.set(q.x, 0, q.z);
+      eye.add(this.slip);
+      this.outside(eye, op, q);
       const br = Math.sin(this.time * 2.2) * 0.004;
       eye.y += br;
       // Look at them: mostly the face and chest, following a body that goes down.
@@ -246,10 +261,26 @@ export class World {
       if (this.lastSt === '') this.aim.copy(want);
       this.aim.lerp(want, 1 - Math.exp(-dt * 13));
       this.lastSt = p.st;
-      M.lookAt(eye, this.aim, UP);
-      Q1.setFromRotationMatrix(M);
+      // Turning the head takes a moment, even when they're suddenly behind you.
+      const to = B.copy(this.aim).sub(eye), yaw = Math.atan2(-to.x, -to.z), pitch = Math.atan2(to.y, Math.hypot(to.x, to.z)), most = 15 * dt, off = Math.atan2(Math.sin(yaw - this.head.y), Math.cos(yaw - this.head.y));
+      this.head.y = cut ? yaw : this.head.y + clamp(off, -most, most);
+      // A neck only goes so far: past that you'd be looking at your own back.
+      const front = ac.facing + Math.PI, neck = Math.atan2(Math.sin(this.head.y - front), Math.cos(this.head.y - front));
+      this.head.y = front + clamp(neck, -1.05, 1.05);
+      this.head.x = cut ? pitch : this.head.x + clamp(pitch - this.head.x, -most, most);
+      // Looking down bends the neck: the eyes come forward over the chest, and nobody stares straight at their own collar.
+      this.head.x = Math.max(this.head.x, p.st === 'thrown' ? -1.2 : -0.82);
+      const bow = Math.max(0, -Math.sin(this.head.x) - 0.18);
+      eye.x += q.fx * bow * 0.3; eye.z += q.fz * bow * 0.3; eye.y -= bow * 0.05;
+      this.outside(eye, op, q);
+      Q1.setFromEuler(this.head);
       Q2.copy(ac.headQ).multiply(FLIP);
+      Q3.copy(Q1);
       Q1.slerp(Q2, rr);
+      // Being thrown spins your head about, but whoever is doing it stays in sight.
+      const most2 = p.st === 'air' || p.st === 'thrown' ? 0.24 : 0.7, turned = Q1.angleTo(Q3);
+      if (turned > most2) Q1.rotateTowards(Q3, turned - most2);
+      if (cut) this.lookQ.copy(Q1); else Q1.copy(this.lookQ.rotateTowards(Q1, 20 * dt));
       const side = (this.velSide(prev, s, me)) * 0.012;
       Q3.setFromEuler(E.set(this.kick.x * 0.32, this.kick.y * 0.32, this.kick.z * 0.32 - side));
       cam.quaternion.copy(Q1).multiply(Q3);
@@ -263,7 +294,7 @@ export class World {
     cam.fov = this.fovNow;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    if (fp) actors[me].clear(cam, P[me].st === 'atk');
+    if (fp) actors[me].clear(cam, ['atk', 'thr', 'air', 'thrown'].includes(P[me].st));
 
     // ---- mood
     const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
@@ -281,12 +312,17 @@ export class World {
 
   private velSide(a: State, b: State, i: number) { const p = a.p[i], q = b.p[i]; return ((q.x - p.x) * -q.fz + (q.z - p.z) * q.fx) * 60; }
   /** Keeps the camera out of their body when the two of you are tangled up. */
-  private outside(p: THREE.Vector3, o: Actor) {
-    const lo = A.setFromMatrixPosition(o.model.bones.pelvis.matrixWorld), ax = D.copy(o.headAt).sub(lo), k = clamp(B.copy(p).sub(lo).dot(ax) / Math.max(ax.lengthSq(), 1e-4), 0, 1.15);
-    const away = B.copy(p).sub(lo.addScaledVector(ax, k)), d = away.length(), r = 0.36 * o.scale;
-    if (d > r) return;
-    if (d < 0.02) away.set(0, 1, 0);
-    p.addScaledVector(away.normalize(), r - d);
+  private outside(p: THREE.Vector3, o: Actor, q: { fx: number; fz: number }) {
+    const lo = A.setFromMatrixPosition(o.model.bones.pelvis.matrixWorld), ax = D.copy(o.headAt).sub(lo), n = Math.max(ax.lengthSq(), 1e-4), r = 0.36 * o.scale;
+    for (let i = 0; i < 4; i++) {
+      const away = B.copy(p).sub(lo).addScaledVector(ax, -clamp(B.dot(ax) / n, 0, 1.15)), d = away.length();
+      if (d > r - 0.005) return;
+      // Never backwards, or you'd be looking at the back of your own neck: up and over instead.
+      const back = Math.min(0, away.x * q.fx + away.z * q.fz);
+      if (d < 0.02) away.set(0, 1, 0); else away.set(away.x - q.fx * back, Math.max(away.y, 0) - back, away.z - q.fz * back);
+      if (away.lengthSq() < 1e-6) away.set(0, 1, 0);
+      p.addScaledVector(away.normalize(), r - d);
+    }
   }
   /** Keeps the camera inside the fence. */
   private fence(p: THREE.Vector3, r = 4.5) {
@@ -348,6 +384,14 @@ export class World {
   }
 
   dispose() {
+    // Pictures shared by every visit (three.js keeps one of its own) remember who drew them, which would keep this whole game in memory.
+    this.stage.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const x of Array.isArray(m) ? m : m ? [m] : []) {
+        const u = (this.renderer.properties.get(x) as { uniforms?: Record<string, { value: unknown }> }).uniforms;
+        for (const v of Object.values(u ?? {})) if (v?.value instanceof THREE.Texture) v.value.dispose();
+      }
+    });
     for (const a of this.cache.values()) void a.then((x) => x.dispose()).catch(() => {});
     this.fx.dispose();
     this.post.dispose();

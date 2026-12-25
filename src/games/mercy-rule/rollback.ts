@@ -12,8 +12,8 @@ export const AHEAD = 12;
 const KEEP = 240;
 
 export type Wire =
-  /** Buttons: changes as [frame, buttons], known up to frame `n`; `f` is where the sender's fight is now. */
-  | { k: 'i'; c: [number, number][]; n: number; f: number }
+  /** Buttons: changes as [frame, buttons], known up to frame `n`; `f` is where the sender's fight is now, `g` how far ahead of us it looks from there. */
+  | { k: 'i'; c: [number, number][]; n: number; f: number; g?: number }
   /** A fingerprint of frame `f`, to notice if the two ever disagree. */
   | { k: 'h'; f: number; h: number }
   /** The host's whole fight at frame `f`, to agree again. */
@@ -40,6 +40,9 @@ export class Rollback {
   private through: number;
   private gap = 0;
   private theirF = 0;
+  /** How far ahead each side thinks it is. News takes time to arrive, so both always feel ahead: only the difference counts. */
+  private lead = 0;
+  private theirLead = 0;
   private skip = 0;
   private played = new Map<string, number>();
   private hashes = new Map<number, number>();
@@ -62,7 +65,7 @@ export class Rollback {
     const out: Ev[] = [];
     if (this.dirty < Infinity) this.replay(out);
     // Too far ahead of them: wait a tick now and then, so neither side does all the guessing.
-    this.gap += ((this.f - this.theirF) / 2 - this.gap) * 0.05;
+    this.gap += ((this.lead - this.theirLead) / 2 - this.gap) * 0.05;
     if (this.f - this.known >= AHEAD) { this.flush(true); return out; }
     if (this.gap > 1 && ++this.skip >= 12) { this.skip = 0; this.flush(); return out; }
     const at = this.f + DELAY + 1;
@@ -90,6 +93,8 @@ export class Rollback {
       }
       this.known = Math.max(this.known, m.n);
       this.theirF = m.f;
+      this.lead += (this.f - this.theirF - this.lead) * 0.2;
+      if (typeof m.g === 'number' && Number.isFinite(m.g)) this.theirLead = m.g;
       return;
     }
     if (m.k === 'h') { this.hashes.set(m.f, m.h); return; }
@@ -103,7 +108,7 @@ export class Rollback {
 
   private flush(force = false) {
     if (this.changes.length ? this.f - this.sentAt >= 2 || force : this.f - this.sentAt >= 5 || (force && this.through > this.f)) {
-      this.send({ k: 'i', c: this.changes, n: this.through, f: this.f });
+      this.send({ k: 'i', c: this.changes, n: this.through, f: this.f, g: Math.round(this.lead * 10) / 10 });
       this.changes = [];
       this.sentAt = this.f;
       if (force) this.sentAt = this.f;

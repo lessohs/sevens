@@ -19,7 +19,17 @@ const face = (id: FighterId) => portraits[`./assets/portraits/${id}.webp`] ?? ''
 
 interface Settings { quality: number; master: number; sfx: number; music: number; shake: number; blur: boolean; gore: boolean; fov: number; level: number }
 interface Save { crowns: Partial<Record<FighterId, number>>; trained: boolean; last: FighterId }
-const load = <T extends object>(k: string, d: T): T => { try { return { ...d, ...(JSON.parse(localStorage.getItem(`mercy-rule:${k}`) ?? '{}') as Partial<T>) }; } catch { return d; } };
+/** What was saved, keeping only what still makes sense: anything missing or damaged falls back to the default. */
+const load = <T extends object>(k: string, d: T, ok: (k: string, v: number | string) => boolean): T => {
+  const out = { ...d } as Record<string, unknown>;
+  try {
+    const got = JSON.parse(localStorage.getItem(`mercy-rule:${k}`) ?? '{}') as Record<string, unknown> | null;
+    for (const [n, v] of Object.entries(got ?? {})) if (n in d && v !== null && typeof v === typeof out[n] && ((typeof v !== 'number' && typeof v !== 'string') || ok(n, v))) out[n] = v;
+  } catch { /* storage blocked, or not ours: start afresh */ }
+  return out as T;
+};
+const LIMITS: Record<string, [number, number]> = { quality: [-1, LEVELS.length - 1], level: [0, SKILLS.length - 1], master: [0, 1], sfx: [0, 1], music: [0, 1], shake: [0, 1.5], fov: [50, 100] };
+const OFFLINE = 'Something didn’t download. Check your connection and try again.';
 const store = (k: string, v: object) => { try { localStorage.setItem(`mercy-rule:${k}`, JSON.stringify(v)); } catch { /* storage blocked: play on without saving */ } };
 
 type Mode = 'attract' | 'ladder' | 'quick' | 'practice' | 'online';
@@ -43,10 +53,11 @@ const LESSONS: Lesson[] = [
   { title: 'Let the rage out', how: (k, id) => `Your bar is full. Press ${k.super} up close: ${moveOf(id, 'sup').name}.`, dummy: 'stand', done: (e) => e.k === 'hit' && e.who === 0 && e.mv === 'sup' },
 ];
 
-export function mount(root: HTMLElement, api: GameApi): () => void {
+/** `onEscape` is told what Escape (or B on a controller) should do. */
+export function mount(root: HTMLElement, api: GameApi, onEscape: (f: () => void) => void): () => void {
   const el = h('div', 'mercy-rule'), canvas = h('canvas', 'mr-view'), hud = new Hud(), audio = new Audio();
-  const set = load<Settings>('settings', { quality: -1, master: 0.8, sfx: 1, music: 0.55, shake: 1, blur: true, gore: true, fov: 64, level: 1 });
-  const save = load<Save>('save', { crowns: {}, trained: false, last: 'cormac' });
+  const set = load<Settings>('settings', { quality: -1, master: 0.8, sfx: 1, music: 0.55, shake: 1, blur: true, gore: true, fov: 64, level: 1 }, (k, v) => typeof v === 'number' && v >= LIMITS[k][0] && v <= LIMITS[k][1] && (Number.isInteger(v) || (k !== 'quality' && k !== 'level')));
+  const save = load<Save>('save', { crowns: {}, trained: false, last: 'cormac' }, (_, v) => FIGHTERS.includes(v as FighterId));
   const task = h('div', 'mr-task mr-hide'), taskT = h('b'), taskP = h('span');
   task.append(taskT, taskP);
   const pauseBtn = button('II', () => pause(), 'mr-pausebtn');
@@ -58,7 +69,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   hud.root.classList.add('mr-hide');
 
   let world: World | null = null, dead = false, raf = 0, last = 0, acc = 0, fight: Fight | null = null, paused = false, screen: HTMLElement | null = null, back: (() => void) | null = null;
-  let auto = 2, slowFrames = 0, frames = 0, beat = 0, party: Party | null = null, lesson = -1, lessonN = 0, lessonWait = 0, dummy = 'stand', dummyT = 0, stuck = 0, ladder: { id: FighterId; at: number; foes: FighterId[] } | null = null, token = 0;
+  let auto = 2, slowFrames = 0, slowRun = 0, frames = 0, beat = 0, party: Party | null = null, lesson = -1, lessonN = 0, lessonWait = 0, dummy = 'stand', dummyT = 0, stuck = 0, ladder: { id: FighterId; at: number; foes: FighterId[] } | null = null, token = 0;
   // A sensible start; it steps down by itself if the machine can't keep up.
   if (matchMedia('(pointer: coarse)').matches) auto = 0; else if ((navigator.hardwareConcurrency ?? 4) <= 4) auto = 1;
   const quality = (): Quality => LEVELS[set.quality < 0 ? auto : set.quality];
@@ -80,7 +91,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
     const bar = h('i'), p = h('p', '', line), box = h('div', 'mr-load', h('h1', '', title), p, h('div', '', bar));
     box.setAttribute('role', 'status');
     el.append(box);
-    return { step(k: number, t?: string) { bar.style.transform = `scaleX(${k})`; if (t) p.textContent = t; }, done() { box.classList.add('done'); setTimeout(() => box.remove(), 520); }, fail(t: string) { p.textContent = t; box.append(button('Back to the menu', () => api.exit())); } };
+    return { step(k: number, t?: string) { bar.style.transform = `scaleX(${k})`; if (t) p.textContent = t; }, done() { box.classList.add('done'); setTimeout(() => box.remove(), 520); }, fail(t: string, then = () => api.exit()) { p.textContent = t; box.append(first(button('Back to the menu', () => { box.remove(); then(); }))); } };
   };
 
   void (async () => {
@@ -104,7 +115,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
       setTimeout(() => { l.done(); title(); }, 120);
     } catch (e) {
       console.error(e);
-      l.fail('This needs a browser with WebGL 2 turned on. Try a newer one, or another device.');
+      l.fail(canvas.getContext('webgl2') ? OFFLINE : 'This needs a browser with WebGL 2 turned on. Try a newer one, or another device.');
     }
   })();
 
@@ -143,15 +154,17 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   }
   const pan = (who: number) => (fight && fight.me >= 0 ? (who === fight.me ? 0 : 0.0) : who ? 0.3 : -0.3);
 
-  async function versus(mode: Mode, me: FighterId, foe: FighterId, level: number) {
+  async function versus(mode: Mode, me: FighterId, foe: FighterId, level: number): Promise<boolean> {
     save.last = me; store('save', save);
     show(null);
     const l = loader(BIOS[foe].alias, `${BIOS[me].alias} against ${BIOS[foe].alias}`);
     l.step(0.3);
-    const ok = await begin({ mode, ids: [me, foe], names: [BIOS[me].alias, BIOS[foe].alias], me: 0, rules: mode === 'practice' ? { rounds: 99, seconds: 99, intro: false } : RULES, level, brains: [null, mode === 'practice' ? null : new Brain(level, foe, (Date.now() % 1e6) + 1)] }).catch(() => false);
-    if (!ok) { l.done(); if (!dead && !fight) title(); return; }
+    const my = token + 1, ok = await begin({ mode, ids: [me, foe], names: [BIOS[me].alias, BIOS[foe].alias], me: 0, rules: mode === 'practice' ? { rounds: 99, seconds: 99, intro: false } : RULES, level, brains: [null, mode === 'practice' ? null : new Brain(level, foe, (Date.now() % 1e6) + 1)] }).catch(() => (my === token ? null : false));
+    if (ok === null) { if (dead) l.done(); else l.fail(OFFLINE, title); return false; }
+    if (!ok) { l.done(); if (!dead && !fight) title(); return false; }
     l.step(1); l.done();
     enterFight();
+    return true;
   }
 
   // ------------------------------------------------------------------ one step of the fight
@@ -237,6 +250,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
     if (dead) return;
     raf = requestAnimationFrame(loop);
     const real = Math.min(0.1, (now - last) / 1000), dt = Math.min(0.05, real);
+    const was = last;
     last = now;
     const w = world!, f = fight;
     if (test.hold) return;
@@ -263,9 +277,12 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
       audio.mood(w.stage.hype.value, !g || g.mode === 'attract' ? 0.1 : g.state.phase === 'fight' ? (hp < 0.4 ? 1 : 0.5) : g.state.phase === 'finish' ? 1 : 0.35);
     }
     // Can't keep up? Draw a little less.
-    if (set.quality < 0 && auto > 0 && !document.hidden && real < 0.09) {
-      frames++; if (real > 1 / 42) slowFrames++;
-      if (frames >= 150) { if (slowFrames > 75) { auto--; w.setQuality(quality()); size(); } frames = slowFrames = 0; }
+    if (set.quality < 0 && auto > 0 && !document.hidden && now - was < 600) {
+      // Counted in time, not frames, so the slowest machines don't wait the longest for help.
+      const t = (now - was) / 17;
+      frames += Math.max(1, t); if (t > 1.4) { slowFrames += t; slowRun++; }
+      // One long pause (loading a fighter) is not a slow machine: it takes a good few slow frames.
+      if (frames >= 150 && (slowRun >= 16 || slowFrames <= frames / 2 || frames > 900)) { if (slowRun >= 16 && slowFrames > frames / 2) { auto--; w.setQuality(quality()); size(); } frames = slowFrames = slowRun = 0; }
     }
   }
   const onHide = () => { audio.suspend(document.hidden); last = performance.now(); if (document.hidden && fight && fight.mode !== 'attract' && !fight.roll && input.active && !paused) pause(); };
@@ -287,7 +304,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   function title() {
     leaveFight();
     party?.leave(); party = null; ladder = null;
-    if (fight?.mode !== 'attract') void attract();
+    if (fight?.mode !== 'attract') void attract().catch(() => {});
     const won = FIGHTERS.filter((id) => save.crowns[id]).length;
     show(h('div', 'mr-screen shade', h('div', 'mr-title',
       h('div', '', h('h1', '', h('span', '', 'Mercy '), h('span', '', 'Rule')), h('p', '', 'There isn’t one.')),
@@ -330,7 +347,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
     const next = () => {
       if (onPick) { save.last = cur; store('save', save); onPick(cur); return; }
       if (mode === 'ladder') { ladder = { id: cur, at: 0, foes: FIGHTERS.filter((x) => x !== cur).sort((a, b) => ORDER[a] - ORDER[b]) }; rung(); return; }
-      if (mode === 'practice') { const id = cur; void versus('practice', id, id === 'cormac' ? 'nightjar' : 'cormac', 0).then(() => startLesson(0)); return; }
+      if (mode === 'practice') { const id = cur; void versus('practice', id, id === 'cormac' ? 'nightjar' : 'cormac', 0).then((ok) => { if (ok) startLesson(0); }); return; }
       if (choosing === 'me') { foe = cur; choosing = 'foe'; head.textContent = 'Who are you fighting?'; foot.prepend(level()); view(FIGHTERS.find((x) => x !== cur)!); return; }
       void versus('quick', foe!, cur, set.level);
     };
@@ -583,12 +600,7 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   function lobbyQuit() { paired = false; token++; pending?.loader.done(); pending = null; offs.forEach((f) => f()); offs = []; party?.leave(); party = null; paused = false; fight = null; title(); }
 
   // ------------------------------------------------------------------ Escape
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (input.active) pause(); else if (back) back(); else api.exit();
-  };
-  window.addEventListener('keydown', onKey, true);
+  onEscape(() => { if (input.active) pause(); else if (back) back(); else api.exit(); });
 
   // For checking the game by script: hold the loop, then play many steps and draw only the last.
   const run = (n: number, bits?: number | ((i: number) => number), until?: string) => {
@@ -615,7 +627,6 @@ export function mount(root: HTMLElement, api: GameApi): () => void {
   return () => {
     dead = true; token++;
     cancelAnimationFrame(raf);
-    window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('visibilitychange', onHide);
     ro.disconnect(); input.dispose(); audio.dispose();
     offs.forEach((f) => f()); party?.leave();

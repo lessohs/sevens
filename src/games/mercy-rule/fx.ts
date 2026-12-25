@@ -101,12 +101,15 @@ export class Fx {
     }
   }
 
-  glow(at: THREE.Vector3, size: number, life: number, color: number) { this.one('glow', at.x, at.y, at.z, 0, 0, 0, size, life, color, 0, 0, 0); }
-  ring(at: THREE.Vector3, size: number, life: number, color: number) { this.one('ring', at.x, at.y, at.z, 0, 0, 0, size, life, color, 0, 0, 0); }
+  private eye = new THREE.Vector3(0, 9, 0);
+  /** Flashes right in front of your eyes are kept small, or they'd hide the whole fight. */
+  private close(at: THREE.Vector3) { return Math.min(1, Math.max(0.12, (at.distanceTo(this.eye) - 0.1) / 0.8)); }
+  glow(at: THREE.Vector3, size: number, life: number, color: number) { this.one('glow', at.x, at.y, at.z, 0, 0, 0, size * this.close(at), life, color, 0, 0, 0); }
+  ring(at: THREE.Vector3, size: number, life: number, color: number) { this.one('ring', at.x, at.y, at.z, 0, 0, 0, size * this.close(at), life, color, 0, 0, 0); }
 
   light(at: THREE.Vector3, color: number, k: number, life: number) {
     this.flare.position.copy(at); this.flare.color.set(color);
-    this.flareT = life; this.flareK = k / life;
+    this.flareT = life; this.flareK = (k * this.close(at)) / life;
   }
 
   strike(at: THREE.Vector3, dir: THREE.Vector3, heavy: boolean, head: boolean, hurt: number) {
@@ -117,7 +120,7 @@ export class Fx {
     }
     this.glow(at, heavy ? 0.3 : 0.17, heavy ? 0.1 : 0.07, 0xfff0d8);
     this.burst('dust', at, dir, heavy ? 4 : 1, 1.6, 0.6, 0.1, 0.4, 0x8c96a6, -0.2, 0);
-    if (heavy) { this.ring(at, 0.34, 0.16, 0x51607a); this.light(at, 0xffe2c0, 16, 0.12); }
+    if (heavy) { this.ring(at, 0.34, 0.16, 0x51607a); this.light(A.copy(at).addScaledVector(dir, -0.45).setY(at.y + 0.18), 0xffe2c0, 9, 0.12); }
   }
 
   guard(at: THREE.Vector3, dir: THREE.Vector3, heavy: boolean) {
@@ -180,6 +183,7 @@ export class Fx {
       this.data[i * 4 + 1] = Math.min(1, this.age[i] / this.life[i]);
     }
     for (const a of ['at', 'vel', 'dat', 'col']) this.geo.attributes[a].needsUpdate = true;
+    this.eye.setFromMatrixPosition(cam.matrixWorld);
     this.flareT = Math.max(0, this.flareT - dt);
     this.flare.intensity = this.flareT * this.flareK;
     this.drawBolts(dt, cam);

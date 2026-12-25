@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { type ClipSet, CLIP_FPS, mixPose, type Pose, readClips, samplePose } from './clips.ts';
 import { loadModel, type Model } from './model.ts';
 import { GRIP } from './movedata.ts';
+import { file } from './retry.ts';
 import { type FighterId, STATS } from './roster.ts';
-import { moveLen, moveOf, type P, type State } from './sim.ts';
+import { CAGE, moveLen, moveOf, type P, type State } from './sim.ts';
 
 const animFiles = import.meta.glob<string>('./assets/fighters/*.anim', { query: '?url', import: 'default', eager: true });
 
@@ -75,7 +76,7 @@ export class Actor {
   }
 
   static async load(id: FighterId): Promise<Actor> {
-    const [model, buf] = await Promise.all([loadModel(id), fetch(animFiles[`./assets/fighters/${id}.anim`]).then((r) => { if (!r.ok) throw new Error('Could not load the moves'); return r.arrayBuffer(); })]);
+    const [model, buf] = await Promise.all([loadModel(id), file(animFiles[`./assets/fighters/${id}.anim`])]);
     return new Actor(model, readClips(buf));
   }
 
@@ -86,12 +87,15 @@ export class Actor {
   /** Flips and high kicks can put your own hips right in front of your eyes: clothes nearer than that aren't drawn. */
   clear(cam: THREE.Camera, on: boolean) {
     const v = v1.setFromMatrixPosition(this.model.bones.pelvis.matrixWorld).applyMatrix4(cam.matrixWorldInverse), d = v.length(), front = clamp((-v.z / d - 0.55) / 0.27, 0, 1);
+    v2.copy(this.headAt).applyMatrix4(cam.matrixWorldInverse);
+    this.model.state.uHead.value.set(v2.x, v2.y, v2.z, this.near ? 0.19 : 0);
     this.model.state.uNear.value = Math.max(this.near, on && this.near && front > 0 ? (d - 0.06) * Math.min(1, front * 4) + front * 0.1 : 0);
   }
   /** First person: the head moves to its own layer, which your own eyes don't draw (its shadow and reflection stay). */
   headless(on: boolean) {
     for (const [n, m] of Object.entries(this.model.meshes)) if (HEAD.test(n)) m.layers.set(on ? 1 : 0);
     this.near = this.model.state.uNear.value = on ? { blackout: 0.3, cormac: 0.19, nightjar: 0.13, anvil: 0.01 }[this.model.id] : 0;
+    if (!on) this.model.state.uHead.value.w = 0;
   }
 
   private fingers() {
@@ -141,7 +145,7 @@ export class Actor {
   update(s: State, i: number, at: { x: number; y: number; z: number; fx: number; fz: number; t: number }, aim: THREE.Vector3, mark: ((level: string) => THREE.Vector3) | null, dt: number) {
     const p = s.p[i], o = s.p[1 - i], { bones, state } = this.model, frozen = s.stop > 0;
     if (!frozen) this.clock += dt * (p.st === 'free' && p.hp < STATS[p.id].hp * 0.3 ? 0.8 : 1);
-    const [name, time, loop] = this.clip(p, o, at.t), key = p.st + (p.st === 'free' || p.st === 'dash' ? '' : name + (p.st === 'atk' || p.st === 'hit' || p.st === 'bstun' ? at.t < 2 ? 'n' : '' : ''));
+    const [name, time, loop] = this.clip(p, o, at.t), key = p.st + (p.st === 'free' || p.st === 'dash' ? '' : name + (p.st === 'atk' || p.st === 'hit' || p.st === 'bstun' || p.st === 'air' ? at.t < 2 ? 'n' : '' : ''));
     const kind = p.st === 'dash' ? 'free' : p.st;
     if (key.replace(/n$/, '') !== this.key || (key.endsWith('n') && this.fadeT > 0.09 && at.t < 1)) {
       this.key = key.replace(/n$/, '');
@@ -156,7 +160,16 @@ export class Actor {
     mixPose(this.pose, this.tmp, w);
 
     // ---- where the body is
-    const g = this.group, yaw = Math.atan2(at.fx, at.fz), shake = frozen && (p.st === 'hit' || p.st === 'stagger' || p.st === 'air' || p.st === 'crumple' || p.st === 'bstun') ? Math.sin(s.stop * 2.6) * 0.012 : 0;
+    let want = Math.atan2(at.fx, at.fz);
+    // Someone suddenly behind you: the body is seen to come round quicker than the rules turn it, so a parry is never made facing away.
+    const foe = s.p[1 - i];
+    if (foe && ROUND.has(p.st)) { const off = wrap(Math.atan2(foe.x - at.x, foe.z - at.z) - want); if (Math.abs(off) > 0.6) want += off - Math.sign(off) * 0.6; }
+    // Knocked round from behind: the body whips round quickly instead of being suddenly back to front.
+    const turned = wrap(want - this.yaw);
+    if (Math.hypot(at.x - this.last.x, at.z - this.last.z) > 0.7) this.twist = 0; else if (Math.abs(turned) > 0.5) this.twist = wrap(this.twist - turned);
+    this.yaw = want;
+    if (!frozen || p.st === 'parry') this.twist *= Math.exp(-15 * dt);
+    const g = this.group, yaw = want + this.twist, shake = frozen && (p.st === 'hit' || p.st === 'stagger' || p.st === 'air' || p.st === 'crumple' || p.st === 'bstun') ? Math.sin(s.stop * 2.6) * 0.012 : 0;
     g.position.set(at.x + shake, at.y * 0.8, at.z - shake);
     g.quaternion.setFromAxisAngle(UP, yaw);
     this.vel.set((at.x - this.last.x) / Math.max(dt, 1e-3), 0, (at.z - this.last.z) / Math.max(dt, 1e-3));
@@ -177,6 +190,7 @@ export class Actor {
     bones.spine_03.quaternion.multiply(q2.setFromAxisAngle(v2.set(1, 0, 0), -br));
     g.updateMatrixWorld(true);
 
+    this.contain(!walking);
     this.walk(walking && at.y < 0.02, dt);
     if (mark && p.st === 'atk' && p.mv) this.reach(p, at.t, mark);
     this.gaze(p, aim, dt);
@@ -205,6 +219,22 @@ export class Actor {
     this.tip.lf.setFromMatrixPosition(bones.ball_l.matrixWorld); this.tip.rf.setFromMatrixPosition(bones.ball_r.matrixWorld);
   }
 
+  /** A body lying against the fence stays inside it, and nobody sinks into the floor. The rules only know where the hips are. */
+  private contain(on: boolean) {
+    const B = this.model.bones, g = this.group;
+    let x = 0, z = 0, up = 0;
+    if (on) {
+      for (const [n, r, low] of EDGE) {
+        v1.setFromMatrixPosition(B[n].matrixWorld);
+        up = Math.max(up, low - v1.y);
+        for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a), d = (v1.x + x) * c + (v1.z + z) * s - (CAGE - r); if (d > 0) { x -= c * d; z -= s * d; } }
+      }
+    }
+    if (!x && !z && !up) return;
+    g.position.x += x; g.position.z += z; g.position.y += up;
+    g.updateMatrixWorld(true);
+  }
+
   /** Where a blow aimed high, middle or low should land on this body, coming from `from`. */
   mark(level: string, from: THREE.Vector3, out = new THREE.Vector3()): THREE.Vector3 {
     if (level === 'L') out.setFromMatrixPosition(this.model.bones.calf_l.matrixWorld).y -= 0.06;
@@ -214,6 +244,10 @@ export class Actor {
     return out.addScaledVector(d, level === 'L' ? 0.05 : level === 'M' ? 0.13 : 0.04);
   }
 
+  private yaw = 0;
+  private twist = 0;
+  /** Which way the body is turned right now. */
+  get facing() { return this.yaw + this.twist; }
   hitFlash(k = 1) { this.flash = k; }
 
   /** Turns a bone in the world by q, keeping its children attached. */
@@ -269,6 +303,7 @@ export class Actor {
         lift = Math.sin(f.t * Math.PI) * (0.035 + Math.min(sp, 4) * 0.016);
         if (f.t >= 1 && this.lastStep > 0.12) { this.lastStep = 0; this.stepped?.(); }
       }
+      for (let j = 0; j < 8; j++) { const a = (j * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a), d = f.at.x * c + f.at.z * s - (CAGE - 0.1); if (d > 0) { f.at.x -= c * d; f.at.z -= s * d; } }
       const to = new THREE.Vector3(f.at.x, home.y + lift, f.at.z);
       if (to.distanceToSquared(home) > 1e-6) this.bend(LIMB.f, k ? 'r' : 'l', to);
     });
@@ -391,8 +426,12 @@ export class Actor {
   }
 }
 
+/** Joints to keep inside the cage and above the floor: how thick the body is there, and how low they may go. */
+const EDGE: [string, number, number][] = [['head', 0.14, 0.08], ['pelvis', 0.12, 0.08], ['hand_l', 0.04, 0.02], ['hand_r', 0.04, 0.02], ['lowerarm_l', 0.05, 0.03], ['lowerarm_r', 0.05, 0.03], ['foot_l', 0.08, 0.04], ['foot_r', 0.08, 0.04], ['calf_l', 0.06, 0.04], ['calf_r', 0.06, 0.04]];
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const HEAD = /^(head(_\d+)?$|eye_|teeth|tongue|lashes|hair|braid_|beard|moustache|tie_|studs)/;
 
+const ROUND = new Set(['free', 'blk', 'duck', 'parry']);
 function twistOf(q: THREE.Quaternion, axis: THREE.Vector3, out: THREE.Quaternion) {
   const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
   out.set(axis.x * d, axis.y * d, axis.z * d, q.w);

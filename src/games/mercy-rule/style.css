@@ -144,11 +144,13 @@
   .mercy-rule .mr-title { justify-content: flex-end; } .mercy-rule .mr-title h1 { font-size: min(34vw, 20vh); }
   .mercy-rule .mr-sel { padding-top: 30vh; gap: 0; } .mercy-rule .mr-who { align-self: end; font-size: 17px; } .mercy-rule .mr-who p { margin-bottom: 8px; } .mercy-rule .mr-who blockquote { margin-bottom: 8px; }
   .mercy-rule .mr-cards { flex-wrap: nowrap; width: 100%; } .mercy-rule .mr-card { flex: 1; width: auto; min-width: 0; } .mercy-rule .mr-card img { aspect-ratio: 1; }
-  .mercy-rule .mr-foot { gap: 14px; position: sticky; bottom: -24px; margin: 0 -22px -24px; padding: 14px 22px 22px; background: #06070af0; } .mercy-rule .mr-go { flex-wrap: wrap; gap: 10px 18px; }
+  .mercy-rule .mr-foot { gap: 14px; position: sticky; bottom: -24px; margin: 0 -22px -24px; padding: 14px 22px 22px; background: #06070a; } .mercy-rule .mr-go { flex-wrap: wrap; gap: 10px 18px; }
   .mercy-rule .mr-set { grid-template-columns: 110px 1fr; } .mercy-rule table { font-size: 16px; } .mercy-rule td, .mercy-rule th { padding-right: 7px; } .mercy-rule td:nth-child(5), .mercy-rule th:nth-child(5) { display: none; }
 }
 @media (max-height: 460px) {
   .mercy-rule .mr-title { gap: 8px; } .mercy-rule .mr-title h1 { font-size: 76px; } .mercy-rule .mr-title h1 span { display: inline; } .mercy-rule .mr-title .mr-list { display: grid; grid-template-columns: auto auto; column-gap: 40px; justify-content: start; }
-  .mercy-rule .mr-tbs { transform: scale(.88); transform-origin: right bottom; bottom: 8px; } .mercy-rule .mr-stick { bottom: 14px; width: 128px; height: 128px; } .mercy-rule .mr-card { width: 64px; }
+  .mercy-rule .mr-tbs { transform: scale(.88); transform-origin: right bottom; bottom: 8px; } .mercy-rule .mr-stick { bottom: 14px; width: 128px; height: 128px; } .mercy-rule .mr-card { width: 58px; } .mercy-rule .mr-card img { aspect-ratio: 1; } .mercy-rule .mr-card span { font-size: 14px; left: 4px; }
+  /* Choosing a fighter: the faces and the button stay on screen, the reading scrolls behind them. */
+  .mercy-rule .mr-sel { gap: 0; } .mercy-rule .mr-foot { position: sticky; bottom: -24px; margin: 0 calc(-1 * max(5vw, 22px)) -24px; padding: 14px max(5vw, 22px) 16px; gap: 10px 18px; background: #06070a; } .mercy-rule .mr-foot .mr-go { flex: 1; justify-content: flex-end; flex-wrap: wrap; gap: 8px 16px; } .mercy-rule .mr-foot .mr-btn { font-size: 23px; } .mercy-rule .mr-foot .mr-seg { flex-wrap: nowrap; gap: 4px; } .mercy-rule .mr-foot .mr-seg button { padding: 7px 8px; font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .mercy-rule .mr-big.on, .mercy-rule .mr-combo b, .mercy-rule .mr-side.low .mr-hp, .mercy-rule .mr-meter.full i { animation: none; } }
