@@ -9,7 +9,7 @@ const channel: GameChannel = {
   tagline: 'You stole it. They want it back.',
   about: 'An endless run for you and your friends. You’re museum interns, you’ve pinched a golden idol, and the temple’s giant stone hands are after you. Lean, jump, slide and take the corners through five places. Throw each other the idol before it burns, save whoever goes down, or shove them off the edge.',
   facts: ['1–12 players online', 'Mouse and keyboard'],
-  order: 2,
+  order: 2.5,
   banner,
   mount(root, api) {
     let stop: (() => void) | null = null;
