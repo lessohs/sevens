@@ -109,8 +109,9 @@ export class Core {
   readonly brains = new Map<number, Brain>();
   bullets: Bullet[] = [];
   news: News[] = [];
-  /** The room's clock, as of the last step. */
+  /** The room's clock, as of the last step; and how far the real clock is past it (under one step). */
   now = 0;
+  ahead = 0;
   /** My controls; the input fills them in. */
   readonly mine: Controls = idle();
   private offset = 0;
@@ -123,12 +124,16 @@ export class Core {
   private wasHost: boolean;
   private endAt = 0;
   private myPlane = 2;
+  /** The host's match has arrived (always true for the host). */
+  get ready(): boolean {
+    return this.synced;
+  }
 
-  constructor(readonly link: Link, private wall: () => number, seed: number, size = 6) {
+  constructor(readonly link: Link, private wall: () => number, seed: number, size = 6, isle?: Island) {
     this.wasHost = link.host;
     this.now = wall();
     this.match = { n: 1, seed, phase: 'lobby', ev: 0, at: this.now, size, pilots: [], winner: 0 };
-    this.isle = new Island(seed);
+    this.isle = isle?.seed === seed ? isle : new Island(seed);
     if (link.host) {
       this.synced = true;
       this.roster();
@@ -172,6 +177,7 @@ export class Core {
       this.now += TICK;
       this.step(TICK);
     }
+    this.ahead = to - this.now;
     this.talk();
   }
 
@@ -259,6 +265,11 @@ export class Core {
 
     this.guns(p, c, dt);
     this.harpoon(p, c, dt);
+    if (c === this.mine) {
+      // One press, one roll; one press, one plunger.
+      c.dodge = 0;
+      c.hook = false;
+    }
     if (this.now - p.hurtAt > HP.wait) p.hp = Math.min(HP.max, p.hp + HP.regen * dt);
     if (ev === 'fight' && this.match.phase === 'live') {
       const out = Math.hypot(b.p.x, b.p.z) - stormRadius(t);
@@ -429,10 +440,12 @@ export class Core {
 
   private hurt(p: Plane, dmg: number, by: number, how: How) {
     if (p.dead || (this.now < p.safeTill && how !== 'storm')) return;
+    // Finished off by a cliff (or the storm) just after being shot: whoever shot them gets it.
+    const blame = by || (this.now - p.hurtAt < 8 ? p.hurtBy : 0);
     p.hp -= dmg / p.spec.tough;
     p.hurtAt = this.now;
-    if (by) p.hurtBy = by;
-    if (p.hp <= 0) this.kill(p, by || (this.now - p.hurtAt < 8 ? p.hurtBy : 0), how);
+    p.hurtBy = blame;
+    if (p.hp <= 0) this.kill(p, blame, how);
   }
 
   private kill(p: Plane, by: number, how: How) {
@@ -558,10 +571,7 @@ export class Core {
     switch (e[0]) {
       case 'h':
         this.news.push({ k: 'hit', id: p.id, by: e[2], p: p.body.p.clone() });
-        if (this.isMine(p.id)) {
-          p.hurtBy = e[2];
-          this.hurt(p, e[3], e[2], 'shot');
-        }
+        if (this.isMine(p.id)) this.hurt(p, e[3], e[2], 'shot');
         break;
       case 'k': {
         if (p.dead) break;
@@ -778,6 +788,7 @@ export class Core {
         if (e[0] === 'y' || who === from || (boss && who < 0)) this.happen(e);
       }
     } else if (w.t === 'm' && from === this.link.hostId && !this.link.host) {
+      if (!w.m || !Array.isArray(w.m.pilots) || !EVENTS[w.m.ev] || !Number.isFinite(w.m.seed) || !Number.isFinite(w.c)) return;
       if (!this.synced) {
         this.synced = true;
         this.offset = w.c - this.wall();
@@ -806,7 +817,7 @@ export class Core {
   private take(m: Match) {
     const was = this.match;
     this.match = m;
-    if (m.seed !== was.seed) this.isle = new Island(m.seed);
+    if (m.seed !== this.isle.seed) this.isle = new Island(m.seed);
     const fresh = m.n !== was.n || m.phase !== was.phase || m.ev !== was.ev;
     if (m.phase === 'live' && fresh) this.begin();
     else if (m.phase === 'live' || m.phase === 'board') this.fit();

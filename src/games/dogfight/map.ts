@@ -312,7 +312,7 @@ export class Island {
             const y = this.path[Math.round(near.s / this.step) % this.path.length].y;
             const floor = y > 46 ? y - 34 : -6;
             const w = (y > 46 ? 50 : 36) + N.fbm(x / 90 + 70, z / 90, 3) * 9;
-            const wall = smooth(w, w + 40, Math.abs(d) + N.fbm(x / 26, z / 26, 3) * 9);
+            const wall = smooth(w, w + 50, Math.abs(d) + N.fbm(x / 26, z / 26, 3) * 9);
             h = Math.min(h, lerp(floor, 400, wall * wall * 0.62));
             // Ledges: the rock steps up in bands, like it was laid down in layers.
             if (h > 4) {
@@ -330,6 +330,16 @@ export class Island {
           h = Math.max(h, pillar + N.fbm(x / 9, z / 9, 2) * 4 * (pillar > 6 ? 1 : 0));
         }
         H[j * n + i] = h;
+      }
+    }
+    // Take the staircase off the steep walls.
+    const was = new Float32Array(H.length);
+    for (let pass = 0; pass < 2; pass++) {
+      was.set(H);
+      for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+        const k = j * n + i, h = was[k];
+        if (h < -28 && was[k + 1] < -28) continue;
+        H[k] = h * 0.44 + (was[k - 1] + was[k + 1] + was[k - n] + was[k + n]) * 0.1 + (was[k - n - 1] + was[k - n + 1] + was[k + n - 1] + was[k + n + 1]) * 0.04;
       }
     }
   }
