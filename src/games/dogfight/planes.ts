@@ -516,7 +516,7 @@ export class PlaneModel {
     const pane = add(new THREE.CylinderGeometry(0.42, 0.56, 0.52, 16, 1, true, Math.PI * 0.62, Math.PI * 0.76).translate(0, y + 0.36, z - 0.32), glass);
     pane.castShadow = false;
     const frame = new Kit();
-    for (const a of [-1.15, -0.4, 0.4, 1.15]) frame.bar(V(Math.sin(a) * 0.56, y + 0.1, z - 0.32 - Math.cos(a) * 0.56), V(Math.sin(a) * 0.42, y + 0.63, z - 0.32 - Math.cos(a) * 0.42), 0.045, '#3a3f46', '#8a9098');
+    for (const a of [-1.15, -0.4, 0.4, 1.15]) frame.bar(V(Math.sin(a) * 0.56, y + 0.1, z - 0.32 - Math.cos(a) * 0.56), V(Math.sin(a) * 0.42, y + 0.63, z - 0.32 - Math.cos(a) * 0.42), 0.02, '#3a3f46', '#8a9098');
     this.small.push(pane, add(frame.done(), paint));
 
     // Wheels.

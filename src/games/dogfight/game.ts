@@ -396,6 +396,9 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
   }
   stops.push(() => ticker?.terminate());
 
+  // A handle for trying things out in the browser console while developing.
+  if (import.meta.env.DEV) Object.assign(window, { dogfight: { get core() { return core; }, stage, look, input, hud } });
+
   planeUi();
   roomUi();
   pauseUi();

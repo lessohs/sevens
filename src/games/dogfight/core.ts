@@ -239,8 +239,8 @@ export class Core {
   private flyMine(p: Plane, dt: number) {
     const b = p.body, t = this.eventTime, ev = this.event, pilot = this.pilot(p.id);
     if (!pilot) return;
-    if (t < dt * 1.5 && ev === 'course' && !p.dead && b.v.lengthSq() < 1) {
-      // The catapult.
+    if (ev === 'course' && !p.gate && !p.dead && b.v.lengthSq() < 1) {
+      // The catapult (late, if this computer dozed off at GO).
       launch(b, b.p, v1.set(0, 0, -1).applyQuaternion(b.q), 96);
       p.gateAt = this.now;
     }
@@ -254,6 +254,8 @@ export class Core {
       if (!brain) this.brains.set(p.id, (brain = new Brain(p.id, this.match.seed + this.match.n)));
       c = p.c = brain.think(this, p, dt);
     }
+    // Should never happen; if it does, a fresh plane beats a broken one.
+    if (!Number.isFinite(b.p.x + b.p.y + b.p.z + b.v.x + b.v.y + b.v.z + b.q.w)) return this.respawn(p);
     this.isle.near(b.p, this.now, near);
     const wasDodging = b.dodge;
     fly(b, c, p.spec, near, dt);

@@ -87,9 +87,10 @@
 .dogfight .df-size b { min-width: 1.4em; text-align: center; font: 400 18px/1 'Bowlby One', sans-serif; }
 
 /* Keys */
+.dogfight .df-lobby::before { content: ''; position: absolute; inset: auto 0 0; height: 190px; background: linear-gradient(transparent, rgba(28, 29, 36, .72)); }
 .dogfight .df-how { position: absolute; right: clamp(14px, 3vw, 40px); bottom: clamp(14px, 3vw, 30px); display: grid; grid-template-columns: repeat(3, auto); gap: 8px 24px; }
 .dogfight .df-hint { display: flex; align-items: center; gap: 5px; text-shadow: 0 1px 3px rgba(20, 14, 30, .9); }
-.dogfight .df-hint span { margin-left: 3px; }
+.dogfight .df-hint span { margin-left: 3px; -webkit-text-stroke: 3px rgba(28, 29, 36, .8); paint-order: stroke fill; }
 .dogfight kbd { display: inline-grid; place-items: center; min-width: 25px; height: 26px; box-sizing: border-box; padding: 0 7px; border-radius: 5px; background: var(--cream); color: var(--ink); font: 700 14px/1 Barlow, system-ui, sans-serif; text-shadow: none; box-shadow: 0 2px 0 rgba(20, 14, 30, .55); white-space: nowrap; }
 
 /* In the air */
@@ -98,8 +99,11 @@
 .dogfight .df-event { font-weight: 700; }
 .dogfight .df-big { font: 400 42px/1.08 'Bowlby One', sans-serif; }
 .dogfight .df-sub { font-weight: 700; }
-.dogfight .df-top[data-mood='good'] .df-sub { color: #7df0a6; }
-.dogfight .df-top[data-mood='bad'] .df-sub { color: #ff8f7d; }
+.dogfight .df-top[data-mood] .df-sub { width: max-content; margin: 2px auto 0; padding: 1px 12px 2px; border-radius: 4px; background: rgba(28, 29, 36, .62); text-shadow: none; }
+.dogfight .df-top[data-mood='good'] .df-sub { background: #1d7a43; }
+.dogfight .df-top[data-mood='bad'] .df-sub { background: var(--red); color: #fff; }
+.dogfight .df-big, .dogfight .df-mid .df-word { -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; }
+.dogfight .df-event, .dogfight .df-mid .df-line, .dogfight .df-mid .df-kicker { -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
 
 .dogfight .df-list, .dogfight .df-results { margin: 0; padding: 0; list-style: none; }
 .dogfight .df-list { position: absolute; left: 16px; top: 16px; width: 214px; display: grid; gap: 2px; }
@@ -132,7 +136,7 @@
 .dogfight .df-mid.count .df-word { font-size: clamp(80px, 13vw, 150px); line-height: 1; animation: df-slam .28s cubic-bezier(.2, 1.5, .4, 1); }
 .dogfight .df-mid.go .df-word { color: var(--gold); }
 .dogfight .df-mid.note .df-word { animation: df-slam .2s ease-out; }
-.dogfight .df-mid.bad .df-word { color: #ff7a66; }
+.dogfight .df-mid.bad .df-word { color: #ff8a76; }
 .dogfight .df-mid.watch { top: auto; bottom: 7%; }
 @keyframes df-swoop { from { transform: translateX(-60vw) rotate(-8deg); } }
 @keyframes df-slam { from { transform: scale(1.7); opacity: 0; } }

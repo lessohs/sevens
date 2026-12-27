@@ -36,7 +36,7 @@ const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.f
 
 const DOWN: Record<How, [string, string]> = {
   shot: ['shot down', 'You were shot down'],
-  crash: ['found a cliff', 'You found a cliff'],
+  crash: ['flew into the scenery', 'You flew into the scenery'],
   splash: ['went for a swim', 'You went for a swim'],
   ram: ['got flattened', 'You got flattened'],
   storm: ['was eaten by the storm', 'The storm ate you'],
@@ -436,15 +436,15 @@ export class Hud {
       const up = m.pilots.filter((p) => !p.out).length;
       big = `${up} left`;
       const r = stormRadius(t), out = me && !me.dead && Math.hypot(me.body.p.x, me.body.p.z) > r;
-      sub = out ? 'Get out of the storm!' : t < 15 ? 'The storm is coming' : 'Stay inside the storm';
+      sub = out ? 'Get out of the storm!' : t < 15 ? 'The storm is coming' : 'Keep clear of the storm';
       cls = out ? 'bad' : '';
     } else if (pilot) {
       const safe = pos <= safeSpots(order.length);
       big = ordinal(pos);
-      cls = safe ? 'good' : 'bad';
+      cls = t < 8 ? '' : safe ? 'good' : 'bad';
       const n = core.isle.gates.length;
       const lap = ev.id === 'course' ? (pilot.done ? 'Finished' : `Lap ${Math.min(LAPS, Math.floor(Math.max(0, (me?.gate ?? 0) - 1) / n) + 1)} of ${LAPS}`) : `${pilot.score} point${pilot.score === 1 ? '' : 's'}`;
-      sub = `${lap} · ${safe ? 'safe' : 'losing a plane'}`;
+      sub = t < 8 ? lap : `${lap} · ${safe ? 'safe' : 'losing a plane'}`;
     }
     this.set(this.title, `${ev.title} · ${clock(ev.cap - t)}`);
     this.set(this.big, big);

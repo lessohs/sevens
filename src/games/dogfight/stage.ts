@@ -130,6 +130,8 @@ export class Stage {
   private deckP = V();
   private deckT = V();
   private settled = false;
+  /** How far back the camera has room to sit, 0..1. */
+  private room = 1;
   /** Room taken by the menu on the left, as a fraction of the width. */
   aside = 0;
 
@@ -612,7 +614,7 @@ export class Stage {
 
     if (m.phase === 'lobby' || m.phase === 'podium') {
       const podium = m.phase === 'podium';
-      aside = podium ? 0 : this.aside;
+      aside = podium ? this.aside * -0.8 : this.aside;
       if (podium) {
         const sw = Math.sin(this.t * 0.25) * 6, on = ease((core.now - m.at) / 5);
         this.onDeck(sw, 34 - 26 + on * 11, v1).y += 5.5 - on * 1.6;
@@ -672,7 +674,7 @@ export class Stage {
             Q.copy(look.q).multiply(q1.setFromAxisAngle(v3.set(0, 0, 1), -lean * 0.42));
             fov = 74;
           } else {
-            const far = 14.5 + this.boost * 3.2 - this.zoom * 6.5, up = 4.4 - this.zoom * 0.9;
+            const far = 14.5 + this.boost * 3.2 - this.zoom * 3, up = 4.4 + this.zoom * 0.9;
             Q.copy(look.q);
             if (i.back) {
               P.copy(a.p).addScaledVector(look.aim, far + 1).addScaledVector(look.up, up);
@@ -685,15 +687,29 @@ export class Stage {
           }
           // The build-up: round from your pilot's face to behind your tail.
           if (t < 0) {
-            const k = ease((t + INTRO - 0.4) / (INTRO - 1.6)), turn = (1 - k) * 2.75, d = 8.6 + k * 5.9;
+            const k = ease((t + INTRO - 0.4) / (INTRO - 1.6)), seat = m.pilots.findIndex((x) => x.id === me.id) % 3, turn = (1 - k) * (seat === 2 ? 2.75 : -2.75), d = 8.6 + k * 5.9;
             facing(v1.set(0, 0, -1).applyQuaternion(b.q), q1);
-            v1.set(Math.sin(turn) * d, 1.7 + k * 2.7, Math.cos(turn) * d).applyQuaternion(q1).add(a.p);
-            v2.copy(a.p).addScaledVector(v3.set(0, 0.7 + k * 3.7, -k * 60).applyQuaternion(q1), 1);
+            v1.set(Math.sin(turn) * d, 1.7 + k * 2.7 + Math.sin(k * Math.PI) * 3, Math.cos(turn) * d).applyQuaternion(q1).add(a.p);
+            v2.copy(a.p).addScaledVector(v3.set(0, 0.7 + k * 3.7, -60 * Math.max(0, (k - 0.72) / 0.28)).applyQuaternion(q1), 1);
             P.copy(v1);
             Q.setFromRotationMatrix(M.lookAt(P, v2, Y));
             fov = 52 + k * 12;
           }
         }
+      }
+      // Nothing solid between you and what you're looking at: the camera comes in closer instead.
+      const from = out || !a || !me ? null : me.dead ? a.bail?.group.position : a.p;
+      if (from && core.eventTime > 0 && !(i.cockpit && !i.back && !me!.dead)) {
+        let clear = 1;
+        for (let k = 1; k <= 7; k++) {
+          core.isle.near(v1.lerpVectors(from, P, k / 7), core.now, NEAR);
+          if (NEAR.d < 1) {
+            clear = Math.max(0.3, (k - 1) / 7);
+            break;
+          }
+        }
+        this.room = clear < this.room ? clear : Math.min(1, this.room + dt * 1.4);
+        P.lerpVectors(v1.copy(from), P, this.room);
       }
       // Never inside a hill or under the sea.
       const g = Math.max(0, core.isle.ground(P.x, P.z)) + 1.2;
@@ -758,4 +774,4 @@ export class Stage {
   }
 }
 
-const WHITE = new THREE.Color('#ffffff'), M = new THREE.Matrix4(), E = new THREE.Euler();
+const WHITE = new THREE.Color('#ffffff'), M = new THREE.Matrix4(), E = new THREE.Euler(), NEAR = { d: 99, n: V() };
