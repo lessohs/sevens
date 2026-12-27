@@ -2,32 +2,27 @@
 // your own fighter's eyes; intros, supers and endings cut away to see both.
 
 import * as THREE from 'three';
-import { Arcs } from './arcs.ts';
 import { textureLimit } from './model.ts';
 import { Actor, damp } from './actor.ts';
 import { Fx } from './fx.ts';
-import { Ink, PAINT } from './ink.ts';
+import { PAINT } from './ink.ts';
 import { KEY } from './looks.ts';
 import { Post } from './post.ts';
 import type { Quality } from './quality.ts';
 import { POWERS } from './powers.ts';
 import { Relics } from './relics.ts';
-import { BIOS, type FighterId, STATS } from './roster.ts';
-import { armed, type Ev, moveOf, type State, TECH } from './sim.ts';
-import { only, sign } from './sign.ts';
+import { type FighterId, STATS } from './roster.ts';
+import { type Ev, moveOf, type State, TECH } from './sim.ts';
 import { loadStage, type Stage } from './stage.ts';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-const TINT = new THREE.Color(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion();
+const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), Q3 = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0), FLIP = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 
 /** How much the eyes ride along with the recorded head (position, then turning) in each state. */
 /** While these last, your eyes go back to your opponent. */
-/** The name of their super, broken into lines for the big letters. */
-const shout = (id: FighterId) => { const w = moveOf(id, 'sup').name.toUpperCase().split(' '); return w.length > 2 ? `${w.slice(0, -1).join(' ')}|${w[w.length - 1]}` : w.join('|'); };
 /** Whose throws are seen from the side: chest to chest, there's nothing to see through your own eyes but a shoulder. */
 const CLOSE = new Set<FighterId>(['nightjar', 'cormac']);
-const REELING = new Set(['hit', 'stagger', 'crumple', 'air']);
 const DRAWN = new Set(['atk', 'cast', 'thr', 'thrown', 'hit', 'stagger', 'crumple', 'air', 'parry', 'ko', 'dizzy', 'win']);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0], dash: [0.4, 0], duck: [0.9, 0], blk: [0.45, 0], bstun: [0.55, 0.06], parry: [0.45, 0.04], atk: [0.42, 0.05], cast: [0.4, 0.03], thr: [0.6, 0.12], hit: [0.75, 0.2], stagger: [0.8, 0.24], crumple: [0.95, 0.3], air: [1, 0.55], down: [1, 0.6], getup: [1, 0.35], thrown: [1, 0.6], ko: [1, 0.8], tech: [0.6, 0.05], dizzy: [0.9, 0.35], win: [0.6, 0.1], intro: [0.5, 0] };
@@ -35,17 +30,12 @@ const RIDE: Record<string, [number, number]> = { free: [0.35, 0], jump: [0.5, 0]
 export interface Look { fov: number; shake: number; blur: boolean; gore: boolean; bright: number }
 /** How far into a knockout the picture turns to the winner, in steps. */
 export const WINNER = 80;
-/** While these last, words can be painted across the cage. */
-const LIVE = new Set<State['phase']>(['ready', 'fight', 'finish']);
-const called = (id: FighterId) => BIOS[id].alias.replace(' ', '|');
 type Shot = { kind: 'face' | 'side' | 'grab' | 'fall' | 'win' | 'show' | 'orbit' | 'pose'; who: number; t: number; side?: number };
 
 export class World {
   readonly cam = new THREE.PerspectiveCamera(64, 16 / 9, 0.045, 320);
   readonly post: Post;
   readonly fx = new Fx();
-  readonly ink = new Ink();
-  readonly arcs = new Arcs();
   readonly relics = new Relics(this.fx);
   actors: Actor[] = [];
   look: Look = { fov: 64, shake: 1, blur: true, gore: true, bright: 1 };
@@ -64,26 +54,8 @@ export class World {
   private shock = 0;
   private hurt = 0;
   private drama = 0;
-  private flash = 0;
-  /** Seconds left of a painted-over background, of ink on paper; who's painting; speed lines; the lens punching in. */
-  private painting = 0;
-  private inking = 0;
-  private painter = 0;
   /** What a throw's camera is following, once it has something to follow. */
   private hub = new THREE.Vector4();
-  /** How much further the paint behind a combo jumps out, just after a hit. */
-  private swell = 0;
-  /** Seconds of paint left behind an ability that's just gone off. */
-  private surge = 0;
-  /** How much of the picture that paint takes, and a word across it, for the moments that deserve one. */
-  private loud = 0.62;
-  private word = '';
-  private said = 9;
-  private long = 0.5;
-  private cry(word: string, who: number, long = 0.54, ink = 0.09) { this.word = word; this.said = 0; this.long = long; this.painter = who; this.surge = long - 0.08; this.loud = 1; this.inking = ink; }
-  /** Are the round calls painted into the cage? (Otherwise the display has to say them.) */
-  get calls() { return this.me >= 0 && this.actors.length === 2; }
-  private lines = 0;
   private punch = 0;
   private black = 1;
   private blind = 0;
@@ -118,7 +90,7 @@ export class World {
 
   private constructor(readonly renderer: THREE.WebGLRenderer, readonly stage: Stage, private q: Quality) {
     this.post = new Post(renderer, q);
-    stage.scene.add(this.fx.group, this.relics.group, this.arcs.group, this.ink.mesh);
+    stage.scene.add(this.fx.group, this.relics.group);
     // Your own head isn't drawn for you, but it should still throw a shadow.
     const sm = renderer.shadowMap as THREE.WebGLRenderer['shadowMap'] & { render(l: THREE.Light[], s: THREE.Scene, c: THREE.Camera): void }, orig = sm.render;
     sm.render = (l, s, c) => { const was = c.layers.mask; c.layers.enable(1); c.layers.enable(2); orig.call(sm, l, s, c); c.layers.mask = was; };
@@ -164,19 +136,13 @@ export class World {
     await this.renderer.compileAsync(this.stage.scene, this.cam).catch(() => {});
     if (my !== this.casting) return;
     // Weapons and shadows are only prepared by being drawn, so draw them all once where nobody sees.
-    const words = ['K.O.', 'NO|MERCY', 'PARRY', 'BREAK', 'FIGHT', 'ROUND 1', 'ROUND 2', 'FINAL|ROUND', 'FINISH IT', ...list.flatMap((a) => [shout(a.model.id), called(a.model.id)])];
-    only(words);
-    for (const t of words) this.renderer.initTexture(sign(t));
     const r = this.renderer, to = new THREE.WebGLRenderTarget(4, 4), put = this.relics.show(list);
-    for (const m of this.arcs.meshes) m.visible = true;
     r.setRenderTarget(to); r.shadowMap.autoUpdate = true;
     r.render(this.stage.scene, this.cam);
-    r.setRenderTarget(null); to.dispose(); put(); this.arcs.clear();
+    r.setRenderTarget(null); to.dispose(); put();
     list.forEach((a, i) => a.onStep(() => this.onStep?.(i, a)));
   }
   onStep: ((who: number, a: Actor) => void) | null = null;
-  /** The knockout letters are up. */
-  signing = false;
 
   resize(w: number, h: number, dpr: number) {
     const q = this.q, k = Math.min(dpr, q.dpr) * q.scale;
@@ -185,7 +151,7 @@ export class World {
     this.cam.aspect = w / Math.max(1, h);
     this.post.resize(w * k, h * k, q);
   }
-  setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; this.ink.rich = q.rain > 1000; for (const a of this.actors) a.model.detail(q.full); }
+  setQuality(q: Quality) { this.q = q; this.stage.setQuality(q); this.fx.amount = q.rain > 1000 ? 1 : 0.5; for (const a of this.actors) a.model.detail(q.full); }
 
   /** Fades from black. */
   /** Starts the next picture afresh, out of black (0: straight in). */
@@ -194,25 +160,10 @@ export class World {
 
   private bump(pitch: number, yaw: number, roll: number) { this.kickV.x += pitch * this.look.shake; this.kickV.y += yaw * this.look.shake; this.kickV.z += roll * this.look.shake; }
 
-  /** The walls light up from behind whoever this lands on. */
-  private wave(p: State['p'], who: number, power: number) { this.stage.live.amount = Math.min(1, 0.35 + this.look.shake); this.stage.live.wave(p[who].fx, p[who].fz, power, who); }
-
-  /** What a weapon leaves where it lands: a cut, a burst of fire, a dent in the air, a web of lightning. */
-  private bite(id: FighterId, at: THREE.Vector3, heavy: boolean, angle: number) {
-    const { ink, fx } = this, r = () => Math.random() - 0.5, k = heavy ? 1 : 0.66;
-    if (id === 'nightjar') { const w = angle + 0.35 + r() * 0.7; ink.put('cut', at, 1.05 * k, 0.17 * k, w, 0.24, id); if (heavy) ink.put('cut', at, 0.95, 0.13, w + 1.4 + r() * 0.4, 0.3, id, true); }
-    else if (id === 'cormac') { ink.put('splash', at, 0.62 * k, 0.62 * k, r() * 6, 0.26, id); fx.spray(at, UP, heavy ? 34 : 14, 0xffa040); }
-    else if (id === 'anvil') { ink.put('ring', at, 1.25 * k, 1.25 * k, r() * 6, 0.34, id); ink.put('star', at, 0.46 * k, 0.46 * k, r() * 6, 0.12, id); this.shock = Math.max(this.shock, 0.8 * k); this.bump(1.4 * k, 0, r() * 2); }
-    else { ink.put('bolt', at, 0.8 * k, 0.8 * k, r() * 6, 0.24, id); fx.spray(at, UP, heavy ? 20 : 9, 0x70d8ff); }
-  }
-
   /** What happened in the rules this step: sparks, shakes, cuts. */
   event(e: Ev, s: State) {
     const { fx, me } = this, p = s.p, a = this.actors[e.who], o = this.actors[1 - e.who];
-    if (this.calls && s.need <= 5) {
-      if (e.k === 'fight') { this.cry('FIGHT', me, 0.6, 0); this.lines = 1; this.shock = 0.6; this.wave(p, me, 1); }
-    }
-    if (!a || !o) { if (e.k === 'round') { this.said = 9; this.surge = 0; this.fx.clear(); this.ink.clear(); this.arcs.clear(); this.stage.live.clear(); this.fade(); this.shot = null; this.lastSt = ''; if (this.calls && s.need <= 5) this.cry(p.every((q) => q.wins === s.need - 1) ? 'FINAL|ROUND' : `ROUND ${e.n}`, 1 - me, 0.95, 0); } return; }
+    if (!a || !o) { if (e.k === 'round') { this.fx.clear(); this.fade(); this.shot = null; this.lastSt = ''; } return; }
     const mine = e.who === me, dir = A.set(p[e.who].fx, 0.12, p[e.who].fz).clone();
     const m = e.mv ? moveOf(p[e.who].id, e.mv) : null, at = o.mark(m?.v ?? 'H', a.chest, new THREE.Vector3());
     switch (e.k) {
@@ -220,97 +171,73 @@ export class World {
         const heavy = !!e.heavy, head = (m?.v ?? 'H') === 'H' || m?.v === 'O';
         fx.gore = this.look.gore;
         if (mine || me < 0) fx.strike(at, dir.setY(0.25), heavy, head, 1 - p[1 - e.who].hp / STATS[p[1 - e.who].id].hp + (p[e.who].id === 'nightjar' ? 0.25 : 0));
-        o.hitFlash(heavy ? 0.9 : 0.5);
-        this.wave(p, e.who, heavy ? 1 : 0.13);
-        const kick = mv0(m?.v ?? 'H', p[1 - e.who].re), force = heavy ? (e.k === 'counter' ? 1.35 : 1) : e.k === 'counter' ? 0.85 : 0.42;
-        if (mine || me < 0) { this.ink.hit(at, C.copy(at).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), heavy ? 0.5 : 0.36), p[e.who].id, force, kick); if (heavy) { this.punch = 1; this.lines = Math.max(this.lines, 0.55); } }
-        else { this.painter = e.who; this.lines = Math.max(this.lines, heavy ? 1 : 0.35); }
-        if (m && armed(p[e.who], m)) this.bite(p[e.who].id, mine || me < 0 ? at : D.set(0, -0.06, -0.95).applyQuaternion(this.cam.quaternion).add(this.cam.position), heavy, kick);
-        if (m?.zap) { fx.light(at, 0x46c8ff, 15, 0.22); fx.spray(at, UP, 24, 0x70d8ff); }
-        if (mine) { this.bump(heavy ? 1.6 : 0.5, 0, (Math.random() - 0.5) * (heavy ? 1.6 : 0.6)); this.shock = Math.max(this.shock, heavy ? 0.42 : 0.12); }
+        o.hitFlash(heavy ? 0.3 : 0.16);
+        if (heavy && (mine || me < 0)) this.punch = 1;
+        if (mine) this.bump(heavy ? 1.6 : 0.5, 0, (Math.random() - 0.5) * (heavy ? 1.6 : 0.6));
         else if (me >= 0) {
           const re = p[me].re, k = heavy ? 1 : 0.55;
           this.bump(re === 'hf' ? 7 * k : re === 'hb' || re === 'hd' ? -6 * k : 2 * k, re === 'hl' ? 8 * k : re === 'hr' ? -8 * k : 0, re === 'hl' ? 6 * k : re === 'hr' ? -6 * k : (Math.random() - 0.5) * 3);
-          this.shock = Math.max(this.shock, heavy ? 1 : 0.6); this.hurt = Math.min(1, this.hurt + (e.d ?? 20) / 130);
-          if (heavy) this.flash = 0.02;
+          this.shock = Math.max(this.shock, heavy ? 0.4 : 0.2); this.hurt = Math.min(0.6, this.hurt + (e.d ?? 20) / 220);
         } else this.bump(heavy ? 1.2 : 0.4, 0, 0);
-        this.hype = Math.min(1, this.hype + (heavy ? 0.2 : 0.06)); this.swell = heavy ? 0.2 : 0.1;
-        // The last blow of a super: everything stops, and it's seen from the side, in front of its own name.
-        if (e.mv === 'sup' && s.phase === 'fight' && s.stop > 20) { this.setShot('side', e.who); this.painter = e.who; this.painting = 0.7; this.inking = 0.1; this.flash = 0.3; this.hype = 1; this.wave(p, e.who, 1.3); }
+        this.hype = Math.min(1, this.hype + (heavy ? 0.2 : 0.06));
+        // The last blow of a super: everything stops, and it's seen from the side.
+        if (e.mv === 'sup' && s.phase === 'fight' && s.stop > 20) { this.setShot('side', e.who); this.hype = 1; }
         break;
       }
       case 'armor': fx.guard(at, dir.negate(), true); break;
       case 'block':
         fx.guard(at.lerp(B.copy(a.chest).setY(at.y), 0.28), dir.negate(), !!e.heavy);
-        if (e.heavy || mine) this.ink.put('ring', at, e.heavy ? 0.42 : 0.24, e.heavy ? 0.42 : 0.24, 0, 0.26, p[1 - e.who].id);
-        if (!mine) { this.bump(-1.6, (Math.random() - 0.5) * 3, 0); this.shoveV.z += e.heavy ? 1.6 : 0.8; this.shock = Math.max(this.shock, e.heavy ? 0.4 : 0.2); } else this.bump(0.5, 0, (Math.random() - 0.5) * 2);
+        if (!mine) { this.bump(-1.6, (Math.random() - 0.5) * 3, 0); this.shoveV.z += e.heavy ? 1.6 : 0.8; } else this.bump(0.5, 0, (Math.random() - 0.5) * 2);
         break;
-      case 'parry': {
-        const mid = C.copy(a.chest).lerp(o.chest, 0.42).setY((a.eye.y + o.eye.y) / 2 - 0.1);
-        fx.parry(mid, dir); this.wave(p, e.who, 0.9);
-        // Two hands meeting: one hard star between you, and everything else gives way to it.
-        if (!e.n) this.cry('PARRY', e.who);
-        this.ink.put('ring', mid, 0.95, 0.95, 0, 0.55, p[e.who].id); this.ink.put('star', mid, 0.3, 0.3, 0, 0.12, p[e.who].id); this.ink.put('rays', mid, 1.7, 1.7, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = Math.max(this.lines, 0.7); this.punch = 1;
-        this.shock = Math.max(this.shock, 0.5); this.hype = Math.min(1, this.hype + 0.3);
-        this.bump(1.4, 0, mine ? 3 : -3);
+      case 'parry':
+        fx.parry(C.copy(a.chest).lerp(o.chest, 0.42).setY((a.eye.y + o.eye.y) / 2 - 0.1), dir);
+        this.punch = 1; this.hype = Math.min(1, this.hype + 0.3); this.bump(1.4, 0, mine ? 3 : -3);
         break;
-      }
-      case 'break': this.cry('BREAK', e.who); this.wave(p, e.who, 1); this.ink.put('ring', a.chest, 1.9, 1.9, 0, 0.6, p[e.who].id); this.ink.put('splash', a.chest, 1.5, 1.5, 0, 0.7, p[e.who].id, true); this.painter = e.who; this.lines = 1; fx.spray(a.chest, UP, 10, 0xff7040); this.punch = 1; this.shock = 0.9; break;
+      case 'break': fx.guard(a.chest, UP, true); this.punch = 1; break;
       case 'tech': fx.guard(C.copy(a.chest).lerp(o.chest, 0.5), UP, true); this.bump(-2, 0, 2); break;
       case 'slam': case 'land': {
-        const b = p[e.k === 'slam' ? 1 - e.who : e.who];
-        fx.splash(b.x, b.z, 2.4);
-        if (e.k === 'slam') { this.wave(p, e.who, 1.1); C.set(b.x, 0.35, b.z); this.ink.put('splash', C, 1.5, 0.8, 0, 0.7, p[e.who].id); this.ink.put('rays', C, 2.2, 2.2, 0, 0.3, p[e.who].id); this.painter = e.who; this.lines = 1; this.punch = 1; }
-        const self = (e.k === 'slam' ? 1 - e.who : e.who) === me;
-        this.bump(self ? -9 : -2.4, 0, self ? 5 : (Math.random() - 0.5) * 2); this.shock = Math.max(this.shock, self ? 1 : 0.35);
-        if (self && e.k === 'slam') { this.hurt = Math.min(1, this.hurt + 0.6); this.flash = 0.02; }
+        const b = p[e.k === 'slam' ? 1 - e.who : e.who], self = (e.k === 'slam' ? 1 - e.who : e.who) === me;
+        fx.splash(b.x, b.z, 1.2);
+        this.bump(self ? -9 : -2.4, 0, self ? 5 : (Math.random() - 0.5) * 2);
+        if (self) { this.shock = Math.max(this.shock, 0.4); if (e.k === 'slam') this.hurt = Math.min(0.6, this.hurt + 0.35); }
         this.hype = Math.min(1, this.hype + 0.15);
         break;
       }
-      case 'wall': {
-        this.stage.rattle(e.x!, e.y!, e.z!, clamp((e.d ?? 3) / 4, 0.5, 1.6)); this.stage.live.wave(e.x!, e.z!, clamp((e.d ?? 3) / 5, 0.4, 1.1), 1 - e.who);
-        if (e.who === me) { this.bump(6, 0, 3); this.shock = 0.8; }
+      case 'wall':
+        this.stage.rattle(e.x!, e.y!, e.z!, clamp((e.d ?? 3) / 4, 0.5, 1.6));
+        if (e.who === me) this.bump(6, 0, 3);
         break;
-      }
-      case 'step': fx.splash(p[e.who].x, p[e.who].z, 0.8); if (e.n === 2 && e.who === me) this.shoveV.y -= 1.4; break;
-      case 'jump': fx.splash(p[e.who].x, p[e.who].z, 0.6); break;
-      case 'cast': this.ink.put('ring', C.copy(a.chest).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), mine && this.fp ? 1.2 : -0.35), 0.8, 0.8, 0, 0.5, p[e.who].id); break;
+      case 'step': fx.splash(p[e.who].x, p[e.who].z, 0.5); if (e.n === 2 && e.who === me) this.shoveV.y -= 1.4; break;
+      case 'jump': fx.splash(p[e.who].x, p[e.who].z, 0.5); break;
       case 'power': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1], c = a.chest;
-        this.wave(p, e.who, 0.6);
-        this.painter = e.who; this.surge = 0.42; this.loud = 0.62; if (!mine) this.ink.put('splash', C.copy(c).addScaledVector(D.set(p[e.who].fx, 0, p[e.who].fz), -0.4), 1.1, 1.1, 0, 0.45, p[e.who].id, true);
-        if (w.kind === 'arm') { fx.light(c, p[e.who].id === 'blackout' ? 0x46c8ff : 0xffa050, 26, 0.3); this.hype = Math.min(1, this.hype + 0.15); }
-        else if (w.kind === 'ring') { fx.light(c, 0xffc060, 40, 0.4); fx.ring(c, 1.3, 0.35, 0xffc870); this.shock = Math.max(this.shock, 0.5); this.bump(-1.5, 0, 0); }
-        else if (w.kind === 'fast') { fx.light(c, 0x46c8ff, 26, 0.3); fx.spray(c, UP, 30, 0x60d0ff); if (mine) this.flash = 0.1; }
-        else if (w.kind === 'dark') { fx.light(o.headAt, 0x9fb4c0, 40, 0.3); if (mine || !this.fp) fx.spray(o.headAt, UP, 40, 0xcfe0ea); else { this.flash = 0.4; this.shock = 1; } }
-        else if (w.kind === 'mark') { fx.ring(o.chest, 0.9, 0.35, 0xff3038); fx.light(o.chest, 0xff3038, 20, 0.35); }
-        else if (w.kind === 'rise') { { const q = p[e.who], z = p[1 - e.who], f = mine && this.fp ? 0.75 : 0; this.relics.scatter(q.x + (z.x - q.x) * f, q.z + (z.z - q.z) * f); } for (let n = 0; n < 3; n++) fx.burst('dust', C.set(p[e.who].x, 0.2 + n * 0.5, p[e.who].z), UP, 10, 3, 0.7, 0.16, 0.6, 0x15100d, -1, 0); fx.burst('spark', C.set(p[e.who].x, 0.6, p[e.who].z), UP, 30, 3.6, 0.7, 0.008, 0.6, 0xc02830, 2, 0.04); this.bump(mine ? -5 : 0, 0, 0); }
+        if (w.kind === 'ring') { fx.light(c, 0xffc060, 24, 0.3); this.bump(-1.5, 0, 0); }
+        else if (w.kind === 'dark') { if (mine || !this.fp) fx.spray(o.headAt, UP, 10, 0xcfe0ea); }
+        else if (w.kind === 'rise') { fx.burst('dust', C.set(p[e.who].x, 0.6, p[e.who].z), UP, 10, 2, 0.7, 0.16, 0.5, 0x15100d, -1, 0); this.bump(mine ? -5 : 0, 0, 0); }
         else if (w.kind === 'steel') this.bump(mine ? -1 : 0, 0, mine ? 2 : 0);
-        else if (w.kind === 'light') fx.light(C.set(p[e.who].x, 1, p[e.who].z), 0xffd080, 34, 0.6);
         break;
       }
-      case 'drain': if (!mine && this.fp) { this.bump((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2); this.hurt = Math.min(0.7, this.hurt + 0.14); } fx.light(C.copy(a.tip.rh).lerp(o.chest, 0.5), 0xb8ffd0, 1.6, 0.12); break;
-      case 'burst': C.set(e.x!, e.y!, e.z!); this.painter = e.who; this.surge = 0.55; this.loud = 0.8; this.lines = 1; for (let n = 0; n < Math.min(6, 1 + (e.n ?? 1)); n++) this.ink.put('stroke', B.copy(C).add(D.set((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.3)), 0.9, 0.14, 0.7 + n * 1.1 + Math.random() * 0.5, 0.42, p[e.who].id, n % 2 > 0); this.ink.put('rays', C, 2, 2, 0, 0.3, p[e.who].id); fx.ring(C.set(e.x!, e.y!, e.z!), 1.5, 0.4, 0xff3038); fx.light(C, 0xff3038, 60, 0.35); fx.burst('spark', C, UP, 12 * Math.min(8, e.n ?? 1), 4.5, 1.3, 0.008, 0.6, 0xff4048, 4, 0.05); this.shock = Math.max(this.shock, 0.8); this.drama = 0.35; break;
+      case 'drain': if (!mine && this.fp) { this.bump((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2); this.hurt = Math.min(0.5, this.hurt + 0.08); } break;
+      case 'burst': C.set(e.x!, e.y!, e.z!); fx.light(C, 0xff3038, 30, 0.3); fx.spray(C, UP, 24, 0xff4048); break;
       case 'fizz': {
         const w = POWERS[p[e.who].id][+e.mv![1] - 1];
         if (w.kind === 'drop') {
-          C.set(e.x!, 0.1, e.z!); fx.splash(e.x!, e.z!, 3.4); fx.burst('spark', C, UP, 50, 5, 0.9, 0.008, 0.6, 0xffb060, 8, 0.05); fx.light(C.setY(0.7), 0xffc890, 50, 0.2);
+          fx.splash(e.x!, e.z!, 2); fx.spray(C.set(e.x!, 0.1, e.z!), UP, 20);
           const near = clamp(1.6 - Math.hypot(e.x! - this.cam.position.x, e.z! - this.cam.position.z) * 0.25, 0.4, 1.3);
-          this.shock = Math.max(this.shock, near); this.shoveV.y -= 2.4 * near; this.bump(-5 * near, 0, (Math.random() - 0.5) * 6 * near); this.hype = Math.min(1, this.hype + 0.3);
-        } else fx.spray(C.set(e.x!, e.y!, e.z!), UP, 24, w.home ? 0x60d0ff : 0xff5048);
+          this.shock = Math.max(this.shock, near * 0.4); this.shoveV.y -= 2.4 * near; this.bump(-5 * near, 0, (Math.random() - 0.5) * 6 * near); this.hype = Math.min(1, this.hype + 0.3);
+        } else fx.spray(C.set(e.x!, e.y!, e.z!), UP, 12, w.home ? 0x60d0ff : 0xff5048);
         break;
       }
       case 'launch': this.hype = Math.min(1, this.hype + 0.2); break;
       case 'zap': {
         const f = () => a.tip.lh, t = new THREE.Vector3(p[e.who].x + p[e.who].fx * 5, 1.35, p[e.who].z + p[e.who].fz * 5), hit = Math.hypot(p[0].x - p[1].x, p[0].z - p[1].z) < moveOf(p[e.who].id, 's1').rch;
-        for (let i = 0; i < 3; i++) fx.bolt(f, () => (hit ? o.chest : t), 0.16 + i * 0.06, i ? 0.007 : 0.016);
-        fx.light(a.tip.lh, 0x46c8ff, 20, 0.3);
+        fx.bolt(f, () => (hit ? o.chest : t), 0.2, 0.014);
         break;
       }
-      case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 40, 0x60d0ff); fx.ring(C, 1.1, 0.25, 0x40b8ff); fx.light(C.clone(), 0x46c8ff, 22, 0.25); if (mine && e.n) { this.shock = 0.9; this.post.cut(); this.lastSt = ''; } break;
-      case 'super': this.wave(p, e.who, 1.2); this.painter = e.who; this.painting = 0.4; this.drama = 0.4; this.hype = 1; this.setShot('face', e.who); break;
-      case 'finish': if (mine && this.calls) this.cry('FINISH IT', me, 1.15, 0.12); this.drama = 0.55; this.hype = 1; this.shock = 0.8; break;
-      case 'finished': case 'ko': this.wave(p, e.who, 1.4); this.hype = 1; this.shock = 1; this.drama = 0.35; this.painter = e.who; this.painting = 1.15; this.inking = 0.85; this.punch = 1; break;
+      case 'blink': fx.spray(C.set(e.x!, 1.1, e.z!), UP, 12, 0x60d0ff); if (mine && e.n) { this.post.cut(); this.lastSt = ''; } break;
+      case 'super': this.drama = 0.3; this.hype = 1; this.setShot('face', e.who); break;
+      case 'finish': this.hype = 1; break;
+      case 'finished': case 'ko': this.hype = 1; this.shock = 0.4; this.punch = 1; break;
       case 'mercy': this.hype = 0.6; break;
       case 'over': break;
     }
@@ -340,11 +267,11 @@ export class World {
     else if (this.shot?.kind === 'show') { this.setShot(null); this.fade(); }
     // A throw nobody can get out of any more.
     if (this.shot?.kind === 'grab' && P[this.shot.who].st !== 'thr') this.setShot(null);
-    if (!this.shot && me >= 0) { const i = P.findIndex((p) => p.st === 'thr' && p.t > TECH + 1 && CLOSE.has(p.id)); if (i >= 0) { this.setShot('grab', i); this.post.lens.paint = Math.max(this.post.lens.paint, 0.7); } }
-    // A knockout: the blow is held as one frame of ink, then seen from the side as they go down, then the one still standing.
-    if (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish') && s.winner >= 0 && s.stop === 0 && s.t < WINNER && !this.shot && P[s.winner].st !== 'thr') { this.setShot('fall', 1 - s.winner); this.inking = 0.05; this.flash = 0.35; }
+    if (!this.shot && me >= 0) { const i = P.findIndex((p) => p.st === 'thr' && p.t > TECH + 1 && CLOSE.has(p.id)); if (i >= 0) { this.setShot('grab', i); } }
+    // A knockout: the blow is held, then seen from the side as they go down, then the one still standing.
+    if (s.phase === 'ko' && (s.how === 'ko' || s.how === 'finish') && s.winner >= 0 && s.stop === 0 && s.t < WINNER && !this.shot && P[s.winner].st !== 'thr') { this.setShot('fall', 1 - s.winner); }
     if (this.shot?.kind === 'fall' && s.phase !== 'ko') this.setShot(null);
-    if (s.phase === 'ko' && s.winner >= 0 && s.t > WINNER && this.shot?.kind !== 'win') { this.setShot('win', s.winner); this.flash = 0.25; }
+    if (s.phase === 'ko' && s.winner >= 0 && s.t > WINNER && this.shot?.kind !== 'win') { this.setShot('win', s.winner); }
     if (s.phase === 'over' && this.shot?.kind !== 'win' && this.shot?.kind !== 'pose') this.setShot('win', Math.max(0, s.winner));
     const fp = me >= 0 && !this.shot && actors.length > 1;
     // A close-up is of one person: nobody else's elbow in the picture.
@@ -368,18 +295,6 @@ export class World {
       ac.update(s, i, at[i], B.copy(see), o ? (l) => o.mark(l, ac.chest, D) : null, dt);
     });
     this.relics.update(prev, s, a, actors, this.cam, fp ? me : -1, s.stop ? dt * 0.3 : dt);
-    for (const [i, ac] of actors.entries()) {
-      // The arc a fast hand, foot or weapon leaves. It hangs there while a blow lands.
-      const p = P[i], mv = p.st === 'atk' && p.mv ? moveOf(p.id, p.mv) : null, own = fp && i === me;
-      for (const side of [0, 1]) {
-        const limb = mv?.limb ?? '', on = !!mv && p.t > mv.s - (p.arm > 0 ? 11 : 6) && p.t < (mv.last ?? mv.s + mv.a) + 3 && (limb[0] === (side ? 'r' : 'l') || !!mv.hits), hand = limb[1] !== 'f';
-        const held = hand && !!mv && armed(p, mv) && this.relics.tip(ac, ac.model.id === 'anvil' ? (side ? 0 : 9) : side, C, B), at = held ? C : ac.tip[(side ? 'r' : 'l') + (hand ? 'h' : 'f')];
-        if (held) B.lerp(C, 0.3);
-        this.arcs.follow(i * 2 + side, on, at, held ? B : null, (own ? 0.05 : 0.085) * (mv && mv.d >= 60 ? 1.5 : 1), held ? 0.19 : 0.11, p.id, s.stop ? dt * 0.12 : dt);
-      }
-    }
-    this.arcs.update(fp ? this.eyeP : this.cam.position);
-
     // ---- camera
     const cam = this.cam;
     for (const [x, v, st, dm] of [[this.kick, this.kickV, 190, 17], [this.shove, this.shoveV, 160, 16]] as const) { const n = Math.ceil(dt / 0.008), h = dt / n; for (let i = 0; i < n; i++) { v.addScaledVector(x, -st * h).multiplyScalar(Math.exp(-dm * h)); x.addScaledVector(v, h); } }
@@ -387,7 +302,7 @@ export class World {
     cam.layers.set(0);
     if (!fp) cam.layers.enable(1);
     let fov = this.look.fov;
-    this.punch = damp(this.punch, 0, 9, dt); this.lines = Math.max(fp && P[me].fast ? 0.42 : 0, damp(this.lines, 0, 5.5, dt));
+    this.punch = damp(this.punch, 0, 9, dt);
     fov -= this.punch * 5 * this.look.shake;
     if (cam.aspect < 1) fov = Math.min(96, fov * 1.12);
     this.post.lens.focus = 0;
@@ -496,57 +411,22 @@ export class World {
 
     // ---- mood
     const own = me >= 0 ? P[me] : null, low = own ? 1 - own.hp / STATS[own.id].hp : 0;
-    this.shock = damp(this.shock, 0, 9, dt); this.hurt = damp(this.hurt, fp && low > 0.7 ? 0.28 + (low - 0.7) * 0.9 : 0, 2.6, dt);
-    this.drama = damp(this.drama, s.phase === 'finish' ? 0.5 : 0, s.stop ? 0 : 2.2, dt); this.flash = damp(this.flash, 0, 16, dt); this.black = damp(this.black, 0, 7, dt);
+    this.shock = damp(this.shock, 0, 9, dt); this.hurt = damp(this.hurt, fp && low > 0.75 ? 0.16 : 0, 2.6, dt);
+    this.drama = damp(this.drama, 0, s.stop ? 0 : 2.2, dt); this.black = damp(this.black, 0, 7, dt);
     const calm = s.phase === 'fight' ? 0.3 : s.phase === 'finish' || s.phase === 'ko' ? 0.9 : 0.4;
     this.hype = damp(this.hype, calm, 0.7, dt);
     this.stage.hype.value = this.hype;
-    this.dark = damp(this.dark, this.shot?.kind === 'face' ? 1.25 : s.phase === 'finish' ? 0.62 : 1, 9, dt);
+    this.dark = damp(this.dark, this.shot?.kind === 'face' ? 1.25 : 1, 9, dt);
     this.stage.setLight(this.dark);
     this.strips(s, at, dt);
     const L = this.post.lens;
     // Their picture is cut: not quite black, so a shape coming at you can still be made out.
     const cut = fp && P[me].dark ? 0.9 - 0.1 * Math.sin(this.time * 31) * Math.sin(this.time * 7.3) : 0;
     this.blind = damp(this.blind, cut, cut ? 16 : 5, dt);
-    // Paint: close-ups, knockouts, the select screen and the winner stand in front of their own colours instead of the yard.
-    const sk = this.shot?.kind, st = this.shot?.t ?? 0, posed = sk === 'pose' || sk === 'face' || (sk === 'show' && st < 1.4) || sk === 'win' || sk === 'fall' || sk === 'side';
-    // A super that's landing keeps the paint up until its last blow.
-    P.forEach((p, i) => { const o = P[1 - i]; if (o && p.st === 'atk' && p.mv === 'sup' && s.phase === 'fight' && REELING.has(o.st)) { this.painter = i; this.painting = Math.max(this.painting, 0.22); } });
-    P.forEach((p, i) => { if (p.st === 'thr' && p.t > TECH && (s.phase === 'fight' || s.phase === 'finish')) { this.painter = i; this.painting = Math.max(this.painting, 0.1); } });
-    if (posed && this.shot) this.painter = sk === 'fall' ? 1 - this.shot.who : this.shot.who;
-    this.painting = Math.max(0, this.painting - dt); this.inking = Math.max(0, this.inking - dt);
-    // A long combo paints the cage by itself: a burst behind whoever's taking it, bigger with every hit.
-    const full = posed || this.painting > 0, prey = s.phase === 'fight' && !full && P.length > 1 ? P.findIndex((p) => p.combo > 2 && REELING.has(p.st)) : -1;
-    if (prey >= 0) this.painter = 1 - prey;
-    this.swell = damp(this.swell, 0, 7, dt);
-    const combo = prey < 0 ? 0 : Math.min(0.7, 0.3 + 0.06 * (P[prey].combo - 3)) + this.swell, roar = LIVE.has(s.phase) && this.surge > 0 ? this.loud : 0; this.surge = Math.max(0, this.surge - dt);
-    const roused = Math.max(combo, roar);
-    L.paint = damp(L.paint, full ? 1 : roused, full ? 9 : roused > L.paint ? 14 : 4.5, dt); if (L.paint < 0.03 && !full && !roused) L.paint = 0;
-    L.ink = this.inking > 0 ? 1 : damp(L.ink, 0, 7, dt); if (L.ink < 0.02) L.ink = 0;
-    L.lines = this.lines * this.look.shake < 0.03 ? 0 : Math.min(1, this.lines * this.look.shake);
-    // The letters come at you, land behind them, and creep closer.
-    this.signing = (sk === 'fall' || sk === 'side') && st > 0.05;
-    if (this.signing) {
-      const t = st - 0.05, wide = Math.min(sk === 'side' ? 0.95 : 1, this.cam.aspect * (sk === 'side' ? 0.54 : 0.6));
-      L.sign = sign(sk === 'side' ? shout(P[this.shot!.who].id) : s.how === 'finish' ? 'NO|MERCY' : 'K.O.');
-      // The two of them stand to the right of a super's name, so it can be read.
-      L.signAt.set(sk === 'side' ? 0.415 : 0.5, 0.575);
-      L.signSize = wide * (1 + 0.05 * t + 1.1 * this.look.shake * Math.exp(-20 * t) * Math.cos(16 * t));
-      if (t - dt < 0.1 && t >= 0.1) { this.shock = Math.max(this.shock, 0.7); this.bump(0.5, 0, 0.4); }
-    } else if (sk === 'show' || sk === 'win') {
-      // Who this is, behind them, while they show off.
-      const t = Math.max(0, st - (sk === 'win' ? 0.25 : 0.12)), name = called(P[this.shot!.who].id);
-      L.sign = sign(name); if (this.cam.aspect > 1.2) L.signAt.set(0.4, 0.575); else L.signAt.set(0.5, 0.86);
-      L.signSize = t ? Math.min(0.86, this.cam.aspect * (name.includes('|') ? 0.5 : 0.47)) * (1 + 0.05 * t + 1.1 * this.look.shake * Math.exp(-20 * t) * Math.cos(16 * t)) : 0;
-    } else if ((this.said += dt) < this.long && fp && LIVE.has(s.phase)) {
-      const t = this.said, wide = Math.min(1, this.cam.aspect * 0.6);
-      L.sign = sign(this.word); L.signAt.set(0.5, this.word === 'FINISH IT' ? 0.6 : 0.575);
-      L.signSize = wide * (this.word.includes('|') ? 0.8 : this.word === 'FINISH IT' ? 0.86 : 1) * (1.02 + 0.08 * t + 0.9 * this.look.shake * Math.exp(-24 * t) * Math.cos(18 * t));
-    } else L.signSize = 0;
-    // They can't defend themselves: the yard goes quiet, and they light up in your colour.
-    const open = fp && P[1 - me] && (s.phase === 'finish' ? s.winner === me : s.phase === 'fight' && (P[1 - me].st === 'stagger' || P[1 - me].st === 'crumple'));
-    L.hush = damp(L.hush, open ? 1 : 0, open ? 9 : 6, dt); if (L.hush < 0.01) L.hush = 0;
-    const who = actors[Math.min(this.painter, actors.length - 1)]?.model.id;
+    // On the select screen a fighter stands in front of their own colours instead of the yard. In a fight nothing ever covers the cage.
+    const sk = this.shot?.kind;
+    L.paint = damp(L.paint, sk === 'pose' ? 1 : 0, 9, dt); if (sk !== 'pose') L.paint = 0;
+    const who = actors[Math.min(this.shot?.who ?? 0, actors.length - 1)]?.model.id;
     if (who) { const [c1, c2, c3] = PAINT[who]; L.ca.setHex(c1, THREE.LinearSRGBColorSpace); L.cb.setHex(c2, THREE.LinearSRGBColorSpace); L.cd.setHex(c3, THREE.LinearSRGBColorSpace); }
     // "Behind" starts just past whoever's furthest from the eye, if they're in the picture at all.
     let deep = 0; for (const [i, ac] of actors.entries()) if (sk === 'side' || sk === 'grab' || sk === 'orbit' || sk === 'fall' || (sk ? i === this.shot!.who : i !== me)) deep = Math.max(deep, B.copy(ac.chest).sub(this.cam.position).dot(this.cam.getWorldDirection(C)) + (sk === 'face' ? 0.55 : 0.85));
@@ -563,14 +443,14 @@ export class World {
     const mid = actors[sk ? Math.min(this.shot!.who, actors.length - 1) : fp ? 1 - me : 0];
     if (mid) { B.copy(mid.chest).lerp(mid.headAt, sk === 'face' ? 1 : 0.35).project(this.cam); L.burst.set(clamp(B.x * 0.5 + 0.5, 0.05, 0.95), clamp(B.y * 0.5 + 0.5, 0.1, 0.95)); }
     const show = sk === 'pose' ? 1.15 : 1;
-    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); if (fp && i !== me && L.hush) rm.lerp(TINT.setHex(PAINT[P[me].id][0]).multiplyScalar(1.9), L.hush * 0.8); rm.multiplyScalar((fp ? (i === me ? 0.35 : 1.2) : 1) * show * (0.35 + 0.65 * this.dark)); });
-    L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.flash = this.flash; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
+    actors.forEach((ac, i) => { const rm = ac.model.state.uRim.value.setHex(PAINT[ac.model.id][0]); rm.multiplyScalar((fp ? (i === me ? 0.35 : 1.2) : 1) * show * (0.35 + 0.65 * this.dark)); });
+    L.shock = this.shock * this.look.shake + this.blind * 0.5; L.hurt = fp ? this.hurt : 0; L.drama = this.drama; L.black = Math.max(this.black, this.blind); L.blur = this.look.blur ? 1 : 0;
     this.draw(dt);
   }
 
-  /** The strips round the cage: each end in its fighter's colour, all of it for a super or a winner, red for whoever's nearly done. */
+  /** The strips round the cage: each end in its fighter's colour, all of it for a super or a winner. */
   private strips(s: State, at: { x: number; z: number }[], dt: number) {
-    const { lvAxis: { value: ax }, lvLow: { value: low }, lvPower, lvTime } = this.stage.live.uniforms, [a, b] = at, k = this.shot?.kind;
+    const { lvAxis: { value: ax }, lvPower } = this.stage.live.uniforms, [a, b] = at, k = this.shot?.kind;
     const all = this.actors.length < 2 ? 0 : k === 'face' || k === 'show' || k === 'win' ? this.shot!.who : (s.phase === 'ko' || s.phase === 'over') && s.winner >= 0 ? s.winner : -1;
     ax.w = damp(ax.w, all < 0 ? 0 : all ? 1 : -1, 7, dt);
     if (b) {
@@ -578,10 +458,7 @@ export class World {
       if (l > 0.05) { ax.x = damp(ax.x, x / l, 5, dt); ax.y = damp(ax.y, z / l, 5, dt); }
       ax.z = damp(ax.z, ((a.x + b.x) * ax.x + (a.z + b.z) * ax.y) / 2, 5, dt);
     }
-    const near = (i: number) => (s.p[i] && this.actors.length > 1 && (s.phase === 'fight' || s.phase === 'finish') && s.p[i].hp / STATS[s.p[i].id].hp < 0.28 ? 1 : 0);
-    low.set(damp(low.x, near(0), 3, dt), damp(low.y, near(1), 3, dt), 0);
-    lvPower.value = 0.25 + 0.75 * this.dark; lvTime.value = this.time;
-    this.stage.live.fade(dt);
+    lvPower.value = 0.25 + 0.75 * this.dark;
   }
 
   private velSide(a: State, b: State, i: number) { const p = a.p[i], q = b.p[i]; return ((q.x - p.x) * -q.fz + (q.z - p.z) * q.fx) * 60; }
@@ -611,7 +488,7 @@ export class World {
     const f = B.set(q.fx, 0, q.fz).clone(), r = new THREE.Vector3(-q.fz, 0, q.fx), h = ac.scale;
     if (sh.kind === 'face') {
       cam.position.copy(ac.headAt).addScaledVector(f, 0.92 - t * 0.35).addScaledVector(r, 0.34).add(D.set(0, -0.16, 0));
-      cam.lookAt(D.copy(ac.headAt).addScaledVector(r, -0.03).setY(ac.headAt.y - 0.045)); // the face sits above the name
+      cam.lookAt(D.copy(ac.headAt).addScaledVector(r, -0.03).setY(ac.headAt.y - 0.02));
       L.focus = 1; L.focusAt = cam.position.distanceTo(ac.headAt);
       return 42;
     }
@@ -619,9 +496,7 @@ export class World {
       const win = sh.kind === 'win', a = (win ? 0.62 : i ? -0.95 : 0.95) + t * (win ? -0.16 : i ? 0.2 : -0.2), d = (win ? 1.5 + 1.3 * Math.exp(-t * 5) : 1.75 - t * 0.22) * h, y = win ? 0.92 + t * 0.06 : 0.62 + t * 0.36;
       cam.position.set(q.x, 0, q.z).addScaledVector(f, Math.cos(a) * d).addScaledVector(r, Math.sin(a) * d).setY(y * h);
       this.fence(cam.position, 4.42);
-      // They stand to the right of their own name, so it can be read (on a tall screen there's no room for that).
       D.copy(ac.chest).lerp(ac.headAt, win ? 0.62 : 0.35);
-      if (cam.aspect > 1.2) D.addScaledVector(C.set(cam.position.z - D.z, 0, -(cam.position.x - D.x)).normalize(), -0.31 * d);
       cam.lookAt(D);
       L.focus = 0.85; L.focusAt = cam.position.distanceTo(ac.headAt);
       return win ? 46 : 44;
@@ -652,8 +527,7 @@ export class World {
       const sd = (sh.side ??= r.x * mx + r.z * mz > 0 ? -1 : 1), a = 0.3 + t * 0.3, d = 2.15 - t * 0.25;
       cam.position.set(mx, 0, mz).addScaledVector(r, Math.cos(a) * d * sd).addScaledVector(f, -Math.sin(a) * d).setY(0.72 + t * 0.12);
       this.fence(cam.position, 4.42);
-      D.set(mx - cam.position.x, 0, mz - cam.position.z).normalize(); const left = 0.36 * Math.min(1.8, cam.aspect);
-      cam.lookAt(mx + D.z * left, 1.08, mz - D.x * left);
+      cam.lookAt(mx, 1.08, mz);
       return 58;
     }
     if (sh.kind === 'grab') {
@@ -679,7 +553,6 @@ export class World {
     const r = this.renderer;
     r.info.reset();
     this.fx.update(dt, this.cam);
-    this.ink.update(dt);
     this.stage.update(this.time, dt, this.cam);
     r.shadowMap.autoUpdate = !this.stage.mirror(r, this.cam, []);
     this.post.render(this.stage.scene, this.cam, this.time, dt);
@@ -697,7 +570,6 @@ export class World {
     for (const a of this.cache.values()) void a.then((x) => { this.relics.drop(x); x.dispose(); }).catch(() => {});
     this.relics.dispose();
     this.fx.dispose();
-    this.ink.dispose(); this.arcs.dispose();
     this.post.dispose();
     this.stage.dispose();
     this.renderer.dispose();
@@ -705,5 +577,3 @@ export class World {
   }
 }
 const E = new THREE.Euler(), E2 = new THREE.Euler();
-/** Which way a blow swings, as an angle on the screen, from how they're knocked: a hook sweeps across, an uppercut goes up. */
-const mv0 = (level: string, re: string) => (re === 'hl' ? 0.12 : re === 'hr' ? Math.PI - 0.12 : re === 'hb' ? Math.PI / 2 : re === 'hd' ? -Math.PI / 2 : level === 'L' ? 0.25 : Math.random() < 0.5 ? 0.6 : Math.PI - 0.6);

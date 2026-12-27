@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { LIGHT } from './ink.ts';
 
 const N = 700, DECALS = 48;
-type Kind = 'sweat' | 'blood' | 'spark' | 'water' | 'dust' | 'arc' | 'glow' | 'ring';
-const KIND: Record<Kind, number> = { sweat: 0, water: 0, blood: 1, spark: 2, arc: 2, dust: 3, glow: 4, ring: 5 };
+type Kind = 'sweat' | 'blood' | 'spark' | 'water' | 'dust' | 'glow';
+const KIND: Record<Kind, number> = { sweat: 0, water: 0, blood: 1, spark: 2, dust: 3, glow: 4 };
 
 interface Bolt { from: () => THREE.Vector3; to: () => THREE.Vector3; t: number; life: number; w: number }
 
@@ -52,8 +52,8 @@ export class Fx {
           else if ( k < 1.5 ) { al = smoothstep( 1., .7, r ) * ( 1. - a * a * a ); float h = smoothstep( .4, .1, length( vP - vec2( -.3, .35 ) ) ); gl_FragColor = vec4( ( c + h * .35 ) * al, al ) * vN; }
           else if ( k < 2.5 ) { al = pow( max( 0., 1. - r ), 1.4 ) * ( 1. - a ); gl_FragColor = vec4( c * al * 7., 0. ); }
           else if ( k < 3.5 ) { al = pow( max( 0., 1. - r ), 1.6 ) * ( 1. - a ) * .22 * vN; gl_FragColor = vec4( c * al, al ); }
-          else if ( k < 4.5 ) { al = pow( max( 0., 1. - r ), 2.6 ) * ( 1. - a ) * ( 1. - a ); float sx = pow( max( 0., 1. - abs( vP.y ) * 14. ), 2. ) * max( 0., 1. - abs( vP.x ) ) + pow( max( 0., 1. - abs( vP.x ) * 18. ), 2. ) * max( 0., 1. - abs( vP.y ) ) * .6; gl_FragColor = vec4( c * ( al * 3. + sx * ( 1. - a ) * 1.6 ), 0. ); }
-          else { float w = smoothstep( .22, 0., abs( r - .3 - .6 * sqrt( a ) ) ) * ( 1. - a ) * ( 1. - a ); gl_FragColor = vec4( c * w * 1.4, 0. ); } }`,
+          else { al = pow( max( 0., 1. - r ), 2.6 ) * ( 1. - a ) * ( 1. - a ); gl_FragColor = vec4( c * al * 3., 0. ); }
+ }`,
     });
     for (let i = 0; i < N; i++) this.data[i * 4 + 1] = 1;
     const m = new THREE.Mesh(g, this.mat);
@@ -94,7 +94,6 @@ export class Fx {
   /** Flashes right in front of your eyes are kept small, or they'd hide the whole fight. */
   private close(at: THREE.Vector3) { return Math.min(1, Math.max(0.12, (at.distanceTo(this.eye) - 0.1) / 0.8)); }
   glow(at: THREE.Vector3, size: number, life: number, color: number) { this.one('glow', at.x, at.y, at.z, 0, 0, 0, size * this.close(at), life, color, 0, 0, 0); }
-  ring(at: THREE.Vector3, size: number, life: number, color: number) { this.one('ring', at.x, at.y, at.z, 0, 0, 0, size * this.close(at), life, color, 0, 0, 0); }
 
   light(at: THREE.Vector3, color: number, k: number, life: number) {
     this.flare.position.copy(at); this.flare.color.set(color);
@@ -102,14 +101,12 @@ export class Fx {
   }
 
   strike(at: THREE.Vector3, dir: THREE.Vector3, heavy: boolean, head: boolean, hurt: number) {
-    this.burst('sweat', at, dir, heavy ? 46 : 20, heavy ? 3.6 : 2.4, 0.45, heavy ? 0.0085 : 0.006, 0.7, 0xdfeaff);
+    this.burst('sweat', at, dir, heavy ? 26 : 12, heavy ? 3.6 : 2.4, 0.45, heavy ? 0.0085 : 0.006, 0.7, 0xdfeaff);
     if (this.gore && (head || heavy) && Math.random() < 0.35 + hurt) {
       this.burst('blood', at, dir, heavy ? 26 : 9, heavy ? 3.2 : 2, 0.42, heavy ? 0.011 : 0.008, 0.9, 0x5a0503);
       for (let i = 0; i < (heavy ? 3 : 1); i++) this.splat(at.x + dir.x * (0.4 + Math.random() * 1.2) + (Math.random() - 0.5) * 0.7, at.z + dir.z * (0.4 + Math.random() * 1.2) + (Math.random() - 0.5) * 0.7, 0.12 + Math.random() * (heavy ? 0.4 : 0.18));
     }
-    this.glow(at, heavy ? 0.3 : 0.17, heavy ? 0.1 : 0.07, 0xfff0d8);
-    this.burst('dust', at, dir, heavy ? 4 : 1, 1.6, 0.6, 0.1, 0.4, 0x8c96a6, -0.2, 0);
-    if (heavy) { this.ring(at, 0.34, 0.16, 0x51607a); this.light(A.copy(at).addScaledVector(dir, -0.45).setY(at.y + 0.18), 0xffe2c0, 9, 0.12); }
+    this.glow(at, heavy ? 0.11 : 0.07, 0.06, 0xfff0d8);
   }
 
   guard(at: THREE.Vector3, dir: THREE.Vector3, heavy: boolean) {
@@ -119,7 +116,7 @@ export class Fx {
   }
 
   parry(at: THREE.Vector3, toward: THREE.Vector3) {
-    // Only a few, thrown wide: a glare here would white out the drawing that the picture turns into.
+    // Only a few, thrown wide.
     this.burst('spark', at, toward, 12, 7, 1.6, 0.004, 0.4, 0xffe08a, 5, 0.03);
   }
 

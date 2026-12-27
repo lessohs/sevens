@@ -52,8 +52,6 @@ export interface Model {
   /** Fewer triangles for slow devices; and whether hair throws its own shadow. */
   detail(full: boolean): void;
   face(shape: string, v: number): void;
-  /** Another, much simpler, body that moves exactly with this one (somebody else sees to its material). */
-  twin(): THREE.SkinnedMesh[];
   dispose(): void;
 }
 
@@ -172,12 +170,6 @@ export async function loadModel(id: FighterId): Promise<Model> {
         if (i !== undefined) m.morphTargetInfluences![i] = v;
       }
     },
-    twin: () => shades.map((s) => {
-      const m = new THREE.SkinnedMesh(s.geometry, flat);
-      m.bind(s.skeleton, s.bindMatrix); m.position.copy(s.position); m.quaternion.copy(s.quaternion); m.scale.copy(s.scale); m.frustumCulled = false;
-      s.parent!.add(m);
-      return m;
-    }),
     detail(full) {
       for (const s of swaps) s.mesh.geometry = full ? s.full : s.low;
       for (const h of locks) h.castShadow = full;
