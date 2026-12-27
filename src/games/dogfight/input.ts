@@ -36,13 +36,13 @@ export class Input {
       if (e.code === 'KeyE') this.dodge = 1;
       if (e.code === 'KeyQ') this.dodge = -1;
       if (e.code === 'KeyF') this.hook = true;
-      if (e.code === 'KeyV') this.vAt = performance.now();
+      if (e.code === 'KeyV') this.vAt = e.timeStamp;
     });
     on(window, 'keyup', (e: KeyboardEvent) => {
       this.down.delete(e.code);
       if (e.code === 'KeyV') {
         // A tap changes the view; a hold was a look over the shoulder.
-        if (performance.now() - this.vAt < 220) this.cockpit = !this.cockpit;
+        if (this.locked && e.timeStamp - this.vAt < 220) this.cockpit = !this.cockpit;
         this.back = false;
       }
     });

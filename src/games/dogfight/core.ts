@@ -279,9 +279,10 @@ export class Core {
       if (p.dead) return;
     }
     // Straight off the deck there's nothing to hit but each other, and that's switched off for a moment.
-    if (ev === 'course' && t < 1.4) return;
-    this.touch(p);
-    if (!p.dead) this.bump(p);
+    if (ev !== 'course' || t >= 1.4) {
+      this.touch(p);
+      if (!p.dead) this.bump(p);
+    }
     if (!p.dead && ev === 'course' && this.match.phase === 'live') this.course(p);
   }
 

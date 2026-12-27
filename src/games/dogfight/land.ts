@@ -90,7 +90,7 @@ function treeShapes(): THREE.BufferGeometry[] {
   // An umbrella pine, a cypress and a bush.
   const pine = merge(
     tint(new THREE.CylinderGeometry(0.22, 0.42, 5.4, 6).translate(0, 2.4, 0), '#4a2c1e', '#7a4a30'),
-    tint(blob(2.9, 2, 0.16, 3, 0.42).translate(0.2, 5.7, 0), '#1c4420', '#6a9a34'),
+    tint(blob(2.9, 1, 0.16, 3, 0.42).translate(0.2, 5.7, 0), '#1c4420', '#6a9a34'),
     tint(blob(1.9, 1, 0.2, 9, 0.5).translate(-1.6, 5.1, 0.8), '#1a3f1e', '#54862e'),
   );
   const cypress = merge(
@@ -196,8 +196,9 @@ export class Land {
     const r = rng(this.isle.seed ^ 0x7ee5), isle = this.isle, noise = new Noise(isle.seed ^ 99), up = new THREE.Vector3();
     const shapes = treeShapes();
     this.geos.push(...shapes);
-    // Eight slices of the island, so the half behind you isn't drawn.
-    const slices = Array.from({ length: 8 }, () => shapes.map(() => [] as THREE.Matrix4[]));
+    // Planted in square patches, so the ones out of view aren't drawn.
+    const PATCH = 420, W = 6, patches = Array.from({ length: W * W }, () => shapes.map(() => [] as THREE.Matrix4[]));
+    const patch = (v: number) => Math.min(W - 1, Math.max(0, Math.floor(v / PATCH + W / 2)));
     const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
     let left = 2600;
     for (let tries = 0; tries < 26000 && left > 0; tries++) {
@@ -208,10 +209,10 @@ export class Land {
       if (isle.props.some((o) => o.kind !== 'carrier' && Math.hypot(o.p.x - x, o.p.z - z) < (o.kind === 'hangar' ? 52 : 15))) continue;
       if (isle.towns.some((o) => Math.hypot(o.x - x, o.z - z) < 9)) continue;
       const kind = r() < 0.4 ? 0 : r() < 0.45 ? 1 : 2, k = 0.75 + r() * 0.75;
-      slices[Math.floor((a / (Math.PI * 2)) * 8) % 8][kind].push(new THREE.Matrix4().compose(p.set(x, y - 0.3, z), q.setFromAxisAngle(Y, r() * 7), s.set(k, k * (0.85 + r() * 0.35), k)));
+      patches[patch(z) * W + patch(x)][kind].push(new THREE.Matrix4().compose(p.set(x, y - 0.3, z), q.setFromAxisAngle(Y, r() * 7), s.set(k, k * (0.85 + r() * 0.35), k)));
       left--;
     }
-    for (const slice of slices) slice.forEach((list, kind) => {
+    for (const p of patches) p.forEach((list, kind) => {
       if (!list.length) return;
       const m = new THREE.InstancedMesh(shapes[kind], this.leaf, list.length);
       list.forEach((t, i) => m.setMatrixAt(i, t));

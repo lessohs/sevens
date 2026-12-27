@@ -125,11 +125,27 @@ test('a whole match alone ends with one winner', () => {
   assert.ok(core.match.pilots.every((p) => p.lives >= 0 && p.lives <= LIVES));
   // And round again on a new island.
   const old = core.match.seed;
-  while (core.match.phase !== 'lobby') {
+  while ((core.match.phase as string) !== 'lobby') {
     t += DT;
     core.advance();
   }
   assert.notEqual(core.match.seed, old);
+});
+
+test('the first ring counts straight off the deck', () => {
+  for (const seed of [1, 2, 5, 9]) {
+    let t = 0;
+    const core = new Core(solo, () => t, seed, 12), through = new Set<number>();
+    core.start();
+    while (core.eventTime < 3) {
+      t += DT;
+      core.advance();
+      for (const n of core.news.splice(0)) {
+        if (n.k === 'gate') through.add(n.id);
+      }
+    }
+    assert.ok(through.size >= 11, `${through.size} of 12 got the first ring on island ${seed}`);
+  }
 });
 
 test('dozing off at GO still gets you launched', () => {

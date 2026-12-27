@@ -325,8 +325,8 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
     stage.size(w, h);
     hud.size(w, h);
     // On a wide screen the lobby card has the left side to itself; the picture moves over for it.
-    stage.aside = w > 900 ? Math.min(0.42, 470 / w) : 0;
-    box.classList.toggle('narrow', w <= 900);
+    stage.aside = w > 700 ? Math.min(0.5, 470 / w) : 0;
+    box.classList.toggle('narrow', w <= 700);
   };
   const watch = new ResizeObserver(fit);
   watch.observe(box);

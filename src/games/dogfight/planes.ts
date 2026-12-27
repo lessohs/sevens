@@ -448,6 +448,8 @@ function propBlur(): THREE.CanvasTexture {
 }
 
 export class PlaneModel {
+  /** The windscreen: hidden from inside, where it would only fog the view. */
+  glass!: THREE.Material;
   readonly group = new THREE.Group();
   /** Where the pilot sits: the bean goes in here. */
   readonly seat = new THREE.Group();
@@ -513,6 +515,7 @@ export class PlaneModel {
     // A little windscreen.
     const glass = new THREE.MeshStandardMaterial({ color: '#cfeaf5', metalness: 0, roughness: 0.06, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
     this.junk.push(glass);
+    this.glass = glass;
     const pane = add(new THREE.CylinderGeometry(0.42, 0.56, 0.52, 16, 1, true, Math.PI * 0.62, Math.PI * 0.76).translate(0, y + 0.36, z - 0.32), glass);
     pane.castShadow = false;
     const frame = new Kit();

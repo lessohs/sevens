@@ -24,6 +24,9 @@ const ease = (k: number) => {
 };
 export const colourOf = (p: Pilot | undefined) => COLOURS[p?.hue ?? 0] ?? COLOURS[0];
 
+/** The same, bright enough to read as words on the dark panels. */
+export const inkOf = (p: Pilot | undefined) => ({ '#3a3f55': '#a3abc9', '#8a5a34': '#d9a273', '#e8352b': '#ff6a5e', '#1f8fff': '#5cb0ff', '#a45cff': '#c08dff' } as Record<string, string>)[colourOf(p)] ?? colourOf(p);
+
 /** One pilot as drawn: the plane, the bean, the trails, and the bean again when it's been thrown out. */
 class Actor {
   model: PlaneModel;
@@ -557,6 +560,7 @@ export class Stage {
       if (b.parent !== this.scene) this.scene.add(b);
       b.visible = true;
       a.bean.inside(false);
+      a.model.glass.visible = true;
       v1.set(-2.9, 0, -4.6).applyQuaternion(a.q).add(s.p);
       b.position.set(v1.x, isle.props[0].p.y + CARRIER.deck, v1.z);
       b.quaternion.copy(a.q);
@@ -585,6 +589,7 @@ export class Stage {
       if (b.parent !== this.scene) this.scene.add(b);
       b.visible = true;
       a.bean.inside(false);
+      a.model.glass.visible = true;
       const top = i < 3, x = top ? [0, 4.3, -4.3][i] : (i % 2 ? 1 : -1) * (8.4 + Math.floor((i - 3) / 2) * 1.7), z = top ? 34 : 32.5 + (i % 3) * 1.1;
       this.onDeck(x, z, b.position).y += top ? [2.6, 1.8, 1.2][i] : 0;
       b.rotation.set(0, yaw + (top ? 0 : (i % 2 ? 1 : -1) * 0.5), 0);
@@ -611,6 +616,7 @@ export class Stage {
     const P = this.camP, Q = this.camQ;
     const a = this.actors.get(core.link.id);
     a?.bean.inside(false);
+    if (a) a.model.glass.visible = true;
 
     if (m.phase === 'lobby' || m.phase === 'podium') {
       const podium = m.phase === 'podium';
@@ -666,6 +672,7 @@ export class Stage {
           const inside = i.cockpit && !i.back && t > 0;
           if (inside) {
             a.bean.inside(true);
+            a.model.glass.visible = false;
             P.set(0, 1.5, -0.24).add(a.model.seat.position).applyQuaternion(a.q).add(a.p);
             // The view leans with the wings, but not all the way: you still have to aim.
             v1.set(0, 1, 0).applyQuaternion(a.q);

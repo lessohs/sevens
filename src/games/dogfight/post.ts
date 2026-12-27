@@ -89,7 +89,7 @@ export class Post {
   scale: number;
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
-    this.scale = Math.min(devicePixelRatio || 1, 1.75);
+    this.scale = Math.min(devicePixelRatio || 1, 1.5);
     const target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));

@@ -112,7 +112,6 @@
 .dogfight .df-row.out { opacity: .5; }
 .dogfight .df-row.cut { margin-top: 9px; }
 .dogfight .df-row.cut::before { content: ''; position: absolute; left: 0; right: 0; transform: translateY(-17px); border-top: 3px dashed #ff6b57; }
-.dogfight .df-list .df-row.cut::before { width: 214px; }
 .dogfight .df-place { width: 1.2em; text-align: right; font-weight: 700; }
 .dogfight .df-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); }
 .dogfight .df-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -127,7 +126,7 @@
 .dogfight .df-news .df-out { margin-left: 8px; color: var(--gold); }
 @keyframes df-in { from { opacity: 0; transform: translateX(18px); } }
 
-.dogfight .df-mid { position: absolute; left: 0; right: 0; top: 21%; text-align: center; text-shadow: 0 3px 14px rgba(20, 14, 30, .7); }
+.dogfight .df-mid { position: absolute; left: 0; right: 0; top: max(21%, 138px); text-align: center; text-shadow: 0 3px 14px rgba(20, 14, 30, .7); }
 .dogfight .df-kicker { font-weight: 700; font-size: 20px; color: var(--gold); }
 .dogfight .df-word { font: 400 30px/1.12 'Bowlby One', sans-serif; }
 .dogfight .df-line { font-size: 19px; font-weight: 700; }
@@ -164,6 +163,8 @@
 .dogfight .df-slide input { width: 100%; min-width: 0; accent-color: var(--red); }
 
 /* Small screens */
+@media (max-width: 1260px) { .dogfight .df-how { grid-template-columns: repeat(2, auto); } }
+@media (max-width: 980px) { .dogfight .df-how { grid-template-columns: auto; gap: 5px; } }
 .dogfight.narrow .df-how { display: none; }
 .dogfight.narrow .df-card { left: 50%; top: auto; bottom: 14px; transform: translateX(-50%); padding: 16px 18px 14px; max-height: 66%; }
 .dogfight.narrow .df-card .df-logo { font-size: 42px; }

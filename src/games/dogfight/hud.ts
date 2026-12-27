@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { Core, How, News, Plane } from './core.ts';
 import type { Look } from './flight.ts';
 import { BOARD, COLD, DODGE, EVENTS, GUN, HOOK, INTRO, LAPS, LIVES, ranking, RESPAWN, safeSpots, stormRadius, type Pilot } from './rules.ts';
-import { colourOf, type Stage } from './stage.ts';
+import { colourOf, inkOf, type Stage } from './stage.ts';
 import { alive, targetAt } from './targets.ts';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
@@ -98,7 +98,7 @@ export class Hud {
         if (n.by === me && n.id !== me) this.hitAt = this.t;
         break;
       case 'down': {
-        const p = core.pilot(n.id), by = core.pilot(n.by), last = core.event === 'fight' && (p?.lives ?? 1) <= 0;
+        const p = core.pilot(n.id), by = core.pilot(n.by), last = core.event === 'fight' && (p?.lives ?? 1) <= (core.link.host ? 0 : 1);
         if (!p) break;
         const row = el('div', 'df-news');
         if (by) this.name(row, by);
@@ -114,7 +114,8 @@ export class Hud {
           this.say(`${p.name} is down`, core.event === 'fight' && last ? 'Out for good' : 'Free boost', 1.7, false);
         }
         if (n.id === me) {
-          const left = p.lives;
+          // The host has already taken the plane off; everyone else hears about it in a moment.
+          const left = core.event === 'fight' && !core.link.host ? p.lives - 1 : p.lives;
           this.say(by ? `${by.name} got you` : DOWN[n.how][1], core.event !== 'fight' ? 'Back in a moment' : left > 0 ? `${left} plane${left > 1 ? 's' : ''} left` : 'That was your last plane', RESPAWN[core.event] - 0.2, true);
         }
         break;
@@ -139,7 +140,7 @@ export class Hud {
 
   private name(to: Element, p: Pilot) {
     const s = el('b', '', p.name, to);
-    s.style.color = colourOf(p);
+    s.style.color = inkOf(p);
   }
 
   private say(text: string, sub: string, secs: number, bad: boolean) {
@@ -526,7 +527,7 @@ export class Hud {
       if (podium) {
         el('div', 'df-kicker', 'Last one flying', this.board);
         const h = el('div', 'df-word', w ? w.name : 'Nobody', this.board);
-        if (w) h.style.color = colourOf(w);
+        if (w) h.style.color = inkOf(w);
       } else {
         el('div', 'df-kicker', ev.title, this.board);
         el('div', 'df-word', mine?.lost ? 'You lose a plane' : order.indexOf(mine!) < safeSpots(order.length) ? 'You’re safe' : 'Down to your last plane', this.board);

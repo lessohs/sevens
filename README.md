@@ -1,7 +1,8 @@
 # Arcade
 
-A small browser game site: a game menu at `/` with **Sevens** (the daily word game) and **Boys Day** (a co-op zombie
-road trip), and room for more. Works on phones and computers; controllers work on the menu and in Boys Day.
+A small browser game site: a game menu at `/` with **Sevens** (the daily word game), **Boys Day** (a co-op zombie
+road trip), **Dogfight** (last plane flying wins, with friends online) and more. Works on phones and computers;
+controllers work on the menu and in Boys Day. Dogfight needs a keyboard and mouse.
 
 Boys Day and the online-room code come from the Gambol site (michael-fourie/atrous), copied here with Michael's OK.
 
@@ -10,6 +11,7 @@ Boys Day and the online-room code come from the Gambol site (michael-fourie/atro
 - `src/client/`: the menu and the full-screen host games run in.
 - `src/games/<id>/`: one folder per game. `channel.ts` puts it on the menu.
   - `boys-day/`: runs inside the site (a plug-in, three.js).
+  - `dogfight/`: runs inside the site (three.js); how it works is in its own `AGENTS.md`.
   - `sevens/`: just the menu tile; the game itself is its own page, `public/sevens/index.html` (at `/sevens/`).
   - `_template/`: a starting point for a new game.
 - `src/server/`: the only server code: online rooms with 4-letter codes (Boys Day co-op).
