@@ -7,10 +7,10 @@ import { Brain } from './bots.ts';
 import { facing, fly, FLY, idle, launch, newBody, type Body, type Controls, type Near } from './flight.ts';
 import { Island } from './map.ts';
 import {
-  BOARD, BOOST, botName, COLD, DODGE, EVENTS, freeHue, GUN, HOOK, HP, INTRO, LAPS, LIVES, MAX_PILOTS, newPilot, PLANES, PODIUM, ranking, RESPAWN, rng, safeSpots, STORM_DPS, stormRadius, takePlanes,
-  type EventId, type Match, type Pilot, type PlaneSpec,
+  BOARD, BOOST, botName, COLD, DODGE, EVENTS, FLARE, freeHue, GUN, HOOK, HP, INTRO, isTrial, LAPS, LIVES, mapOf, MAPS, MAX_PILOTS, MODES, newPilot, PLANES, PODIUM, ranking, RESPAWN, rng, ROCKET, safeSpots, STORM_DPS, stormRadius, takePlanes, TRIAL,
+  type EventId, type Match, type Mode, type Pilot, type PlaneSpec,
 } from './rules.ts';
-import { alive, makeTargets, targetAt, WORTH, type Target } from './targets.ts';
+import { alive, courseTargets, makeTargets, targetAt, WORTH, type Target } from './targets.ts';
 
 export const TICK = 1 / 60;
 /** Position messages a second. */
@@ -35,15 +35,19 @@ export type News =
   | { k: 'down'; id: number; by: number; how: How; p: Vector3; v: Vector3 }
   | { k: 'pop'; target: Target; by: number; p: Vector3 }
   | { k: 'gate'; id: number; n: number; ring: boolean }
-  | { k: 'finish'; id: number }
+  | { k: 'finish'; id: number; t: number }
   | { k: 'missed'; id: number }
   | { k: 'hook'; id: number; to: number }
   | { k: 'unhook'; id: number; to: number; cut: boolean }
   | { k: 'dodge'; id: number }
+  /** A rocket's away (`to`: who it's after, 0 for nobody), it went off, or someone dropped flares. */
+  | { k: 'rocket'; id: number; to: number }
+  | { k: 'blast'; p: Vector3; by: number }
+  | { k: 'flare'; id: number }
   | { k: 'scrape'; id: number; p: Vector3; n: Vector3; water: boolean }
   | { k: 'spawn'; id: number };
-export type How = 'shot' | 'crash' | 'splash' | 'ram' | 'storm';
-const HOWS: readonly How[] = ['shot', 'crash', 'splash', 'ram', 'storm'];
+export type How = 'shot' | 'crash' | 'splash' | 'ram' | 'storm' | 'rocket';
+const HOWS: readonly How[] = ['shot', 'crash', 'splash', 'ram', 'storm', 'rocket'];
 
 export interface Plane {
   id: number;
@@ -67,6 +71,11 @@ export interface Plane {
   hookWait: number;
   /** Who has a harpoon in this plane (0: nobody). */
   hookedBy: number;
+  rocketWait: number;
+  flareWait: number;
+  /** Flares are burning until then; and a roll throws off everyone's aim until then. */
+  flareTill: number;
+  slipTill: number;
   firing: boolean;
   gate: number;
   gateAt: number;
@@ -82,9 +91,24 @@ export interface Bullet {
   by: number;
   /** Fired on this computer, so this computer says what it hits. */
   mine: boolean;
+  /** Dodged, or led astray: it can't hit a plane any more. */
+  spent?: boolean;
 }
 
-type Ev = ['h', number, number, number, number] | ['k', number, number, number] | ['p', number, number] | ['g', number, number, number] | ['f', number, number] | ['x', number, number] | ['y', number, number];
+export interface Rocket {
+  /** Counted per pilot, so everyone means the same one. */
+  n: number;
+  by: number;
+  /** Who it's following (0: nobody, straight on). */
+  to: number;
+  p: Vector3;
+  v: Vector3;
+  life: number;
+  /** The flare it's chasing instead. */
+  lure: Vector3 | null;
+}
+
+type Ev = ['r', number, number, number] | ['b', number, number, number] | ['l', number] | ['h', number, number, number, number] | ['k', number, number, number] | ['p', number, number] | ['g', number, number, number] | ['f', number, number] | ['x', number, number] | ['y', number, number];
 type Snap = number[];
 export type Wire =
   | { t: 's'; c: number; a: Snap[]; e?: Ev[] }
@@ -108,6 +132,8 @@ export class Core {
   readonly planes = new Map<number, Plane>();
   readonly brains = new Map<number, Brain>();
   bullets: Bullet[] = [];
+  rockets: Rocket[] = [];
+  private fired = 0;
   news: News[] = [];
   /** The room's clock, as of the last step; and how far the real clock is past it (under one step). */
   now = 0;
@@ -132,7 +158,7 @@ export class Core {
   constructor(readonly link: Link, private wall: () => number, seed: number, size = 6, isle?: Island) {
     this.wasHost = link.host;
     this.now = wall();
-    this.match = { n: 1, seed, phase: 'lobby', ev: 0, at: this.now, size, pilots: [], winner: 0 };
+    this.match = { n: 1, seed, mode: 'match', phase: 'lobby', ev: 0, at: this.now, size, pilots: [], winner: 0 };
     this.isle = isle?.seed === seed ? isle : new Island(seed);
     if (link.host) {
       this.synced = true;
@@ -155,6 +181,24 @@ export class Core {
   /** Seconds since GO (negative: the build-up). */
   get eventTime(): number {
     return this.now - this.match.at;
+  }
+  /** A run against the clock: everyone flies at once, but nobody can touch anybody. */
+  get trial(): boolean {
+    return isTrial(this.match.mode);
+  }
+  /** The time everything that swings, spins or drives by goes by. In a trial it starts with the run, so every run is the same. */
+  get clock(): number {
+    return this.trial ? this.eventTime + 60 : this.now;
+  }
+  /** Seconds I've taken off my time by shooting (trials). */
+  get bonus(): number {
+    let s = 0;
+    if (this.trial) for (const g of this.targets) if (this.popped.has(g.id)) s += WORTH[g.kind];
+    return s;
+  }
+  /** Seconds from the start of the build-up to GO. */
+  get intro(): number {
+    return this.trial ? TRIAL.intro : INTRO;
   }
   get gatesToWin(): number {
     return this.isle.gates.length * LAPS + 1;
@@ -192,6 +236,7 @@ export class Core {
     for (const p of this.planes.values()) if (this.isMine(p.id)) this.flyMine(p, dt);
       else this.flyTheirs(p, dt);
     this.shoot(dt);
+    this.chase(dt);
   }
 
   // --- The start ------------------------------------------------------------------------------------------------
@@ -201,7 +246,15 @@ export class Core {
     if (this.event === 'course') return this.isle.deckSpot(i);
     const a = (i / n) * Math.PI * 2 + (this.match.seed % 7), R = this.event === 'range' ? 330 : 560;
     const p = new Vector3(Math.cos(a) * R, this.event === 'range' ? 215 : 235, Math.sin(a) * R);
+    this.above(p, R - 120, R + 600);
     return { p, dir: new Vector3(-Math.cos(a), -0.12, -Math.sin(a)).normalize() };
+  }
+
+  /** High enough to fly in (or come back) from `p` toward the middle without meeting a hill. */
+  private above(p: Vector3, from: number, to: number): Vector3 {
+    const R = Math.hypot(p.x, p.z) || 1;
+    for (let d = from; d <= to; d += 25) p.y = Math.max(p.y, this.isle.ground((p.x / R) * d, (p.z / R) * d) + 45);
+    return p;
   }
 
   /** Before GO: sitting on the deck, or already flying in on rails. */
@@ -217,16 +270,17 @@ export class Core {
   private begin() {
     this.popped.clear();
     this.bullets = [];
+    this.rockets = [];
     this.planes.clear();
     this.brains.clear();
-    this.targets = this.event === 'range' ? makeTargets(this.isle, EVENTS[1].cap) : [];
+    this.targets = this.event === 'range' ? makeTargets(this.isle, EVENTS[1].cap) : this.match.mode === 'shoot' ? courseTargets(this.isle) : [];
     for (const p of this.match.pilots) this.addPlane(p);
   }
 
   private addPlane(p: Pilot): Plane {
     const plane: Plane = {
       id: p.id, spec: PLANES[p.plane] ?? PLANES[0], body: newBody(), c: idle(), hp: HP.max, heat: 0, jam: false, nextShot: 0, gunSide: 1, hurtAt: -99, hurtBy: 0,
-      dead: !!p.out, backAt: 0, safeTill: 0, ramTill: 0, hookTo: 0, hookTill: 0, hookWait: 0, hookedBy: 0, firing: false, gate: 0, gateAt: 0,
+      dead: !!p.out, backAt: 0, safeTill: 0, ramTill: 0, hookTo: 0, hookTill: 0, hookWait: 0, hookedBy: 0, rocketWait: ROCKET.first, flareWait: 0, flareTill: 0, slipTill: 0, firing: false, gate: 0, gateAt: 0,
       net: { p: new Vector3(), q: new Quaternion(), v: new Vector3(), w: new Vector3(), roll: 0, at: 0, got: false }, err: new Vector3(),
     };
     this.planes.set(p.id, plane);
@@ -256,21 +310,23 @@ export class Core {
     }
     // Should never happen; if it does, a fresh plane beats a broken one.
     if (!Number.isFinite(b.p.x + b.p.y + b.p.z + b.v.x + b.v.y + b.v.z + b.q.w)) return this.respawn(p);
-    this.isle.near(b.p, this.now, near);
+    this.isle.near(b.p, this.clock, near);
     const wasDodging = b.dodge;
     fly(b, c, p.spec, near, dt);
     if (b.dodge && !wasDodging) {
       this.news.push({ k: 'dodge', id: p.id });
+      p.slipTill = this.now + DODGE.slip;
       // A barrel roll snaps the rope.
       if (p.hookedBy) this.tell(['y', p.hookedBy, 1]);
     }
 
     this.guns(p, c, dt);
+    this.special(p, c, dt);
     this.harpoon(p, c, dt);
     if (c === this.mine) {
       // One press, one roll; one press, one plunger.
       c.dodge = 0;
-      c.hook = false;
+      c.hook = c.flare = false;
     }
     if (this.now - p.hurtAt > HP.wait) p.hp = Math.min(HP.max, p.hp + HP.regen * dt);
     if (ev === 'fight' && this.match.phase === 'live') {
@@ -286,8 +342,13 @@ export class Core {
     if (!p.dead && ev === 'course' && this.match.phase === 'live') this.course(p);
   }
 
+  /** Guns stay cold for a moment after GO. With only targets to hit there's no need, and with nothing to hit there's no point. */
+  get gunsOn(): boolean {
+    return this.match.mode === 'race' ? false : this.eventTime > (this.trial ? 0 : COLD);
+  }
+
   private guns(p: Plane, c: Controls, dt: number) {
-    p.firing = c.fire && !p.jam && !p.body.dodge && this.match.phase === 'live' && this.eventTime > COLD;
+    p.firing = c.fire && !p.jam && !p.body.dodge && this.match.phase === 'live' && this.gunsOn;
     if (!p.firing) {
       p.heat = Math.max(0, p.heat - GUN.cool * dt);
       if (p.jam && p.heat < 0.25) p.jam = false;
@@ -319,7 +380,7 @@ export class Core {
         v2.copy(v3).divideScalar(d);
       }
     };
-    for (const o of this.planes.values()) if (o !== p && !o.dead) {
+    if (!this.trial) for (const o of this.planes.values()) if (o !== p && !o.dead && !this.slippery(o)) {
       this.lead(p, o, v4);
       help(v4.x, v4.y, v4.z);
     }
@@ -347,9 +408,44 @@ export class Core {
     this.news.push({ k: 'shot', id: p.id });
   }
 
+  /** Flares burning, or just rolled: nobody's aim sticks to them. */
+  slippery(p: Plane): boolean {
+    return this.now < p.flareTill || this.now < p.slipTill;
+  }
+
+  /** Who a rocket would follow if you fired it now. */
+  lock(p: Plane, aim?: Vector3): Plane | null {
+    const o = this.inSights(p, ROCKET.range, ROCKET.cone, aim);
+    return o && this.now >= o.flareTill ? o : null;
+  }
+
+  /** The rocket that's after this plane and nearest to it. */
+  chasing(p: Plane): Rocket | null {
+    let best: Rocket | null = null;
+    for (const k of this.rockets) if (k.to === p.id && (!best || k.p.distanceToSquared(p.body.p) < best.p.distanceToSquared(p.body.p))) best = k;
+    return best;
+  }
+
+  /** The rocket (F while aiming) and the flares (Q or E, held). */
+  private special(p: Plane, c: Controls, dt: number) {
+    p.rocketWait = Math.max(0, p.rocketWait - dt);
+    p.flareWait = Math.max(0, p.flareWait - dt);
+    if (this.trial || this.match.phase !== 'live') return;
+    if (c.flare && !p.flareWait) {
+      p.flareWait = FLARE.wait;
+      this.tell(['l', p.id]);
+    }
+    if (!c.hook || !c.zoom) return;
+    c.hook = false;
+    if (p.rocketWait || !this.gunsOn) return;
+    p.rocketWait = ROCKET.wait;
+    p.safeTill = Math.min(p.safeTill, this.now);
+    this.tell(['r', p.id, this.lock(p, c.aim)?.id ?? 0, ++this.fired]);
+  }
+
   private harpoon(p: Plane, c: Controls, dt: number) {
     p.hookWait = Math.max(0, p.hookWait - dt);
-    if (c.hook && !p.hookWait && !p.hookTo && this.match.phase === 'live' && this.eventTime > COLD) {
+    if (c.hook && !this.trial && !p.hookWait && !p.hookTo && this.match.phase === 'live' && this.eventTime > COLD) {
       const o = this.inSights(p, HOOK.range, HOOK.cone, c.aim);
       if (o) {
         p.hookWait = HOOK.wait;
@@ -382,6 +478,7 @@ export class Core {
   inSights(p: Plane, range: number, cone: number, aim?: Vector3): Plane | null {
     const look = aim ?? fw.set(0, 0, -1).applyQuaternion(p.body.q);
     let best: Plane | null = null, bestA = cone;
+    if (this.trial) return best;
     for (const o of this.planes.values()) {
       if (o === p || o.dead) continue;
       v2.copy(o.body.p).sub(p.body.p);
@@ -403,7 +500,7 @@ export class Core {
     let deep = 0;
     for (const s of TOUCH) {
       v1.copy(s).applyQuaternion(b.q).add(b.p);
-      this.isle.near(v1, this.now, near2);
+      this.isle.near(v1, this.clock, near2);
       const d = near2.d - 0.35;
       if (d < deep) {
         deep = d;
@@ -425,7 +522,7 @@ export class Core {
 
   /** Bumping into each other. Each computer looks after its own plane, so both sides feel it. */
   private bump(p: Plane) {
-    if (this.now < p.ramTill || this.now < p.safeTill) return;
+    if (this.trial || this.now < p.ramTill || this.now < p.safeTill) return;
     for (const o of this.planes.values()) {
       if (o === p || o.dead || this.now < o.safeTill) continue;
       v1.copy(p.body.p).sub(o.body.p);
@@ -470,6 +567,7 @@ export class Core {
       const a = rng((this.now * 977) ^ p.id)() * Math.PI * 2;
       const R = this.event === 'range' ? 300 : Math.max(60, stormRadius(this.eventTime) * 0.72);
       v1.set(Math.cos(a) * R, 235, Math.sin(a) * R);
+      this.above(v1, Math.max(0, R - 200), R);
       launch(b, v1, v2.set(-Math.cos(a), -0.1, -Math.sin(a)).normalize(), 92);
     }
     p.dead = false;
@@ -514,8 +612,8 @@ export class Core {
       b.p.addScaledVector(b.v, dt);
       const len = b.v.length() * dt;
       v2.copy(b.v).normalize();
-      for (const o of this.planes.values()) {
-        if (o.dead || o.id === b.by || this.now < o.safeTill) continue;
+      if (!this.trial) for (const o of this.planes.values()) {
+        if (o.dead || b.spent || o.id === b.by || this.now < o.safeTill) continue;
         // Closest the bullet's path comes to the plane.
         v3.copy(o.body.p).sub(v1);
         const along = Math.min(len, Math.max(0, v3.dot(v2)));
@@ -526,7 +624,16 @@ export class Core {
           this.news.push({ k: 'ping', id: o.id, by: b.by, p: at });
           b.v.addScaledVector(v3.normalize(), -900).multiplyScalar(0.5);
           b.mine = false;
+          b.spent = true;
           b.life = Math.min(b.life, 0.3);
+          break;
+        }
+        if (this.now < o.flareTill && Math.random() < FLARE.bullets) {
+          // Gone after a flare.
+          b.v.addScaledVector(v3.set(Math.random() - 0.5, -0.9, Math.random() - 0.5), 260);
+          b.mine = false;
+          b.spent = true;
+          b.life = Math.min(b.life, 0.4);
           break;
         }
         b.life = 0;
@@ -542,10 +649,10 @@ export class Core {
         const along = Math.min(len, Math.max(0, v3.dot(v2)));
         if (v3.addScaledVector(v2, -along).lengthSq() > (g.r + 0.7) ** 2) continue;
         b.life = 0;
-        if (b.mine) this.tell(['p', b.by, g.id]);
+        if (b.mine && !this.home(b.by)) this.tell(['p', b.by, g.id]);
         break;
       }
-      const s = b.life > 0 ? this.isle.solid(b.p, this.now) : 0;
+      const s = b.life > 0 ? this.isle.solid(b.p, this.clock) : 0;
       if (s) {
         b.life = 0;
         this.news.push({ k: 'dust', p: b.p.clone(), water: s === 1 });
@@ -554,9 +661,71 @@ export class Core {
     if (this.bullets.some((b) => b.life <= 0)) this.bullets = this.bullets.filter((b) => b.life > 0);
     // Flying through a balloon pops it too.
     if (this.targets.length && this.match.phase === 'live') for (const p of this.planes.values()) {
-      if (p.dead || !this.isMine(p.id)) continue;
+      if (p.dead || !this.isMine(p.id) || this.home(p.id)) continue;
       for (const g of this.targets) if (alive(g, t) && !this.popped.has(g.id) && targetAt(g, t, v4).distanceToSquared(p.body.p) < (g.r + 3.6) ** 2) this.tell(['p', p.id, g.id]);
     }
+  }
+
+  // --- Rockets --------------------------------------------------------------------------------------------------
+
+  /**
+   * Flies every rocket. Each computer does this for itself, and each looks after its own planes: if you rolled out of
+   * the way on your screen, you rolled out of the way.
+   */
+  private chase(dt: number) {
+    for (const k of this.rockets) {
+      k.life -= dt;
+      const o = this.planes.get(k.to);
+      if (k.to && (!o || o.dead)) k.to = 0;
+      else if (o) {
+        const d = o.body.p.distanceTo(k.p);
+        if (this.now < o.flareTill) {
+          k.to = 0;
+          k.lure = o.body.p.clone().addScaledVector(o.body.v, -0.15);
+        } else if (o.body.dodge > 0 && d < ROCKET.shake) k.to = 0;
+        else v1.copy(o.body.v).multiplyScalar(Math.min(1, d / ROCKET.speed) * 0.8).add(o.body.p);
+      }
+      if (k.lure) v1.copy(k.lure.addScaledVector(v2.set(0, -16, 0), dt));
+      v3.copy(k.v).normalize();
+      if (k.to || k.lure) {
+        v1.sub(k.p).normalize();
+        const a = v3.angleTo(v1);
+        if (a > 1e-4) v3.lerp(v1, Math.min(1, ((k.lure ? 3 : 1) * ROCKET.turn * dt) / a)).normalize();
+      }
+      const speed = k.v.length();
+      k.v.copy(v3).multiplyScalar(speed + (ROCKET.speed - speed) * Math.min(1, dt * 2.5));
+      v1.copy(k.p);
+      const len = k.v.length() * dt;
+      k.p.addScaledVector(k.v, dt);
+      for (const p of this.planes.values()) {
+        if (p.dead || p.id === k.by || !this.isMine(p.id) || this.now < p.safeTill || p.body.dodge > 0) continue;
+        v2.copy(p.body.p).sub(v1);
+        const along = Math.min(len, Math.max(0, v2.dot(v3)));
+        if (v2.addScaledVector(v3, -along).lengthSq() > ROCKET.hitR ** 2) continue;
+        this.tell(['b', p.id, k.by, k.n]);
+        break;
+      }
+      if (k.life <= 0 || (k.lure && k.lure.distanceToSquared(k.p) < 80) || this.isle.solid(k.p, this.clock)) this.burst(k);
+      else if (this.targets.length) {
+        const t = this.eventTime, up = (g: Target) => alive(g, t) && !this.popped.has(g.id);
+        if (this.targets.some((g) => up(g) && targetAt(g, t, v4).distanceToSquared(k.p) < (g.r + 3) ** 2)) {
+          this.burst(k);
+          if (this.isMine(k.by)) for (const g of this.targets) if (up(g) && targetAt(g, t, v4).distanceTo(k.p) < g.r + ROCKET.blast) this.tell(['p', k.by, g.id]);
+        }
+      }
+    }
+    if (this.rockets.some((k) => k.life < -50)) this.rockets = this.rockets.filter((k) => k.life > -50);
+  }
+
+  private burst(k: Rocket) {
+    if (k.life < -50) return;
+    k.life = -99;
+    this.news.push({ k: 'blast', p: k.p.clone(), by: k.by });
+  }
+
+  /** They've finished their trial: what they shoot now doesn't count. */
+  private home(id: number): boolean {
+    return this.trial && (this.planes.get(id)?.gate ?? 0) >= this.gatesToWin;
   }
 
   // --- What everyone hears about --------------------------------------------------------------------------------
@@ -576,12 +745,39 @@ export class Core {
         this.news.push({ k: 'hit', id: p.id, by: e[2], p: p.body.p.clone() });
         if (this.isMine(p.id)) this.hurt(p, e[3], e[2], 'shot');
         break;
+      case 'r': {
+        if (p.dead || this.trial || this.rockets.length > 40) break;
+        const dir = fw.set(0, 0, -1).applyQuaternion(p.body.q);
+        this.rockets.push({ n: e[3], by: p.id, to: e[2], p: p.body.p.clone().addScaledVector(dir, 5).add(v1.set(0, -1.2, 0).applyQuaternion(p.body.q)), v: p.body.v.clone().addScaledVector(dir, 45), life: ROCKET.life, lure: null });
+        this.news.push({ k: 'rocket', id: p.id, to: e[2] });
+        break;
+      }
+      case 'b': {
+        // Whoever it hit says so.
+        const k = this.rockets.find((x) => x.by === e[2] && x.n === e[3]);
+        if (k) {
+          k.p.copy(p.body.p);
+          this.burst(k);
+        } else this.news.push({ k: 'blast', p: p.body.p.clone(), by: e[2] });
+        this.news.push({ k: 'hit', id: p.id, by: e[2], p: p.body.p.clone() });
+        if (this.isMine(p.id)) {
+          p.body.w.addScaledVector(v1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5), 3);
+          this.hurt(p, ROCKET.dmg, e[2], 'rocket');
+        }
+        break;
+      }
+      case 'l':
+        if (p.dead || this.trial) break;
+        p.flareTill = this.now + FLARE.time;
+        this.news.push({ k: 'flare', id: p.id });
+        break;
       case 'k': {
         if (p.dead) break;
         p.dead = true;
         p.firing = false;
         p.hp = 0;
         p.body.dodge = 0;
+        p.flareTill = p.slipTill = 0;
         this.unhook(p);
         this.news.push({ k: 'down', id: p.id, by: e[2], how: HOWS[e[3]] ?? 'crash', p: p.body.p.clone(), v: p.body.v.clone() });
         if (host && pilot && live) {
@@ -602,11 +798,20 @@ export class Core {
       }
       case 'p': {
         const g = this.targets[e[2]];
-        if (!g || this.popped.has(g.id)) break;
+        if (!g) break;
+        if (this.trial) {
+          // In a trial everyone has the whole set to themselves.
+          if (host && pilot && live && !pilot.done) {
+            pilot.bonus += WORTH[g.kind];
+            this.matchAt = Math.min(this.matchAt, this.wall() + 0.2);
+          }
+          if (!this.isMine(p.id)) break;
+        }
+        if (this.popped.has(g.id)) break;
         this.popped.add(g.id);
         this.news.push({ k: 'pop', target: g, by: p.id, p: targetAt(g, this.eventTime, new Vector3()) });
         if (this.isMine(p.id)) p.body.boost = Math.min(1, p.body.boost + BOOST.pop);
-        if (host && pilot && live) {
+        if (host && pilot && live && !this.trial) {
           pilot.score += WORTH[g.kind];
           pilot.at = this.now;
           this.matchAt = Math.min(this.matchAt, this.wall() + 0.2);
@@ -622,7 +827,7 @@ export class Core {
         }
         break;
       case 'f':
-        this.news.push({ k: 'finish', id: p.id });
+        this.news.push({ k: 'finish', id: p.id, t: e[2] });
         if (host && pilot && live && !pilot.done) {
           pilot.done = e[2];
           this.matchAt = 0;
@@ -732,6 +937,7 @@ export class Core {
     if (dodge && !b.dodge) {
       b.dodge = DODGE.time;
       b.dodgeDir = dodge === F.dodgeR ? 1 : -1;
+      p.slipTill = this.now + DODGE.slip;
       this.news.push({ k: 'dodge', id: p.id });
     }
     p.safeTill = flags & F.safe ? this.now + 0.3 : 0;
@@ -791,7 +997,7 @@ export class Core {
         if (e[0] === 'y' || who === from || (boss && who < 0)) this.happen(e);
       }
     } else if (w.t === 'm' && from === this.link.hostId && !this.link.host) {
-      if (!w.m || !Array.isArray(w.m.pilots) || !EVENTS[w.m.ev] || !Number.isFinite(w.m.seed) || !Number.isFinite(w.c)) return;
+      if (!w.m || !Array.isArray(w.m.pilots) || !EVENTS[w.m.ev] || !MODES.some((x) => x.id === w.m.mode) || !Number.isFinite(w.m.seed) || !Number.isFinite(w.c)) return;
       if (!this.synced) {
         this.synced = true;
         this.offset = w.c - this.wall();
@@ -864,6 +1070,25 @@ export class Core {
     this.roster();
   }
 
+  /** Host: what to play, and on which map (-1: one nobody's seen before, except in trials). */
+  choose(mode: Mode, map = 0) {
+    const m = this.match;
+    if (!this.link.host || m.phase !== 'lobby') return;
+    m.mode = mode;
+    const seed = (MAPS[map] ?? (isTrial(mode) ? MAPS[0] : null))?.seed ?? (mapOf(m.seed) ? this.unseen() : m.seed);
+    if (seed !== m.seed) {
+      m.seed = seed;
+      this.isle = new Island(seed);
+      this.turn();
+    }
+    this.roster();
+  }
+
+  /** A new island's number. */
+  private unseen(): number {
+    return 1000 + Math.floor(rng(this.match.seed ^ Math.floor(this.now * 1000))() * 1e9);
+  }
+
   /** The room's people changed. */
   members() {
     if (this.link.host && this.wasHost) this.roster();
@@ -886,7 +1111,7 @@ export class Core {
           // Late, but welcome: in with as many planes as the worst-off. The dogfight you can only watch.
           const left = m.pilots.filter((o) => !o.out).map((o) => o.lives);
           p.lives = Math.max(1, Math.min(LIVES, ...left));
-          if (this.event === 'fight' || m.phase === 'podium') {
+          if (this.event === 'fight' || this.trial || m.phase === 'podium') {
             p.lives = 0;
             p.out = 1;
           }
@@ -895,7 +1120,8 @@ export class Core {
       }
     }
     if (lobby) {
-      const want = Math.max(2, people.length, Math.min(MAX_PILOTS, m.size));
+      // Trials are for people: no computer pilots.
+      const want = this.trial ? people.length : Math.max(2, people.length, Math.min(MAX_PILOTS, m.size));
       while (m.pilots.length > want) {
         const bot = m.pilots.map((p) => p.bot).lastIndexOf(true);
         if (bot < 0) break;
@@ -911,22 +1137,23 @@ export class Core {
     this.matchAt = 0;
   }
 
+  /** Off you go. In a trial, also how you start again, from the middle of a run or from the results. */
   start() {
     const m = this.match;
-    if (!this.link.host || m.phase !== 'lobby') return;
+    if (!this.link.host || (m.phase !== 'lobby' && !this.trial)) return;
     for (const p of m.pilots) Object.assign(p, newPilot(p.id, p.name, p.bot, p.plane, p.hue));
     m.n++;
     m.winner = 0;
-    this.play(0);
+    this.play(m.mode === 'arena' ? 2 : 0);
   }
 
   private play(ev: number) {
     const m = this.match;
     m.ev = ev;
     m.phase = 'live';
-    m.at = this.now + INTRO;
+    m.at = this.now + this.intro;
     for (const p of m.pilots) {
-      p.score = p.done = p.at = 0;
+      p.score = p.done = p.at = p.bonus = 0;
       p.lost = false;
     }
     this.endAt = 0;
@@ -942,37 +1169,41 @@ export class Core {
   private referee() {
     const m = this.match, t = this.eventTime, ps = m.pilots;
     if (m.phase === 'live' && t > 0) {
-      const ev = this.event;
-      let over = t > EVENTS[m.ev].cap;
+      const ev = this.event, trial = this.trial;
+      let over = t > (trial ? TRIAL.cap : EVENTS[m.ev].cap);
       // The course ends as soon as every safe spot is taken: the rest have already lost.
-      if (ev === 'course') over ||= ps.filter((p) => p.done).length >= safeSpots(ps.length);
+      if (trial) over ||= ps.every((p) => p.done || p.out);
+      else if (ev === 'course') over ||= ps.filter((p) => p.done).length >= safeSpots(ps.length);
       if (ev === 'fight') over ||= ps.filter((p) => !p.out).length <= 1;
       if (!over) this.endAt = 0;
-      else if (!this.endAt) this.endAt = this.now + (ev === 'range' ? 0 : 2.6);
+      else if (!this.endAt) this.endAt = this.now + (ev === 'range' ? 0 : trial ? 1.6 : 2.6);
       if (!this.endAt || this.now < this.endAt) return;
       m.at = this.now;
       if (ev === 'fight') {
         m.winner = ranking(ps, 'fight')[0]?.id ?? 0;
         m.phase = 'podium';
       } else {
-        takePlanes(ps, ev);
+        if (!trial) takePlanes(ps, ev);
         m.phase = 'board';
       }
       this.turn();
-    } else if (m.phase === 'board' && t > BOARD) this.play(m.ev + 1);
+    } else if (m.phase === 'board' && t > BOARD && !this.trial) this.play(m.ev + 1);
     else if (m.phase === 'podium' && t > PODIUM) this.toLobby();
   }
 
-  /** Host: back to the deck, with a new island for next time. */
+  /** Host: back to the deck, with a new island for next time (unless this one was picked). */
   toLobby() {
     const m = this.match;
     if (!this.link.host) return;
     m.phase = 'lobby';
-    m.seed = Math.floor(rng(m.seed ^ Math.floor(this.now * 1000))() * 1e9);
     m.at = this.now;
-    this.isle = new Island(m.seed);
+    if (!mapOf(m.seed)) {
+      m.seed = this.unseen();
+      this.isle = new Island(m.seed);
+    }
     this.planes.clear();
     this.bullets = [];
+    this.rockets = [];
     this.roster();
     this.turn();
   }

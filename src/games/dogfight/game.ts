@@ -6,20 +6,24 @@ import type { GameApi } from '../types.ts';
 import { Sound, type Tune } from './audio.ts';
 import { Core, type Link } from './core.ts';
 import { Look } from './flight.ts';
-import { el, Hud, planeIcon } from './hud.ts';
+import { el, Hud, keysOf, planeIcon } from './hud.ts';
 import { Input } from './input.ts';
-import { MAX_PILOTS, PLANES, PODIUM } from './rules.ts';
+import { isTrial, mapOf, MAPS, MAX_PILOTS, MODES, PLANES, PODIUM } from './rules.ts';
 import { colourOf, Stage } from './stage.ts';
+import { Bests, Run, stopwatch } from './trial.ts';
 
 interface Saved {
   plane: number;
   size: number;
+  /** What you last played (a number into MODES) and where (into MAPS; -1: somewhere new every time). */
+  mode: number;
+  map: number;
   sens: number;
   vol: number;
 }
 const KEY = 'dogfight';
 function load(): Saved {
-  const s: Saved = { plane: 2, size: 6, sens: 1, vol: 0.7 };
+  const s: Saved = { plane: 2, size: 6, mode: 0, map: 0, sens: 1, vol: 0.7 };
   try {
     const had = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Saved>;
     for (const k of Object.keys(s) as (keyof Saved)[]) if (typeof had[k] === 'number' && Number.isFinite(had[k])) s[k] = had[k];
@@ -27,6 +31,8 @@ function load(): Saved {
     // Private browsing, or someone's been in there: start fresh.
   }
   if (!PLANES[s.plane]) s.plane = 2;
+  if (!MODES[s.mode]) s.mode = 0;
+  if (!MAPS[s.map]) s.map = -1;
   return s;
 }
 
@@ -74,13 +80,16 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
 
   const name = api.name || 'You';
   let party: Party | null = null, busy = false, isle = undefined as Core['isle'] | undefined;
-  const fresh = (link: Link, seed: number) => {
-    const c = new Core(link, wall, seed, saved.size, isle);
+  const fresh = (link: Link, was: number) => {
+    // Straight to the island it'll be on, so it's only built once.
+    const mode = MODES[saved.mode].id, map = isTrial(mode) ? Math.max(0, saved.map) : saved.map;
+    const c = new Core(link, wall, !link.host ? was : (MAPS[map]?.seed ?? (mapOf(was) ? 1000 + Math.floor(Math.random() * 1e9) : was)), saved.size, isle);
+    c.choose(mode, map);
     isle = c.isle;
     c.pick(saved.plane);
     return c;
   };
-  let core = fresh(solo(name), Math.floor(Math.random() * 1e9));
+  let core = fresh(solo(name), 1000 + Math.floor(Math.random() * 1e9));
   const stage = new Stage(canvas, core), look = new Look();
   stops.push(() => stage.dispose());
   let sound: Sound | null = null;
@@ -96,7 +105,14 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
     sound?.wake();
   };
   stops.push(() => sound?.dispose());
-  const hud = new Hud(box, (high) => sound?.beep(high));
+  let store: Storage | null = null;
+  try {
+    store = localStorage;
+  } catch {
+    // Best times last until you leave, then.
+  }
+  const bests = new Bests(store), run = new Run(bests);
+  const hud = new Hud(box, run, (high) => sound?.beep(high));
   const input = new Input(canvas, () => pauseUi());
   input.sens = saved.sens;
   stops.push(() => input.dispose());
@@ -119,7 +135,52 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
   };
   const head = el('div', 'df-head', '', card);
   el('h1', 'df-logo', 'Dogfight', head);
-  el('p', 'df-pitch', 'Three planes each. An obstacle course, a shooting range, then a dogfight. Last one flying wins.', head);
+  const tabs = el('div', 'df-modes', '', card);
+  tabs.setAttribute('role', 'group');
+  tabs.setAttribute('aria-label', 'What to play');
+  const modeTabs = MODES.map((m, i) => button(m.title, 'df-tab', tabs, () => plan(i, chosen().map)));
+  const pitch = el('p', 'df-pitch', '', card);
+  const maps = el('div', 'df-map', '', card);
+  const step = (d: number) => {
+    const { mode, map } = chosen(), from = isTrial(MODES[mode].id) ? 0 : -1, n = MAPS.length - from;
+    plan(mode, ((map - from + d + n) % n) + from);
+  };
+  const mapPrev = button('‹', 'df-step', maps, () => step(-1)), mapIs = el('div', 'df-place-is', '', maps), mapNext = button('›', 'df-step', maps, () => step(1));
+  mapPrev.setAttribute('aria-label', 'Previous map');
+  mapNext.setAttribute('aria-label', 'Next map');
+  mapIs.setAttribute('aria-live', 'polite');
+  // Building an island takes a moment, so flick through the names first: it's built when you stop.
+  let plans: { mode: number; map: number; timer: number } | null = null;
+  const chosen = () => plans ?? { mode: Math.max(0, MODES.findIndex((m) => m.id === core.match.mode)), map: MAPS.findIndex((m) => m.seed === core.match.seed) };
+  const plan = (mode: number, map: number) => {
+    if (!core.link.host) return;
+    if (isTrial(MODES[mode].id)) map = Math.max(0, map);
+    clearTimeout(plans?.timer);
+    plans = { mode, map, timer: window.setTimeout(settle, 380) };
+    Object.assign(saved, { mode, map });
+    save();
+    planUi();
+  };
+  const settle = () => {
+    if (!plans) return;
+    clearTimeout(plans.timer);
+    const { mode, map } = plans;
+    plans = null;
+    core.choose(MODES[mode].id, map);
+    isle = core.isle;
+  };
+  stops.push(() => clearTimeout(plans?.timer));
+  const planUi = () => {
+    const { mode, map } = chosen(), m = MODES[mode], at = MAPS[map], best = at && bests.get(m.id, at.seed), host = core.link.host;
+    modeTabs.forEach((b, i) => {
+      b.setAttribute('aria-pressed', String(i === mode));
+      b.disabled = !host;
+    });
+    pitch.textContent = m.line;
+    mapPrev.hidden = mapNext.hidden = !host;
+    mapIs.replaceChildren(el('b', '', at?.name ?? 'Somewhere new'), el('span', '', isTrial(m.id) ? (best ? `Your best: ${stopwatch(best.time)}` : 'No time yet') : (at?.line ?? 'A different island every time')));
+    steps.hidden = !host || isTrial(m.id);
+  };
 
   const picker = el('div', 'df-picker', '', card);
   const prev = button('‹', 'df-step', picker, () => turn(-1)), what = el('div', 'df-plane', '', picker), next = button('›', 'df-step', picker, () => turn(1));
@@ -148,6 +209,7 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
   const room = el('div', 'df-room', '', card);
   const go = button('Take off', 'df-go', card, () => {
     if (!core.link.host) return;
+    settle();
     core.start();
     void input.lock();
   });
@@ -169,15 +231,15 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
   button('Back to the menu', 'df-link', foot, () => api.exit());
 
   const how = el('div', 'df-how', '', lobby);
-  for (const [k, w] of [['Mouse', 'steer'], ['W S', 'faster, slower'], ['A D', 'tip on your side'], ['Q E', 'barrel roll, dodges bullets'], ['Shift', 'boost: fly close to things to refill it'], ['Left click', 'guns'], ['Right click', 'aim'], ['F', 'plunger: grab a friend'], ['V', 'cockpit, hold to look back']] as const) {
+  for (const [k, w] of [['Mouse', 'steer'], ['W S', 'faster, slower'], ['A D', 'tip on your side'], ['Q E', 'roll: dodges everything'], ['Hold Q or E', 'flares: throws off rockets'], ['Shift', 'boost: skim the ground to refill'], ['Left click', 'guns'], ['Right click', 'aim'], ['Right click + F', 'rocket'], ['F', 'plunger: grab a friend'], ['V', 'cockpit, hold to look back']] as const) {
     const r = el('div', 'df-hint', '', how);
-    for (const x of k.includes('click') ? [k] : k.split(' ')) el('kbd', '', x, r);
+    for (const x of k.startsWith('Hold') ? [k] : keysOf(k)) el('kbd', '', x, r);
     el('span', '', w, r);
   }
 
   let mode = '';
   const roomUi = () => {
-    const host = core.link.host, people = core.link.members, key = JSON.stringify([!!party, party?.code, host, people, busy, core.match.size, core.ready, core.match.phase === 'lobby', core.match.pilots.map((p) => p.hue)]);
+    const host = core.link.host, people = core.link.members, key = JSON.stringify([!!party, party?.code, host, people, busy, core.match.size, core.match.mode, core.match.seed, core.ready, core.match.phase === 'lobby', core.match.pilots.map((p) => p.hue)]);
     if (key === mode) return;
     const same = !party && mode.startsWith('[false') && !busy;
     mode = key;
@@ -185,7 +247,7 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
     go.disabled = busy;
     wait.hidden = host;
     wait.textContent = !core.ready ? 'Finding the island' : `Waiting for ${people.find((p) => p.id === core.link.hostId)?.name ?? 'the host'} to take off`;
-    steps.hidden = !host;
+    planUi();
     many.textContent = String(core.match.size);
     less.disabled = core.match.size <= Math.max(2, people.length);
     more.disabled = core.match.size >= MAX_PILOTS;
@@ -240,6 +302,8 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
 
   let drop: (() => void)[] = [];
   const swap = (c: Core) => {
+    clearTimeout(plans?.timer);
+    plans = null;
     core = c;
     stage.core = c;
     c.news.push({ k: 'match' });
@@ -300,6 +364,10 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
     saved.vol = v;
     sound?.volume(v);
   });
+  const retry = button('Start again', 'df-mini wide', slip, () => {
+    core.start();
+    void input.lock();
+  }), home = button('Back to the lobby', 'df-mini wide', slip, () => core.toLobby());
   button('Leave the match', 'df-link', slip, () => {
     if (party) leave();
     else core.toLobby();
@@ -312,6 +380,8 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
     }
     const on = (core.match.phase === 'live' || core.match.phase === 'board') && !input.locked;
     pause.hidden = !on;
+    retry.hidden = !core.trial || !core.link.host;
+    home.hidden = !party || !core.link.host;
     shout.textContent = seenLock ? 'Taking a break' : 'Climb in';
   };
   canvas.addEventListener('click', () => {
@@ -345,7 +415,11 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
     core.advance();
     const m = core.match, live = m.phase === 'live', t = core.eventTime, out = !core.me || !!core.myPilot?.out;
     input.read(core.mine, look, dt, m.phase === 'board' || (live && t > -0.9));
-    if (input.click() && out && live) stage.next();
+    if (input.click()) {
+      if (out && live) stage.next();
+      // Just one more go.
+      else if (m.phase === 'board' && core.trial && core.link.host && t > 1.2) core.start();
+    }
     if (m.phase !== phase) {
       phase = m.phase;
       if (phase === 'lobby' || phase === 'podium') input.unlock();
@@ -366,13 +440,14 @@ export async function start(root: HTMLElement, api: GameApi, gone: () => boolean
     } else dark = 0;
     const news = core.news.splice(0);
     for (const n of news) {
+      run.heard(n, core);
       stage.heard(n, look);
       hud.heard(n, core, stage);
       sound?.heard(n, core, stage.camera);
     }
     stage.frame(dt, { look, zoom: input.zoom, back: input.back, cockpit: input.cockpit });
     hud.watching = stage.watch;
-    hud.frame(dt, core, stage, look, { back: input.back });
+    hud.frame(dt, core, stage, look, { back: input.back, zoom: input.zoom });
     const tune: Tune | null = m.phase === 'lobby' || m.phase === 'podium' ? 'deck' : m.ev === 2 ? 'fight' : 'chase';
     sound?.frame(dt, core, stage.camera, tune, live && t < 0);
     curtain.classList.toggle('up', !(m.phase === 'podium' && t > PODIUM - 0.6));

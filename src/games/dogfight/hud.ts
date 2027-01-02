@@ -4,9 +4,10 @@
 import * as THREE from 'three';
 import type { Core, How, News, Plane } from './core.ts';
 import type { Look } from './flight.ts';
-import { BOARD, COLD, DODGE, EVENTS, GUN, HOOK, INTRO, LAPS, LIVES, ranking, RESPAWN, safeSpots, stormRadius, type Pilot } from './rules.ts';
+import { BOARD, DODGE, EVENTS, FLARE, GUN, HOOK, HP, LAPS, LIVES, mapOf, MODES, ranking, RESPAWN, ROCKET, safeSpots, stormRadius, type Pilot } from './rules.ts';
 import { colourOf, inkOf, type Stage } from './stage.ts';
 import { alive, targetAt } from './targets.ts';
+import { stopwatch, type Run } from './trial.ts';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const INK = '#1c1d24', CREAM = '#fff4dc', RED = '#ff4b36', GOLD = '#ffc21a', GREEN = '#46d17c';
@@ -19,6 +20,8 @@ export function el(tag: string, cls = '', text = '', to?: Element): HTMLElement 
   to?.append(e);
   return e;
 }
+/** 'W S' is two keys, 'Left click' is one thing, and 'Right click + F' is both at once. */
+export const keysOf = (k: string) => (k.includes(' + ') ? k.split(' + ') : k.includes('click') ? [k] : k.split(' '));
 /** A little plane, seen from above. */
 export function planeIcon(colour: string, gone = false): SVGSVGElement {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -40,6 +43,7 @@ const DOWN: Record<How, [string, string]> = {
   splash: ['went for a swim', 'You went for a swim'],
   ram: ['got flattened', 'You got flattened'],
   storm: ['was eaten by the storm', 'The storm ate you'],
+  rocket: ['caught a rocket', 'You caught a rocket'],
 };
 
 export class Hud {
@@ -69,7 +73,7 @@ export class Hud {
   private score: { x: number; y: number; t: number; text: string }[] = [];
   private t = 0;
 
-  constructor(parent: HTMLElement, private beep: (high: boolean) => void) {
+  constructor(parent: HTMLElement, private run: Run, private beep: (high: boolean) => void) {
     this.canvas.className = 'df-canvas';
     this.root.append(this.canvas, this.top, this.list, this.feed, this.mid, this.keys, this.board);
     parent.append(this.root);
@@ -102,11 +106,11 @@ export class Hud {
         if (!p) break;
         const row = el('div', 'df-news');
         if (by) this.name(row, by);
-        if (by) el('span', '', n.how === 'shot' ? ' shot down ' : n.how === 'ram' ? ' flattened ' : ' finished off ', row);
+        if (by) el('span', '', n.how === 'shot' ? ' shot down ' : n.how === 'rocket' ? ' blew up ' : n.how === 'ram' ? ' flattened ' : ' finished off ', row);
         this.name(row, p);
         if (!by) el('span', '', ` ${DOWN[n.how][0]}`, row);
         if (last) el('b', 'df-out', 'OUT', row);
-        this.feed.prepend(row);
+        if (core.match.pilots.length > 1) this.feed.prepend(row);
         while (this.feed.childElementCount > 5) this.feed.lastElementChild!.remove();
         setTimeout(() => row.remove(), 6000);
         if (n.by === me) {
@@ -123,14 +127,14 @@ export class Hud {
       case 'pop':
         if (n.by === me) {
           stage.project(n.p, at);
-          if (at.z > 0) this.score.push({ x: at.x, y: at.y, t: this.t, text: { balloon: '+1', bullseye: '+2', goose: '+5' }[n.target.kind] });
+          if (at.z > 0) this.score.push({ x: at.x, y: at.y, t: this.t, text: core.trial ? { balloon: '−1 s', bullseye: '−2 s', goose: '' }[n.target.kind] : { balloon: '+1', bullseye: '+2', goose: '+5' }[n.target.kind] });
         }
         break;
       case 'missed':
         if (n.id === me) this.say('Missed a gate', 'Go through the rings in order', 1.8, true);
         break;
       case 'finish':
-        if (n.id === me) this.say('Finished!', '', 2.4, false);
+        if (n.id === me) this.say('Finished!', this.run.result ? stopwatch(this.run.result.time) : '', 2.4, false);
         break;
       case 'hook':
         if (n.to === me) this.say('Plunged!', 'Q or E to roll free', 1.6, true);
@@ -149,7 +153,7 @@ export class Hud {
 
   // --- Every frame ----------------------------------------------------------------------------------------------
 
-  frame(dt: number, core: Core, stage: Stage, look: Look, view: { back: boolean }) {
+  frame(dt: number, core: Core, stage: Stage, look: Look, view: { back: boolean; zoom: boolean }) {
     this.t += dt;
     const m = core.match, flying = m.phase === 'live' || m.phase === 'board', me = core.me, t = core.eventTime;
     const g = this.g;
@@ -158,7 +162,7 @@ export class Hud {
     this.root.classList.toggle('calm', m.phase === 'live' && t < 0);
     if (flying && t > -0.3) {
       this.world(core, stage, me && !me.dead ? me : null);
-      if (me && !me.dead && m.phase === 'live') this.sight(core, stage, me, look, view.back);
+      if (me && !me.dead && m.phase === 'live') this.sight(core, stage, me, look, view.back, view.zoom);
     }
     if (m.phase === 'lobby' || (m.phase === 'live' && t < -4)) this.names(core, stage);
     this.header(core, me);
@@ -249,11 +253,11 @@ export class Hud {
       g.fill();
       if (!far) {
         this.text(pilot.name, at.x, y - 9, 14, CREAM);
-        if (o.p.hp < 99) {
+        if (o.p.hp < HP.max - 1) {
           g.fillStyle = 'rgba(20,20,28,.7)';
           g.fillRect(at.x - 22, y - 31, 44, 6);
-          g.fillStyle = o.p.hp > 40 ? GREEN : RED;
-          g.fillRect(at.x - 21, y - 30, 42 * Math.max(0, o.p.hp / 100), 4);
+          g.fillStyle = o.p.hp > HP.max * 0.4 ? GREEN : RED;
+          g.fillRect(at.x - 21, y - 30, 42 * Math.max(0, o.p.hp / HP.max), 4);
         }
       }
       g.globalAlpha = 1;
@@ -282,6 +286,18 @@ export class Hud {
         this.text('5', at.x, at.y - 26, 18, GOLD, 'center', 'Bowlby One');
       }
     }
+    // Any rocket in the air is worth knowing about; one that's after you, doubly so.
+    for (const k of core.rockets) {
+      const mine = !!me && k.to === me.id;
+      if (mine && this.arrow(k.p, stage, RED, '', 1.5)) continue;
+      stage.project(k.p, at);
+      if (at.z < 4 || at.z > 900) continue;
+      g.beginPath();
+      g.arc(at.x, at.y, mine ? 15 : 9, 0, 7);
+      g.strokeStyle = mine ? RED : 'rgba(255,244,220,.7)';
+      g.lineWidth = mine ? 3.5 : 2;
+      g.stroke();
+    }
     if (ev === 'fight' && me) {
       // Arrows to the nearest two, and to anyone who's shooting at you from where you can't see.
       others.reverse().forEach((o, i) => {
@@ -309,34 +325,43 @@ export class Hud {
   }
 
   /** Everything you need while flying sits round the aim: health on the left, boost on the right. */
-  private sight(core: Core, stage: Stage, me: Plane, look: Look, back: boolean) {
+  private sight(core: Core, stage: Stage, me: Plane, look: Look, back: boolean, zoom: boolean) {
     const g = this.g, x = this.w / 2, y = this.h / 2, b = me.body, small = Math.min(this.w, this.h) < 560 ? 0.72 : 1, R = 118 * small;
-    const cold = core.eventTime < COLD, hot = me.jam || me.heat > 0.72;
+    const cold = !core.gunsOn, hot = me.jam || me.heat > 0.72;
 
-    const hp = me.hp / 100;
+    const hp = me.hp / HP.max;
     this.arc(x, y, R, Math.PI * 0.8, Math.PI * 1.2, hp, hp > 0.55 ? GREEN : hp > 0.3 ? GOLD : this.t % 0.3 < 0.15 ? RED : CREAM);
     this.arc(x, y, R, Math.PI * 0.2, -Math.PI * 0.2, b.boost, b.boosting ? CREAM : b.skim > 0.1 ? '#8ff0ff' : GOLD);
     this.text(String(Math.round(b.v.length() * 3.6)), x - R - 14, y + 6, 17 * small, b.stalled ? RED : CREAM, 'right');
     if (b.stalled) this.text('TOO SLOW', x, y + R + 20, 18, RED, 'center', 'Bowlby One');
     if (b.skim > 0.25 && !b.boosting && b.boost < 1) this.text('SKIM', x + R + 14, y + 6, 15 * small, '#8ff0ff', 'left');
-    // Ready or not: roll and plunger.
-    const pip = (label: string, k: number, i: number) => {
-      const px = x + R * 0.86 + i * 34 * small, py = y + R * 0.92;
+    // Ready or not: what Q, E and F can do for you.
+    const W = 62 * small, pip = (label: string, k: number, i: number) => {
+      const px = x + R * 0.9 + (i % 2) * (W + 5), py = y + R * 0.9 + (i >> 1) * 28 * small;
       g.beginPath();
-      g.roundRect(px - 14 * small, py - 12 * small, 28 * small, 24 * small, 6);
+      g.roundRect(px - W / 2, py - 12 * small, W, 24 * small, 6);
       g.fillStyle = 'rgba(20,20,28,.55)';
       g.fill();
       if (k < 1) {
         g.save();
         g.clip();
         g.fillStyle = 'rgba(255,244,220,.28)';
-        g.fillRect(px - 14 * small, py + (12 - 24 * k) * small, 28 * small, 24 * small);
+        g.fillRect(px - W / 2, py - 12 * small, W * k, 24 * small);
         g.restore();
       }
       this.text(label, px, py + 5 * small, 14 * small, k >= 1 ? CREAM : 'rgba(255,244,220,.45)');
     };
-    pip('QE', 1 - b.dodgeWait / (DODGE.wait + DODGE.time), 0);
-    pip('F', cold ? 0 : 1 - me.hookWait / HOOK.wait, 1);
+    pip('Roll', 1 - b.dodgeWait / (DODGE.wait + DODGE.time), 0);
+    if (!core.trial) {
+      pip('Flares', 1 - me.flareWait / FLARE.wait, 1);
+      pip('Plunger', cold ? 0 : 1 - me.hookWait / HOOK.wait, 2);
+      pip('Rocket', cold ? 0 : 1 - me.rocketWait / ROCKET.wait, 3);
+      const k = core.chasing(me);
+      if (k) {
+        if (this.t % 0.24 < 0.17) this.text('ROCKET', x, y - R - 26, 26 * small, RED, 'center', 'Bowlby One');
+        this.text(me.flareWait ? 'Roll when it’s close' : 'Hold Q or E for flares', x, y - R - 6, 16 * small, CREAM);
+      }
+    }
 
     if (back) return;
     // Where the nose really points; it chases the dot.
@@ -360,7 +385,7 @@ export class Hud {
     // The aim itself. The ring round it is how hot the guns are.
     g.beginPath();
     g.arc(x, y, 3.4, 0, 7);
-    g.fillStyle = cold ? 'rgba(255,244,220,.5)' : me.jam ? RED : CREAM;
+    g.fillStyle = cold && !core.trial ? 'rgba(255,244,220,.5)' : me.jam ? RED : CREAM;
     g.strokeStyle = 'rgba(20,20,28,.7)';
     g.lineWidth = 3;
     g.stroke();
@@ -391,11 +416,12 @@ export class Hud {
         }
       }
     }
-    const f = !cold && !me.hookWait && core.inSights(me, HOOK.range, HOOK.cone, look.aim);
+    // Aiming, F is the rocket; otherwise it's the plunger.
+    const f = cold || core.trial ? null : zoom ? (me.rocketWait ? null : core.lock(me, look.aim)) : me.hookWait ? null : core.inSights(me, HOOK.range, HOOK.cone, look.aim);
     if (f) {
       stage.project(stage.where(f), at);
-      const s = 24;
-      g.strokeStyle = GOLD;
+      const s = zoom ? 30 : 24, tone = zoom ? RED : GOLD;
+      g.strokeStyle = tone;
       g.lineWidth = 3;
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         g.beginPath();
@@ -404,7 +430,7 @@ export class Hud {
         g.lineTo(at.x + sx * (s - 9), at.y + sy * s);
         g.stroke();
       }
-      this.text('F', at.x + s + 13, at.y + s + 4, 16, GOLD, 'center', 'Bowlby One');
+      this.text(zoom ? 'F  rocket' : 'F', at.x + s + 7, at.y + s + 4, 16, tone, 'left', 'Bowlby One');
     }
     // You hit something.
     const h = this.t - this.hitAt, k = this.t - this.killAt;
@@ -432,8 +458,18 @@ export class Hud {
     this.top.hidden = m.phase !== 'live' || t < 0;
     if (this.top.hidden) return;
     const pilot = core.myPilot, order = ranking(m.pilots, ev.id), pos = order.findIndex((p) => p.id === core.link.id) + 1;
-    let big = '', sub = '', cls = '';
-    if (ev.id === 'fight') {
+    let big = '', sub = '', cls = '', title = `${ev.title} · ${clock(ev.cap - t)}`;
+    if (core.trial) {
+      const { result, gap } = this.run, lap = Math.min(LAPS, Math.floor(Math.max(0, (me?.gate ?? 0) - 1) / core.isle.gates.length) + 1);
+      title = mapOf(m.seed)?.name ?? '';
+      big = result ? stopwatch(result.time) : stopwatch(t - core.bonus, 1);
+      sub = result ? (m.pilots.length > 1 ? 'Waiting for the others' : 'Finished') : `Lap ${lap} of ${LAPS}`;
+      if (!result && core.bonus) sub += ` · ${core.bonus} s off`;
+      if (!result && gap !== null) {
+        sub += gap <= 0 ? ` · ${(-gap).toFixed(2)} ahead` : ` · ${gap.toFixed(2)} behind`;
+        cls = gap <= 0 ? 'good' : 'bad';
+      }
+    } else if (ev.id === 'fight') {
       const up = m.pilots.filter((p) => !p.out).length;
       big = `${up} left`;
       const r = stormRadius(t), out = me && !me.dead && Math.hypot(me.body.p.x, me.body.p.z) > r;
@@ -447,7 +483,7 @@ export class Hud {
       const lap = ev.id === 'course' ? (pilot.done ? 'Finished' : `Lap ${Math.min(LAPS, Math.floor(Math.max(0, (me?.gate ?? 0) - 1) / n) + 1)} of ${LAPS}`) : `${pilot.score} point${pilot.score === 1 ? '' : 's'}`;
       sub = t < 8 ? lap : `${lap} · ${safe ? 'safe' : 'losing a plane'}`;
     }
-    this.set(this.title, `${ev.title} · ${clock(ev.cap - t)}`);
+    this.set(this.title, title);
     this.set(this.big, big);
     this.set(this.sub, sub);
     this.top.dataset.mood = cls;
@@ -469,16 +505,17 @@ export class Hud {
 
   private standings(core: Core) {
     const m = core.match, ev = EVENTS[m.ev].id;
-    this.list.hidden = m.phase !== 'live' || core.eventTime < 0;
+    this.list.hidden = m.phase !== 'live' || core.eventTime < 0 || (core.trial && m.pilots.length < 2);
     if (this.list.hidden) return;
-    const order = ranking(m.pilots, ev), key = ev + order.map((p) => `${p.id}:${p.lives}:${ev === 'range' ? p.score : ''}:${p.done}:${p.out}`).join();
+    const order = ranking(m.pilots, ev), key = ev + order.map((p) => `${p.id}:${p.lives}:${ev === 'range' ? p.score : ''}:${p.done}:${p.bonus}:${p.out}`).join();
     if (key === this.listKey) return;
     this.listKey = key;
-    const cut = ev === 'fight' ? 99 : safeSpots(order.length);
+    const cut = ev === 'fight' || core.trial ? 99 : safeSpots(order.length);
     this.list.replaceChildren(...order.map((p, i) => {
       const li = this.row(p, i, core, i === cut ? 'cut' : '');
       if (ev === 'range') el('span', 'df-num', String(p.score), li);
-      this.lives(p, li);
+      if (!core.trial) this.lives(p, li);
+      else if (p.done) el('span', 'df-num', stopwatch(p.done - p.bonus, 1), li);
       return li;
     }));
   }
@@ -488,7 +525,9 @@ export class Hud {
     const m = core.match, t = core.eventTime, ev = EVENTS[m.ev];
     let key = '', a = '', b = '', c = '', cls = '';
     if (m.phase === 'live' && t < -3) {
-      if (t > -INTRO + 0.5) [key, a, b, c, cls] = [`ev${m.ev}`, `Event ${m.ev + 1}`, ev.title, ev.line, 'intro'];
+      const mode = MODES.find((x) => x.id === m.mode), old = this.run.bests.get(m.mode, m.seed);
+      if (core.trial) [key, a, b, c, cls] = [`tr${m.n}`, mapOf(m.seed)?.name ?? '', mode!.title, old ? `Your best: ${stopwatch(old.time)}` : 'Two laps. Set a time.', 'intro'];
+      else if (t > -core.intro + 0.5) [key, a, b, c, cls] = [`ev${m.ev}`, m.mode === 'arena' ? (mapOf(m.seed)?.name ?? 'Somewhere new') : `Event ${m.ev + 1}`, m.mode === 'arena' ? 'Arena' : ev.title, ev.line, 'intro'];
     } else if (m.phase === 'live' && t < 0) {
       const n = Math.ceil(-t);
       [key, b, cls] = [`c${n}`, String(n), 'count'];
@@ -518,6 +557,7 @@ export class Hud {
     const m = core.match, podium = m.phase === 'podium';
     this.board.hidden = m.phase !== 'board' && !podium;
     if (this.board.hidden) return;
+    if (core.trial) return this.times(core);
     const ev = EVENTS[m.ev], key = `${m.n}${m.phase}${m.ev}${m.pilots.length}`;
     if (key !== this.boardKey) {
       this.boardKey = key;
@@ -552,20 +592,47 @@ export class Hud {
     this.board.style.setProperty('--left', String(Math.max(0, 1 - core.eventTime / BOARD)));
   }
 
+  /** After a trial: your time, what it was made of, and how everyone else did. */
+  private times(core: Core) {
+    const m = core.match, r = this.run.result, mine = core.myPilot, key = `t${m.n}${m.pilots.map((p) => `${p.id}:${p.done}:${p.bonus}`).join()}${core.link.host}`;
+    if (key === this.boardKey) return;
+    this.boardKey = key;
+    this.board.className = 'df-board trial';
+    this.board.replaceChildren();
+    el('div', 'df-kicker', `${mapOf(m.seed)?.name ?? ''} · ${MODES.find((x) => x.id === m.mode)?.title ?? ''}`, this.board);
+    el('div', 'df-clock', r ? stopwatch(r.time) : 'No time', this.board);
+    if (r) {
+      const gap = r.old === null ? 0 : r.time - r.old;
+      const line = el('div', `df-verdict ${r.best ? 'best' : ''}`, r.best ? (r.old === null ? 'Your first time here' : `New best, by ${(-gap).toFixed(2)} s`) : r.old === null ? '' : `${gap.toFixed(2)} s behind your best, ${stopwatch(r.old)}`, this.board);
+      line.hidden = !line.textContent;
+      if (m.mode === 'shoot') el('div', 'df-line', `${stopwatch(r.time + core.bonus)} flying, ${core.bonus} s off for shooting`, this.board);
+    } else if (!mine?.out) el('div', 'df-line', 'You ran out of time', this.board);
+    if (m.pilots.length > 1) {
+      const ol = el('ol', 'df-results', '', this.board);
+      ranking(m.pilots, 'course').forEach((p, i) => {
+        const li = this.row(p, i, core);
+        el('span', 'df-num', p.done ? stopwatch(p.done - p.bonus) : 'no time', li);
+        ol.append(li);
+      });
+    }
+    el('div', 'df-again', core.link.host ? 'Click to fly it again. Esc for more.' : 'Waiting for the host to go again', this.board);
+  }
+
   /** The keys that matter for this event, before it starts and for its first few seconds. */
   private hints(core: Core, me: Plane | undefined) {
     const m = core.match, t = core.eventTime, on = m.phase === 'live' && t < 9 && !!me && !me.dead;
     this.keys.classList.toggle('on', on);
     if (!on) return;
-    const key = `${m.ev}`;
+    const key = `${m.mode}${m.ev}`;
     if (key === this.keyKey) return;
     this.keyKey = key;
-    const list: [string, string][] = core.event === 'course' ? [['Mouse', 'steer'], ['W S', 'faster, slower'], ['A D', 'tip on your side'], ['Shift', 'boost'], ['F', 'plunger']]
+    const list: [string, string][] = core.trial ? [['Mouse', 'steer'], ['W S', 'faster, slower'], ['A D', 'tip on your side'], ['Shift', 'boost'], ...(m.mode === 'shoot' ? [['Left click', 'guns'] as [string, string]] : [])]
+      : core.event === 'course' ? [['Mouse', 'steer'], ['W S', 'faster, slower'], ['A D', 'tip on your side'], ['Shift', 'boost'], ['F', 'plunger']]
       : core.event === 'range' ? [['Left click', 'guns'], ['Right click', 'aim'], ['S', 'slow down to turn tighter'], ['Shift', 'boost']]
-        : [['Left click', 'guns'], ['Q E', 'roll: dodges bullets'], ['F', 'plunger'], ['V', 'hold to look back']];
+        : [['Left click', 'guns'], ['Q E', 'roll, hold for flares'], ['Right click + F', 'rocket'], ['F', 'plunger'], ['V', 'hold to look back']];
     this.keys.replaceChildren(...list.map(([k, what]) => {
       const d = el('div', 'df-hint');
-      for (const x of k.includes(' ') && !k.includes('click') ? k.split(' ') : [k]) el('kbd', '', x, d);
+      for (const x of keysOf(k)) el('kbd', '', x, d);
       el('span', '', what, d);
       return d;
     }));

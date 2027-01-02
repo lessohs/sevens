@@ -19,6 +19,8 @@ export class Input {
   private dy = 0;
   private dodge = 0;
   private hook = false;
+  /** How much longer to keep Q or E down before flares go out with the roll (0: they have). */
+  private holdFor = 0;
   private tapped = false;
   private vAt = 0;
   private off: (() => void)[] = [];
@@ -33,8 +35,10 @@ export class Input {
       if (this.locked) e.preventDefault();
       if (e.repeat || this.down.has(e.code)) return;
       this.down.add(e.code);
-      if (e.code === 'KeyE') this.dodge = 1;
-      if (e.code === 'KeyQ') this.dodge = -1;
+      if (e.code === 'KeyE' || e.code === 'KeyQ') {
+        this.dodge = e.code === 'KeyE' ? 1 : -1;
+        this.holdFor = 0.17;
+      }
       if (e.code === 'KeyF') this.hook = true;
       if (e.code === 'KeyV') this.vAt = e.timeStamp;
     });
@@ -120,6 +124,9 @@ export class Input {
     c.zoom = this.zoom;
     if (this.dodge) c.dodge = this.dodge;
     if (this.hook) c.hook = true;
+    // (Counted in short steps, so one slow frame can't turn a tap into a hold.)
+    if (!k.has('KeyE') && !k.has('KeyQ')) this.holdFor = 0;
+    else if (this.holdFor > 0 && (this.holdFor -= Math.min(dt, 0.04)) <= 0) c.flare = true;
     this.dodge = 0;
     this.hook = false;
   }

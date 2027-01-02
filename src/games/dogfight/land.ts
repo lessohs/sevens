@@ -17,7 +17,7 @@ export function rockMaterial(air: Air, land: boolean): THREE.MeshLambertMaterial
       .replace('#include <common>', `#include <common>\nvarying vec3 vNorW; varying float vAo; ${land ? 'attribute float aAo;' : ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n vNorW = normalize(mat3(modelMatrix) * objectNormal); vAo = ${land ? 'aAo' : '1.0'};`);
     s.fragmentShader = s.fragmentShader
-      .replace('vec3 hazeAt(', `varying vec3 vNorW; varying float vAo;
+      .replace('vec3 hazeAt(', `varying vec3 vNorW; varying float vAo; uniform vec3 uRock[4], uGrass[3], uSand; uniform vec4 uCover; uniform float uLava;
         vec4 tri(vec3 p, vec3 b, vec2 k) { return texture2D(uNoise, p.zy * k) * b.x + texture2D(uNoise, p.xz * k.xx) * b.y + texture2D(uNoise, p.xy * k) * b.z; }
         vec4 fineN;
         vec3 hazeAt(`)
@@ -30,9 +30,9 @@ export function rockMaterial(air: Air, land: boolean): THREE.MeshLambertMaterial
         // Layers laid down one on another, each its own colour, a little tilted.
         float lay = W.y * 0.052 + (big.r - 0.5) * 0.75 + (wide.g - 0.5) * 3.2;
         float a = texture2D(uNoise, vec2(lay * 0.31, 0.13)).r, b = texture2D(uNoise, vec2(lay * 0.83, 0.71)).g;
-        vec3 rock = mix(vec3(0.4, 0.125, 0.082), vec3(0.72, 0.31, 0.165), smoothstep(0.36, 0.62, a));
-        rock = mix(rock, vec3(0.86, 0.58, 0.37), smoothstep(0.56, 0.68, b) * 0.85);
-        rock = mix(rock, vec3(0.27, 0.095, 0.09), smoothstep(0.4, 0.3, b) * 0.7);
+        vec3 rock = mix(uRock[0], uRock[1], smoothstep(0.36, 0.62, a));
+        rock = mix(rock, uRock[2], smoothstep(0.56, 0.68, b) * 0.85);
+        rock = mix(rock, uRock[3], smoothstep(0.4, 0.3, b) * 0.7);
         // Upright cracks and fluting, thin dark ledges, and grit up close.
         vec4 flute = tri(W, B, vec2(0.043, 0.006)), grit = tri(W, B, vec2(0.17, 0.21));
         float ledge = smoothstep(0.0, 0.09, abs(fract(lay * 2.6 + fine.r * 0.35) - 0.5)) ;
@@ -43,18 +43,29 @@ export function rockMaterial(air: Air, land: boolean): THREE.MeshLambertMaterial
         vec3 c = rock;
         ${land ? `
         float flatness = N.y + (fine.r - 0.5) * 0.22 + (top.g - 0.5) * 0.12;
-        float green = smoothstep(0.76, 0.9, flatness) * smoothstep(8.0, 15.0, W.y + (top.b - 0.5) * 9.0);
-        vec3 grass = mix(vec3(0.13, 0.25, 0.045), vec3(0.42, 0.47, 0.1), smoothstep(0.34, 0.7, top.r * 0.65 + fine.a * 0.35));
-        grass = mix(grass, vec3(0.62, 0.5, 0.17), smoothstep(0.57, 0.72, wide.b * 0.5 + top.a * 0.5) * 0.75);
+        float green = smoothstep(uCover.x, uCover.y, flatness) * smoothstep(uCover.z, uCover.w, W.y + (top.b - 0.5) * 9.0);
+        vec3 grass = mix(uGrass[0], uGrass[1], smoothstep(0.34, 0.7, top.r * 0.65 + fine.a * 0.35));
+        grass = mix(grass, uGrass[2], smoothstep(0.57, 0.72, wide.b * 0.5 + top.a * 0.5) * 0.75);
         grass *= 0.8 + 0.42 * fine.r;
         c = mix(c, grass, green);
         float sand = smoothstep(8.0, 3.0, W.y + (top.b - 0.5) * 7.0) * smoothstep(0.5, 0.78, N.y);
-        c = mix(c, vec3(0.86, 0.69, 0.42) * (0.88 + 0.2 * fine.g), sand);` : `
+        c = mix(c, uSand * (0.88 + 0.2 * fine.g), sand);` : `
         // Moss on top of the built-out rocks.
-        c = mix(c, vec3(0.24, 0.32, 0.075) * (0.75 + 0.5 * fine.r), smoothstep(0.62, 0.86, N.y + (fine.r - 0.5) * 0.3) * smoothstep(14.0, 22.0, W.y));`}
+        c = mix(c, mix(uGrass[0], uGrass[1], 0.4) * (0.75 + 0.5 * fine.r), smoothstep(0.62, 0.86, N.y + (fine.r - 0.5) * 0.3) * smoothstep(14.0, 22.0, W.y));`}
         // Wet at the waterline.
         c *= mix(0.42, 1.0, smoothstep(0.1, 2.4, W.y + (fine.g - 0.5) * 1.6));
         diffuseColor.rgb = c * vAo;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        ${land ? `
+        // Old Smokey: fire in the cracks round the crater, and a pool of it at the bottom.
+        if (uLava > 0.0) {
+          float R = length(vAirW.xz), slow = uTime * 0.012;
+          float vein = abs(texture2D(uNoise, vAirW.xz * 0.011 + vAirW.y * vec2(0.009, -0.007)).r - 0.5) + abs(texture2D(uNoise, vAirW.xz * 0.027 + vAirW.y * vec2(-0.013, 0.019) - slow * 0.3).g - 0.5) * 0.35;
+          float cracks = smoothstep(0.05, 0.012, vein) * smoothstep(175.0, 70.0, R);
+          float pool = smoothstep(47.0, 34.0, R + (texture2D(uNoise, vAirW.xz * 0.02 + slow).b - 0.5) * 26.0);
+          float crust = smoothstep(0.42, 0.6, texture2D(uNoise, vAirW.xz * 0.019 + vec2(slow, -slow * 0.7)).a);
+          totalEmissiveRadiance += uLava * (vec3(2.6, 0.62, 0.09) * cracks * (1.0 - pool) + mix(vec3(3.4, 1.05, 0.16), vec3(0.5, 0.06, 0.015), crust) * pool);
+        }` : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(normal + (viewMatrix * vec4((fineN.rgb - 0.5) * vec3(1.9, 1.1, 1.9), 0.0)).xyz);`);
   }, land ? 'land' : 'rock');
@@ -86,18 +97,19 @@ export function tint(g: THREE.BufferGeometry, low: string, high = low): THREE.Bu
 }
 export const merge = (...g: THREE.BufferGeometry[]) => mergeGeometries(g.map((x) => (x.index ? x.toNonIndexed() : x)))!;
 
-function treeShapes(): THREE.BufferGeometry[] {
+function treeShapes([trunk, low, high]: Island['style']['paint']['tree']): THREE.BufferGeometry[] {
+  const mixed = (a: string, b: string, k: number) => `#${new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString()}`;
   // An umbrella pine, a cypress and a bush.
   const pine = merge(
-    tint(new THREE.CylinderGeometry(0.22, 0.42, 5.4, 6).translate(0, 2.4, 0), '#4a2c1e', '#7a4a30'),
-    tint(blob(2.9, 1, 0.16, 3, 0.42).translate(0.2, 5.7, 0), '#1c4420', '#6a9a34'),
-    tint(blob(1.9, 1, 0.2, 9, 0.5).translate(-1.6, 5.1, 0.8), '#1a3f1e', '#54862e'),
+    tint(new THREE.CylinderGeometry(0.22, 0.42, 5.4, 6).translate(0, 2.4, 0), trunk, mixed(trunk, '#c98a60', 0.35)),
+    tint(blob(2.9, 1, 0.16, 3, 0.42).translate(0.2, 5.7, 0), low, high),
+    tint(blob(1.9, 1, 0.2, 9, 0.5).translate(-1.6, 5.1, 0.8), low, mixed(low, high, 0.8)),
   );
   const cypress = merge(
-    tint(new THREE.CylinderGeometry(0.16, 0.2, 1, 5).translate(0, 0.4, 0), '#4a2c1e'),
-    tint(new THREE.LatheGeometry([[0, 0.5], [0.95, 1.2], [1.15, 2.8], [0.85, 5.2], [0.4, 7.2], [0, 8.4]].map(([x, y]) => new THREE.Vector2(x, y)), 8), '#12331f', '#3f6f33'),
+    tint(new THREE.CylinderGeometry(0.16, 0.2, 1, 5).translate(0, 0.4, 0), trunk),
+    tint(new THREE.LatheGeometry([[0, 0.5], [0.95, 1.2], [1.15, 2.8], [0.85, 5.2], [0.4, 7.2], [0, 8.4]].map(([x, y]) => new THREE.Vector2(x, y)), 8), mixed(low, '#000000', 0.25), mixed(low, high, 0.7)),
   );
-  const bush = tint(blob(1.25, 1, 0.22, 21, 0.7).translate(0, 0.45, 0), '#25461f', '#8aa03c');
+  const bush = tint(blob(1.25, 1, 0.22, 21, 0.7).translate(0, 0.45, 0), mixed(low, high, 0.12), mixed(high, '#ffffff', 0.08));
   return [pine, cypress, bush];
 }
 
@@ -194,13 +206,13 @@ export class Land {
 
   private plant() {
     const r = rng(this.isle.seed ^ 0x7ee5), isle = this.isle, noise = new Noise(isle.seed ^ 99), up = new THREE.Vector3();
-    const shapes = treeShapes();
+    const shapes = treeShapes(isle.style.paint.tree);
     this.geos.push(...shapes);
     // Planted in square patches, so the ones out of view aren't drawn.
     const PATCH = 420, W = 6, patches = Array.from({ length: W * W }, () => shapes.map(() => [] as THREE.Matrix4[]));
     const patch = (v: number) => Math.min(W - 1, Math.max(0, Math.floor(v / PATCH + W / 2)));
     const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-    let left = 2600;
+    let left = isle.style.paint.tree[3];
     for (let tries = 0; tries < 26000 && left > 0; tries++) {
       const a = r() * Math.PI * 2, d = 250 + r() * 900, x = Math.cos(a) * d, z = Math.sin(a) * d, y = isle.ground(x, z);
       if (y < 9 || isle.slope(x, z, up).y < 0.8) continue;

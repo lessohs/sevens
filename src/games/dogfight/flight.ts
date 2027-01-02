@@ -19,10 +19,12 @@ export interface Controls {
   zoom: boolean;
   /** Barrel roll: E 1, Q -1 (for one step). */
   dodge: number;
-  /** Fire the harpoon (for one step). */
+  /** Fire the plunger, or the rocket if you're aiming (for one step). */
   hook: boolean;
+  /** Drop flares (for one step). */
+  flare: boolean;
 }
-export const idle = (): Controls => ({ aim: new Vector3(0, 0, -1), up: new Vector3(0, 1, 0), thr: 0, tip: 0, boost: false, fire: false, zoom: false, dodge: 0, hook: false });
+export const idle = (): Controls => ({ aim: new Vector3(0, 0, -1), up: new Vector3(0, 1, 0), thr: 0, tip: 0, boost: false, fire: false, zoom: false, dodge: 0, hook: false, flare: false });
 
 export const FLY = {
   /** Metres a second: with your hands off, W, S, and boosting. */

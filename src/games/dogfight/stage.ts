@@ -2,17 +2,17 @@
 // match; nothing here changes what happens.
 
 import * as THREE from 'three';
-import { Air, LIGHTS } from './air.ts';
+import { Air, lightFor, type LIGHTS } from './air.ts';
 import { Bail, Bean } from './bean.ts';
 import type { Core, News, Plane } from './core.ts';
 import { facing, type Look } from './flight.ts';
-import { Fx, PAPER, Trail, type Rope } from './fx.ts';
+import { Fx, GLOW, PAPER, Trail, type Rope } from './fx.ts';
 import { Land } from './land.ts';
 import { CARRIER, type Island } from './map.ts';
 import { dropSkins, PlaneModel } from './planes.ts';
 import { Post } from './post.ts';
 import { Kit, Props, sign } from './props.ts';
-import { COLOURS, HOOK, INTRO, PLANES, ranking, stormRadius, type Pilot } from './rules.ts';
+import { COLOURS, HOOK, HP, PLANES, ranking, stormRadius, type Pilot } from './rules.ts';
 import { Clouds, makeDome, makeReflection, makeStorm, Sea } from './sky.ts';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -122,6 +122,7 @@ export class Stage {
   private grey = 0;
   private bolt = 4;
   private puffAt = 0;
+  private smokeAt = 0;
   private party = 0;
   /** Who we're watching when we're out of planes. */
   watch = 0;
@@ -180,6 +181,7 @@ export class Stage {
     }
     this.clouds?.mesh.removeFromParent();
     this.clouds?.dispose();
+    this.air.paint(isle.style);
     this.sea.chart(isle);
     this.land = new Land(this.air, isle);
     this.props = new Props(this.air, isle);
@@ -195,7 +197,7 @@ export class Stage {
   private light(k: keyof typeof LIGHTS) {
     if (this.lit === k) return;
     this.lit = k;
-    const l = LIGHTS[k];
+    const l = lightFor(this.core.isle.style, k);
     this.air.set(l);
     this.sun.color.set(l.sunCol);
     this.sun.intensity = l.power;
@@ -313,6 +315,20 @@ export class Stage {
         if (!n.to) this.misses.push({ id: n.id, t: 0 });
         else if (n.to === me) this.shake = Math.max(this.shake, 0.5);
         break;
+      case 'rocket':
+        if (a) fx.bits.add(v1.set(0, -1, 3).applyQuaternion(a.q).add(a.p), plane?.body.v ?? null, { life: 0.3, from: 5, to: 1, col: '#ffb45a', kind: GLOW });
+        if (n.id === me) this.shake = Math.max(this.shake, 0.45);
+        break;
+      case 'blast':
+        fx.burst(n.p);
+        this.shake = Math.max(this.shake, this.near(n.p) * 0.9);
+        break;
+      case 'flare':
+        if (a && plane) {
+          fx.flares(a.p, a.q, plane.body.v);
+          a.fright = 0.6;
+        }
+        break;
       case 'dodge':
         if (a) a.fright = 0.8;
         break;
@@ -389,14 +405,20 @@ export class Stage {
     this.sun.target.position.copy(focus);
     this.sun.position.copy(focus).addScaledVector(this.air.u.uSun.value, 450);
 
-    this.props?.update(now, flying && ev === 'course' ? (core.me && !core.me.dead ? core.me.gate : 0) : -1, flying && ev === 'course');
-    this.props?.targets(core.targets, core.popped, flying && ev === 'range' ? core.eventTime + core.ahead : -99);
+    this.props?.update(core.clock + core.ahead, flying && ev === 'course' ? (core.me && !core.me.dead ? core.me.gate : 0) : -1, flying && ev === 'course');
+    this.props?.targets(core.targets, core.popped, flying && core.targets.length ? core.eventTime + core.ahead : -99);
     if ((this.puffAt -= dt) < 0 && this.props) {
       this.puffAt = 0.12;
       for (const p of this.props.puffs) if (p.y > -50 && p.distanceToSquared(eye) < 700 * 700) this.fx.smoke(p, v3.set(0, 14, 0), '#e8e4de', 3.4, 0.7, 0, 3);
     }
     const trails: Trail[] = [];
     for (const a of this.actors.values()) trails.push(...a.trails);
+    // The volcano smokes, all the time.
+    if (core.isle.style.land.middle === 'volcano' && (this.smokeAt -= dt) < 0) {
+      this.smokeAt = 0.3;
+      this.fx.smoke(v1.set((Math.random() - 0.5) * 50, 58, (Math.random() - 0.5) * 50), v2.set(26, 74, 10), '#4a3a40', 17, 0.5, 0.35, 9);
+    }
+    this.fx.rockets(core.rockets, core.ahead, dt);
     this.fx.update(dt, core.isle, core.bullets, (id) => this.actors.get(id)?.tint ?? WHITE, trails, ropes);
     this.clouds?.update(eye, dt);
     this.sea.follow(eye);
@@ -404,7 +426,7 @@ export class Stage {
     const u = this.post.u;
     this.hurt = Math.max(0, this.hurt - dt * 1.5);
     this.flash = Math.max(0, this.flash - dt * 2.4);
-    const me = core.me, low = me && !me.dead && flying ? Math.max(0, 1 - me.hp / 45) * (0.45 + 0.2 * Math.sin(this.t * 7)) : 0;
+    const me = core.me, low = me && !me.dead && flying ? Math.max(0, 1 - me.hp / (HP.max * 0.42)) * (0.45 + 0.2 * Math.sin(this.t * 7)) : 0;
     const inStorm = me && !me.dead && storm ? Math.min(0.6, Math.max(0, (Math.hypot(me.body.p.x, me.body.p.z) - storm) / 60)) : 0;
     u.uHurt.value = Math.min(0.75, Math.max(this.hurt * 0.6, low, inStorm));
     u.uFlash.value = this.flash;
@@ -464,7 +486,7 @@ export class Stage {
         a.bean.group.rotation.set(0, 0, 0);
       }
       const far = a.p.distanceTo(eye), onDeck = core.event === 'course' && t < 0.4;
-      const power = onDeck ? Math.min(1, Math.max(0, (t + INTRO - 1.5) / 2)) : b.boosting ? 2 : b.braking ? 0.55 : 1;
+      const power = onDeck ? Math.min(1, Math.max(0, (t + core.intro - 1.5) / 2)) : b.boosting ? 2 : b.braking ? 0.55 : 1;
       a.power += (power - a.power) * Math.min(1, dt * 5);
       a.model.update(this.t, dt, a.power, onDeck, now < p.safeTill && t > 1, far > 160);
       a.bean.group.visible = far < 420;
@@ -506,8 +528,8 @@ export class Stage {
       }
       // Hurt planes smoke, badly hurt ones burn.
       a.smoke -= dt;
-      if (p.hp < 62 && a.smoke < 0) {
-        const bad = 1 - p.hp / 62;
+      if (p.hp < HP.max * 0.6 && a.smoke < 0) {
+        const bad = 1 - p.hp / (HP.max * 0.6);
         a.smoke = 0.075 - bad * 0.03;
         v1.set((Math.random() - 0.5) * 0.8, 0.5, -2).applyQuaternion(a.q).add(a.p);
         this.fx.smoke(v1, v2.copy(b.v).multiplyScalar(1.6), bad > 0.45 ? '#2e2a29' : '#a9a5a0', 1.1 + bad * 1.2, 0.35 + bad * 0.5, bad > 0.6 ? 1.2 : 0, 1.5);
@@ -694,7 +716,7 @@ export class Stage {
           }
           // The build-up: round from your pilot's face to behind your tail.
           if (t < 0) {
-            const k = ease((t + INTRO - 0.4) / (INTRO - 1.6)), seat = m.pilots.findIndex((x) => x.id === me.id) % 3, turn = (1 - k) * (seat === 2 ? 2.75 : -2.75), d = 8.6 + k * 5.9;
+            const k = ease((t + core.intro - 0.4) / (core.intro - 1.6)), seat = m.pilots.findIndex((x) => x.id === me.id) % 3, turn = (1 - k) * (seat === 2 ? 2.75 : -2.75), d = 8.6 + k * 5.9;
             facing(v1.set(0, 0, -1).applyQuaternion(b.q), q1);
             v1.set(Math.sin(turn) * d, 1.7 + k * 2.7 + Math.sin(k * Math.PI) * 3, Math.cos(turn) * d).applyQuaternion(q1).add(a.p);
             v2.copy(a.p).addScaledVector(v3.set(0, 0.7 + k * 3.7, -60 * Math.max(0, (k - 0.72) / 0.28)).applyQuaternion(q1), 1);
@@ -709,7 +731,7 @@ export class Stage {
       if (from && core.eventTime > 0 && !(i.cockpit && !i.back && !me!.dead)) {
         let clear = 1;
         for (let k = 1; k <= 7; k++) {
-          core.isle.near(v1.lerpVectors(from, P, k / 7), core.now, NEAR);
+          core.isle.near(v1.lerpVectors(from, P, k / 7), core.clock, NEAR);
           if (NEAR.d < 1) {
             clear = Math.max(0.3, (k - 1) / 7);
             break;

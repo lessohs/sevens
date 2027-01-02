@@ -101,6 +101,21 @@ const SOUNDS = {
       return (a(n) - b(n)) * Math.min(1, t * 3) * Math.exp(-Math.max(0, t - 0.8) * 1.6) * (0.75 + 0.25 * Math.sin(t * 43) * Math.sin(t * 29)) * 0.8;
     };
   }],
+  rocket: [1.6, () => {
+    const a = dull(0.3), b = dull(0.03);
+    return (t, r) => {
+      const n = r() * 2 - 1;
+      return Math.tanh((a(n) * 1.6 + b(n) * 2.5) * Math.min(1, t * 40) * (Math.exp(-t * 2.4) + 0.25 * Math.exp(-t)) * 1.6 + Math.sin(TAU * (240 * t + 420 * t * t)) * Math.exp(-t * 4) * 0.22);
+    };
+  }],
+  flare: [0.9, () => {
+    const a = dull(0.6), b = dull(0.2);
+    return (t, r) => {
+      const n = r() * 2 - 1, k = t % 0.075;
+      return (t < 0.45 ? a(n) * Math.exp(-k * 90) * 1.3 : 0) + (a(n) - b(n)) * Math.min(1, t * 9) * Math.exp(-t * 3.4) * 0.5;
+    };
+  }],
+  alarm: [0.1, () => (t) => Math.tanh(Math.sin(TAU * 1180 * t) * 2.5) * Math.min(1, t * 200) * 0.3],
 } satisfies Record<string, [number, () => Shape]>;
 type SoundId = keyof typeof SOUNDS;
 
@@ -195,6 +210,8 @@ export class Sound {
   private wasBoost = false;
   private stormAt = 5;
   private vol = 0.7;
+
+  private alarm = 0;
 
   constructor() {
     const c = (this.ctx = new AudioContext({ latencyHint: 'interactive' }));
@@ -375,6 +392,17 @@ export class Sound {
       case 'unhook':
         if (n.id === me || n.to === me) this.play('twang', 0.6, n.cut ? 1.4 : 1);
         break;
+      case 'rocket':
+      case 'flare': {
+        const p = of(n.id), [v, pan] = p ? this.at(p, cam, 130) : [0, 0];
+        this.play(n.k, n.id === me ? 0.8 : v * 0.7, j(), pan);
+        break;
+      }
+      case 'blast': {
+        const [v, pan] = this.at(n.p, cam, 170);
+        this.play('boom', v * 0.85, j() * 1.35, pan);
+        break;
+      }
       case 'dodge': {
         const p = of(n.id);
         const [v, pan] = p ? this.at(p, cam) : [0, 0];
@@ -409,6 +437,13 @@ export class Sound {
     if (c.state !== 'running') return;
     const t = c.currentTime, me = core.me, live = core.match.phase === 'live' || core.match.phase === 'board';
     const up = live && me && !me.dead && !quiet ? me : null, speed = up ? up.body.v.length() : 0;
+
+    // A rocket on your tail beeps, faster as it gets nearer.
+    const k = up && core.chasing(up);
+    if (k && (this.alarm -= dt) < 0) {
+      this.alarm = Math.min(0.5, Math.max(0.09, k.p.distanceTo(up.body.p) / 700));
+      this.play('alarm', 0.8);
+    } else if (!k) this.alarm = 0;
 
     // My engine, and the wind.
     if (up) {

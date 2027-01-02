@@ -4,10 +4,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
-import { Core, type Link, type News } from '../src/games/dogfight/core.ts';
+import { Brain } from '../src/games/dogfight/bots.ts';
+import { Core, type Link, type News, type Plane } from '../src/games/dogfight/core.ts';
 import { FLY, fly, idle, launch, Look, newBody } from '../src/games/dogfight/flight.ts';
 import { CARRIER, Island } from '../src/games/dogfight/map.ts';
-import { EVENTS, LIVES, newPilot, PLANES, ranking, safeSpots, stormRadius, takePlanes } from '../src/games/dogfight/rules.ts';
+import { styleOf } from '../src/games/dogfight/looks.ts';
+import { EVENTS, HP, LIVES, MAPS, newPilot, PLANES, ranking, safeSpots, stormRadius, takePlanes } from '../src/games/dogfight/rules.ts';
+import { courseTargets } from '../src/games/dogfight/targets.ts';
+import { Bests, Run, stopwatch } from '../src/games/dogfight/trial.ts';
 
 const DT = 1 / 60;
 const solo: Link = { id: 1, host: true, hostId: 1, members: [{ id: 1, name: 'Me' }], send() {} };
@@ -86,7 +90,7 @@ test('the storm always finishes the fight', () => {
 });
 
 test('every island can be flown: the way round is clear and the deck has room', () => {
-  for (const seed of [1, 2, 3, 4, 77, 90210]) {
+  for (const seed of [1, 3, 4, 77, 90210, ...MAPS.map((m) => m.seed)]) {
     const isle = new Island(seed), n = { d: 0, n: new Vector3() }, p = new Vector3();
     assert.ok(isle.gates.length >= 15);
     for (const s of [0.25, 0.5, 0.75]) assert.ok(Number.isFinite(isle.along(s * isle.length, p).x));
@@ -240,4 +244,222 @@ test('nonsense from the room is ignored', () => {
   assert.equal(a.myPilot!.lives, lives);
   r.run(1);
   assert.equal(a.match.phase, 'live');
+});
+
+// --- Arena, trials and maps ---------------------------------------------------------------------------------------
+
+/** Plays until `done` (or too long), with `me` flown by a computer pilot that never misses a beat. */
+function play(core: Core, tick: () => void, done: () => boolean, most = 400, heard: (n: News) => void = () => {}) {
+  const brain = new Brain(7, 99);
+  (brain as { skill: number }).skill = 1;
+  for (let i = 0; i < most * 60 && !done(); i++) {
+    tick();
+    core.advance();
+    const me = core.me;
+    if (me && !me.dead && core.eventTime > 0) {
+      const k = brain.think(core, me, DT);
+      core.mine.aim.copy(k.aim);
+      Object.assign(core.mine, { thr: k.thr, tip: k.tip, boost: k.boost, fire: k.fire, zoom: k.zoom });
+    }
+    for (const n of core.news.splice(0)) heard(n);
+  }
+}
+
+test('five maps, each its own sort of place', () => {
+  assert.equal(new Set(MAPS.map((m) => styleOf(m.seed).id)).size, 5);
+  assert.equal(new Set(MAPS.map((m) => m.seed)).size, 5);
+});
+
+test('the arena goes straight to the dogfight, and the last one flying wins', () => {
+  let t = 0;
+  const core = new Core(solo, () => t, 5, 6), seen = new Set<string>();
+  core.choose('arena', 3);
+  assert.equal(core.isle.seed, MAPS[3].seed);
+  core.start();
+  assert.equal(core.event, 'fight');
+  assert.ok(core.match.pilots.every((p) => p.lives === 3));
+  for (const p of core.planes.values()) assert.ok(p.body.p.y > core.isle.ground(p.body.p.x, p.body.p.z) + 20, 'nobody starts inside a mountain');
+  play(core, () => (t += DT), () => core.match.phase === 'podium', 300, (n) => seen.add(n.k));
+  assert.equal(core.match.phase, 'podium');
+  assert.ok(core.pilot(core.match.winner));
+  for (const k of ['rocket', 'blast', 'flare']) assert.ok(seen.has(k), `the computer pilots never used a ${k}`);
+  core.toLobby();
+  assert.equal(core.match.seed, MAPS[3].seed, 'a map you picked stays picked');
+});
+
+test('a time trial is you, the clock, and the same island every time', () => {
+  const times = [0, 1].map((k) => {
+    let t = k * 37.3;
+    const core = new Core(solo, () => t, 5, 6), run = new Run(new Bests(null));
+    core.choose('race', 1);
+    core.start();
+    assert.equal(core.match.pilots.length, 1);
+    play(core, () => (t += DT), () => core.match.phase === 'board', 320, (n) => run.heard(n, core));
+    assert.equal(core.match.pilots[0].lives, LIVES);
+    assert.ok(run.result && run.result.best, 'finished, and a first time is a best time');
+    assert.equal(run.result.time, core.match.pilots[0].done);
+    // It waits for you, and then you can go straight again.
+    for (let i = 0; i < 60 * 20; i++, t += DT) core.advance();
+    assert.equal(core.match.phase, 'board');
+    core.start();
+    assert.equal(core.match.phase, 'live');
+    assert.equal(core.match.pilots[0].done, 0);
+    return run.result.time;
+  });
+  assert.ok(Math.abs(times[0] - times[1]) < 1.5, `same flying, ${times} s`);
+});
+
+test('in the target trial what you shoot comes off your time', () => {
+  let t = 0;
+  const core = new Core(solo, () => t, 5, 6), bests = new Bests(null), run = new Run(bests);
+  core.choose('shoot', 0);
+  core.start();
+  let hit = 0;
+  play(core, () => {
+    t += DT;
+    // Shoot three of them on the way.
+    if (core.eventTime > 20 && hit < 3) (core as unknown as { tell(e: unknown[]): void }).tell(['p', 1, hit++]);
+  }, () => core.match.phase === 'board', 320, (n) => run.heard(n, core));
+  const me = core.match.pilots[0];
+  assert.ok(me.bonus >= 3 && me.bonus === core.bonus);
+  assert.ok(Math.abs(run.result!.time - (me.done - me.bonus)) < 0.01);
+  assert.equal(bests.get('shoot', MAPS[0].seed)!.time, run.result!.time);
+  assert.equal(bests.get('race', MAPS[0].seed), undefined, 'the two trials keep separate times');
+});
+
+test('there is plenty to shoot on every map, and nothing adds up to a free win', () => {
+  for (const m of MAPS) {
+    const isle = new Island(m.seed), all = courseTargets(isle), n = { d: 0, n: new Vector3() };
+    assert.ok(all.length >= 36, `${m.name} has ${all.length}`);
+    assert.deepEqual(all.map((g) => g.id), all.map((_, i) => i));
+    for (const g of all) assert.ok(isle.near(new Vector3(g.x, g.y, g.z), 0, n).d > g.r, `a target in the scenery on ${m.name}`);
+    assert.ok(all.reduce((s, g) => s + (g.kind === 'balloon' ? 1 : 2), 0) < 58);
+  }
+});
+
+test('only a better time is kept, and it survives a reload', () => {
+  const shelf = new Map<string, string>(), store = { getItem: (k: string) => shelf.get(k) ?? null, setItem: (k: string, v: string) => void shelf.set(k, v) };
+  const b = new Bests(store);
+  assert.ok(b.offer('race', 31, { time: 80, splits: [1, 2] }));
+  assert.ok(!b.offer('race', 31, { time: 81, splits: [1, 2] }));
+  assert.ok(b.offer('race', 31, { time: 79.5, splits: [1, 2] }));
+  assert.equal(new Bests(store).get('race', 31)!.time, 79.5);
+  store.setItem('dogfight-best', '{"race-31":{"time":"x"},"race-13":null}');
+  assert.equal(new Bests(store).get('race', 31), undefined);
+  assert.equal(stopwatch(83.4), '1:23.40');
+  assert.equal(stopwatch(59.996), '1:00.00');
+  assert.equal(stopwatch(5.04, 1), '0:05.0');
+});
+
+// --- Rockets, flares and rolls ------------------------------------------------------------------------------------
+
+/** Me, with a rocket on the way from 300 m behind. `dodge` says what I do about it, given how far off it is. */
+function rocketed(dodge: (core: Core, me: Plane, far: number) => void) {
+  let t = 0;
+  const core = new Core(solo, () => t, 5, 2);
+  core.choose('arena', 0);
+  core.start();
+  while (core.eventTime < 5) {
+    t += DT;
+    core.advance();
+  }
+  const me = core.me!, foe = core.planes.get(-1)!;
+  launch(me.body, new Vector3(0, 400, 0), new Vector3(0, 0, -1), 84);
+  core.mine.aim.set(0, 0, -1);
+  launch(foe.body, new Vector3(0, 400, 300), new Vector3(0, 0, -1), 84);
+  me.hp = HP.max;
+  me.safeTill = 0;
+  (core as unknown as { tell(e: unknown[]): void }).tell(['r', -1, 1, 1]);
+  foe.dead = true;
+  for (let i = 0; i < 60 * 6; i++) {
+    t += DT;
+    const k = core.chasing(me);
+    dodge(core, me, k ? k.p.distanceTo(me.body.p) : 1e9);
+    core.advance();
+  }
+  return { hp: me.hp, core, me };
+}
+
+test('a rocket finds you if you fly straight on, and it hurts, but one is not the end', () => {
+  const { me, core } = rocketed(() => {});
+  assert.ok(me.hurtAt > 0 && !me.dead);
+  assert.equal(core.rockets.length, 0);
+});
+
+test('flares take the rocket off you, whenever you drop them', () => {
+  for (const at of [250, 120, 50]) {
+    let out = false;
+    const { me } = rocketed((c, _, far) => {
+      if (!out && far < at) out = c.mine.flare = true;
+    });
+    assert.ok(out && me.hurtAt < 0, `flares at ${at} m`);
+  }
+});
+
+test('a roll beats a rocket too, but only at the last moment', () => {
+  const roll = (at: number) => {
+    let done = false;
+    return rocketed((c, _, far) => {
+      if (!done && far < at) {
+        done = true;
+        c.mine.dodge = 1;
+      }
+    }).me.hurtAt > 0;
+  };
+  assert.equal(roll(45), false, 'just in time');
+  assert.equal(roll(260), true, 'far too early');
+});
+
+test('friends can fly a trial together: each to their own balloons', () => {
+  const r = roomOf(2, 0.06), [a, b] = r.cores;
+  r.run(2);
+  a.choose('shoot', 2);
+  b.choose('race', 0);
+  r.run(1);
+  assert.equal(b.match.mode, 'shoot');
+  assert.equal(b.isle.seed, MAPS[2].seed);
+  assert.equal(a.match.pilots.length, 2);
+  a.start();
+  r.run(8);
+  (b as unknown as { tell(e: unknown[]): void }).tell(['p', 2, 3]);
+  r.run(0.5);
+  assert.equal(b.bonus > 0, true);
+  assert.equal(a.pilot(2)!.bonus, b.bonus, 'the host counts it');
+  assert.equal(a.popped.has(3), false, 'and mine is still there');
+  // Nobody can be a nuisance.
+  (b as unknown as { tell(e: unknown[]): void }).tell(['r', 2, 1, 1]);
+  (b as unknown as { tell(e: unknown[]): void }).tell(['l', 2]);
+  r.run(1);
+  assert.equal(a.rockets.length + b.rockets.length, 0);
+  assert.ok(r.most < 8192);
+});
+
+test('a rocket fired online hits once, and both sides agree', () => {
+  const r = roomOf(2, 0.06), [a, b] = r.cores;
+  r.run(2);
+  a.choose('arena', 0);
+  r.run(1);
+  a.start();
+  r.run(13);
+  let hits = 0;
+  for (let i = 0; i < 40 && !hits; i++) {
+    if (!b.me!.dead && !a.me!.dead) {
+      launch(a.me!.body, new Vector3(0, 400, 0), new Vector3(0, 0, -1), 84);
+      launch(b.me!.body, new Vector3(0, 400, 200), new Vector3(0, 0, -1), 84);
+      a.mine.aim.set(0, 0, -1);
+      b.mine.aim.set(0, 0, -1);
+      a.me!.safeTill = 0;
+      a.me!.hp = HP.max;
+      b.me!.rocketWait = 0;
+      r.run(0.5);
+      b.mine.hook = b.mine.zoom = true;
+      a.news.length = b.news.length = 0;
+      r.run(3);
+      assert.ok(b.news.some((n) => n.k === 'rocket' && n.id === 2 && n.to === 1), 'locked on and away');
+      hits = a.news.filter((n) => n.k === 'hit' && n.id === 1 && n.by === 2).length;
+      assert.ok(b.news.some((n) => n.k === 'hit' && n.id === 1 && n.by === 2), 'whoever fired it hears');
+    } else r.run(1);
+  }
+  assert.equal(hits, 1);
+  assert.ok(b.me!.rocketWait > 10);
 });

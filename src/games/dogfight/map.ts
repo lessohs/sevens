@@ -3,6 +3,7 @@
 // the sea stacks. Everything solid lives here, so what you see is exactly what you can hit. Same seed, same island.
 
 import { Vector3 } from 'three';
+import { styleOf, type Style } from './looks.ts';
 import { rng } from './rules.ts';
 import type { Near } from './flight.ts';
 
@@ -153,7 +154,11 @@ export class Island {
   private bins = new Map<number, Solid[]>();
   private noise: Noise;
 
+  /** What sort of place it is: the lie of the land and its colours. */
+  readonly style: Style;
+
   constructor(readonly seed: number) {
+    this.style = styleOf(seed);
     this.noise = new Noise(seed | 0);
     const r = rng(seed);
 
@@ -220,7 +225,9 @@ export class Island {
   private clearOf(s: number): number {
     for (const p of this.props) {
       if (p.kind === 'blimp' || p.kind === 'carrier' || p.kind === 'lighthouse') continue;
-      const at = this.nearest(p.p.x, p.p.z).s, gap = at - s, run = p.kind === 'needle' ? 125 : 80;
+      const to = this.nearest(p.p.x, p.p.z), at = to.s;
+      if (Math.abs(to.d) > 60) continue;
+      const gap = at - s, run = p.kind === 'needle' ? 125 : 80;
       if (gap > -26 && gap < run) return gap < 26 ? at + 30 : at - run;
     }
     return s;
@@ -280,17 +287,19 @@ export class Island {
       if (r() < 0.6) this.stacks.push({ x: p.x + t.z * (off * 1.5 + 14 * sideOf), z: p.z - t.x * (off * 1.5 + 14 * sideOf), r: 9 + r() * 7, h: 30 + r() * 40 });
       sideOf = -sideOf;
     }
-    for (let k = 0; k < 9; k++) {
-      const a = r() * Math.PI * 2, d = 70 + r() * 230;
+    // The lagoon is where the fighting happens: how much there is to hide behind depends on the place.
+    const { stacks, middle } = this.style.land;
+    for (let k = 0; k < stacks; k++) {
+      const a = r() * Math.PI * 2, d = middle === 'peak' || middle === 'volcano' ? 190 + r() * 130 : 70 + r() * 230;
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (this.stacks.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + 70)) continue;
+      if (this.stacks.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + (stacks > 12 ? 44 : 70))) continue;
       this.stacks.push({ x, z, r: 11 + r() * 13, h: 55 + r() * 75 });
     }
   }
 
   private raise() {
     const { n, cell, half } = LAND, N = this.noise, H = this.height, L = this.length;
-    const stacks = this.stacks;
+    const stacks = this.stacks, S = this.style.land;
     for (let j = 0; j < n; j++) {
       const z = j * cell - half;
       for (let i = 0; i < n; i++) {
@@ -306,22 +315,24 @@ export class Island {
             const edge = d < 0 ? 200 + wide * 60 + d : 300 + wide * 110 - d;
             const shore = edge * 1 - (1 - land) * 330;
             const m = smooth(-10, d < 0 ? 46 : 120, shore + N.fbm(x / 44, z / 44, 3) * 22);
-            const top = 88 + N.fbm(x / 270, z / 270, 4) * 62 + Math.max(0, N.fbm(x / 150 + 9, z / 150, 3)) * 74;
+            const crag = S.crag && 1 - Math.abs(N.fbm(x / 130 - 3, z / 130 + 5, 3));
+            const top = S.top + N.fbm(x / 270, z / 270, 4) * S.vary + Math.max(0, N.fbm(x / 150 + 9, z / 150, 3)) * S.peak + crag ** 4 * S.crag;
             h = lerp(-30, Math.max(34, top), m);
             // The corridor: a flooded canyon, or a clear way over the plateau. Its walls are never closer than this.
             const y = this.path[Math.round(near.s / this.step) % this.path.length].y;
             const floor = y > 46 ? y - 34 : -6;
             const w = (y > 46 ? 50 : 36) + N.fbm(x / 90 + 70, z / 90, 3) * 9;
-            const wall = smooth(w, w + 50, Math.abs(d) + N.fbm(x / 26, z / 26, 3) * 9);
+            const wall = smooth(w, w + S.wall, Math.abs(d) + N.fbm(x / 26, z / 26, 3) * 9);
             h = Math.min(h, lerp(floor, 400, wall * wall * 0.62));
             // Ledges: the rock steps up in bands, like it was laid down in layers.
             if (h > 4) {
-              const band = 24, t = h / band + N.get(x / 200, z / 200) * 0.35, k = Math.floor(t), f = t - k;
-              h = lerp(h, (k + smooth(0.52, 0.98, f) - (t - h / band)) * band, 0.72);
+              const band = S.band, t = h / band + N.get(x / 200, z / 200) * 0.35, k = Math.floor(t), f = t - k;
+              h = lerp(h, (k + smooth(0.52, 0.98, f) - (t - h / band)) * band, S.steps);
             }
             h += N.fbm(x / 24, z / 24, 3) * (h > 0 ? 3.2 : 1);
           }
         }
+        if (R < 300 && S.middle) h = Math.max(h, this.centre(x, z, R));
         for (const s of stacks) {
           const dx = x - s.x, dz = z - s.z, d2 = dx * dx + dz * dz;
           if (d2 > (s.r + 26) * (s.r + 26)) continue;
@@ -342,6 +353,28 @@ export class Island {
         H[k] = h * 0.44 + (was[k - 1] + was[k + 1] + was[k - n] + was[k + n]) * 0.1 + (was[k - n - 1] + was[k - n + 1] + was[k + n - 1] + was[k + n + 1]) * 0.04;
       }
     }
+  }
+
+  /** Something in the middle of the lagoon to fight round. */
+  private centre(x: number, z: number, R: number): number {
+    const N = this.noise, d = Math.max(0, R + N.fbm(x / 38, z / 38, 3) * 15), deep = -30;
+    switch (this.style.land.middle) {
+      case 'peak': {
+        const k = 1 - d / 128;
+        return k < 0 ? deep : lerp(deep, 205, Math.pow(k, 1.15)) + (1 - Math.abs(N.fbm(x / 46, z / 46, 3))) ** 3 * 26 * smooth(0, 0.3, k) - 16;
+      }
+      case 'volcano':
+        // A bowl at the top, wide enough to dive into and pull out of.
+        if (d < 62) return lerp(26, 118, smooth(22, 60, d));
+        return d > 165 ? deep : lerp(deep, 118, Math.pow(1 - (d - 62) / 103, 1.35));
+      case 'walls': {
+        // Six walls like the spokes of a wheel, with gaps to slip between.
+        const turn = (Math.PI * 2) / 6, a = Math.atan2(z, x) + (this.seed % 6) * 0.17, k = Math.round(a / turn), off = Math.abs(a - k * turn), far = k % 2 ? 1 : 0;
+        const wide = Math.abs(Math.sin(off)) * R + N.fbm(x / 20, z / 20, 3) * 6, long = smooth(84 + far * 50, 98 + far * 50, d) * (1 - smooth(212 + far * 50, 228 + far * 50, d));
+        return lerp(deep, 74 + N.get(k * 3.7, 2) * 24, (1 - smooth(8, 17, wide)) * long);
+      }
+    }
+    return deep;
   }
 
   /** Height of the ground (below 0 is sea bed). */
@@ -384,8 +417,8 @@ export class Island {
       ]);
     }
 
-    const arch = (u: number) => {
-      const { p, yaw } = spot(u), base = new Vector3(p.x, 0, p.z);
+    const arch = (u: number, at = spot(u)) => {
+      const { p, yaw } = at, base = new Vector3(p.x, 0, p.z);
       const span = 56 + r() * 10, rise = p.y + 25 + r() * 10, fat = 7.5 + r() * 3, bits: Solid[] = [];
       let last: Vector3 | null = null;
       for (let k = 0; k <= 12; k++) {
@@ -489,6 +522,13 @@ export class Island {
     // The first canyon teaches, the plateau is a joke, the second canyon is mean.
     const make: Partial<Record<Prop['kind'], (u: number) => unknown>> = { arch, ball, needle, bridge };
     for (const c of course) make[c.kind]!(c.u);
+    for (let k = 0, t = 0; k < this.style.land.arches && t < 80; t++) {
+      const a = r() * Math.PI * 2, d = 60 + r() * 200, p = new Vector3(Math.cos(a) * d, 20 + r() * 22, Math.sin(a) * d), yaw = r() * Math.PI;
+      const out = [-1, 0, 1].map((x) => new Vector3(x * 58, 0, 0).applyAxisAngle(Y, yaw).add(p));
+      if (this.stacks.some((s) => out.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < s.r + 24)) || this.props.some((o) => Math.hypot(o.p.x - p.x, o.p.z - p.z) < 125)) continue;
+      arch(0, { p, yaw });
+      k++;
+    }
     aqueduct(0.405);
     let s = r() < 0.5 ? 1 : -1;
     for (const u of [0.528, 0.547, 0.566]) mill(u, (s = -s));

@@ -359,6 +359,12 @@ interface Chunk {
   t: number;
   puff: number;
 }
+interface Flare {
+  p: THREE.Vector3;
+  v: THREE.Vector3;
+  t: number;
+  puff: number;
+}
 interface Spark {
   p: THREE.Vector3;
   v: THREE.Vector3;
@@ -383,6 +389,10 @@ export class Fx {
   private chunks: Chunk[] = [];
   private sparks: Spark[] = [];
   private plungers: THREE.Mesh[] = [];
+  private flying: Flare[] = [];
+  private darts: THREE.Mesh[] = [];
+  private dart: THREE.BufferGeometry;
+  private puff = 0;
   private rubber: THREE.Material;
   private plunger: THREE.BufferGeometry;
   private knots: Knot[][] = [];
@@ -393,6 +403,9 @@ export class Fx {
     this.rubber = air.airy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), undefined, 'plunger');
     // Pointing down -z: a wooden stick with a red rubber cup.
     this.plunger = new Kit().put(new THREE.CylinderGeometry(0.09, 0.09, 2.2, 8).rotateX(Math.PI / 2).translate(0, 0, 1.5), '#c08a4a').put(new THREE.SphereGeometry(0.72, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.52).rotateX(Math.PI / 2).translate(0, 0, 0), '#c81e1e', '#ff5a4a').done();
+    // A fat red rocket, like off a fairground ride. Also pointing down -z.
+    this.dart = new Kit().put(new THREE.CylinderGeometry(0.42, 0.42, 2.6, 12).rotateX(Math.PI / 2), '#d8321f', '#ef5a44').put(new THREE.ConeGeometry(0.42, 1.1, 12).rotateX(-Math.PI / 2).translate(0, 0, -1.85), '#f4ead2')
+      .put(new THREE.CylinderGeometry(0.45, 0.45, 0.3, 12).rotateX(Math.PI / 2).translate(0, 0, -0.9), '#f4ead2').box(1.9, 0.08, 0.8, 0, 0, 1, '#2b3a5a').box(0.08, 1.9, 0.8, 0, 0, 1, '#2b3a5a').done();
     this.group.add(this.bits.mesh, this.lines.mesh, this.ribbons.mesh);
   }
 
@@ -434,6 +447,42 @@ export class Fx {
     for (let i = 0; i < 12; i++) this.bits.add(p, v3.set(R(24), 6 + R(22), R(24)).add(slow), { life: 2 + Math.random() * 1.6, from: 0.35, to: 0.35, col: i % 2 ? col : '#f7edd8', kind: PAPER, drag: 1.3, fall: 10, spin: R(12) });
     this.spark(p, slow, 34, 62, HOT, 0.95);
     if (water) this.splash(p, 2);
+  }
+
+  /** A rocket going off. */
+  burst(p: THREE.Vector3) {
+    this.bits.add(p, null, { life: 0.3, from: 22, to: 9, col: '#ffcf8a', kind: GLOW });
+    this.bits.add(p, null, { life: 0.4, from: 2, to: 24, col: '#ffe9c8', kind: RING });
+    for (let i = 0; i < 10; i++) this.bits.add(v2.set(R(2), R(2), R(2)).add(p), v3.set(R(15), R(15) + 3, R(15)), { life: 0.7 + Math.random(), from: 1.3, to: 5 + Math.random() * 3, col: i % 2 ? '#57504c' : '#8d847c', a: 0.85, heat: 1.3, drag: 2, fall: -3 });
+    this.spark(p, v2.set(0, 4, 0), 26, 56, HOT, 0.7);
+  }
+
+  /** Six burning flares, thrown out behind in a fan. */
+  flares(p: THREE.Vector3, q: THREE.Quaternion, v: THREE.Vector3) {
+    for (let i = 0; i < 6; i++) this.flying.push({ p: p.clone(), v: V((i - 2.5) * 11, -7 - Math.random() * 5, 12 + Math.random() * 8).applyQuaternion(q).addScaledVector(v, 0.62), t: -i * 0.07, puff: 0 });
+  }
+
+  /** The rockets in the air, wherever they are now, and the smoke they leave. */
+  rockets(list: readonly { p: THREE.Vector3; v: THREE.Vector3 }[], ahead: number, dt: number) {
+    const smoke = (this.puff -= dt) < 0;
+    if (smoke) this.puff = 0.022;
+    list.forEach((k, i) => {
+      let m = this.darts[i];
+      if (!m) {
+        m = this.darts[i] = new THREE.Mesh(this.dart, this.rubber);
+        m.castShadow = true;
+        this.group.add(m);
+      }
+      m.visible = true;
+      m.position.copy(k.p).addScaledVector(k.v, ahead);
+      m.quaternion.setFromUnitVectors(v2.set(0, 0, -1), v1.copy(k.v).normalize());
+      const tail = v3.copy(v1).multiplyScalar(-2).add(m.position).clone();
+      if (smoke) {
+        this.smoke(tail, v2.set(0, 0, 0), '#efe6da', 1.3, 0.75, 0.9, 1.5);
+        this.bits.add(tail, k.v, { life: 0.07, from: 3.4, to: 1.4, col: '#ffa63e', kind: GLOW, drag: 0 });
+      }
+    });
+    for (let i = list.length; i < this.darts.length; i++) this.darts[i].visible = false;
   }
 
   splash(p: THREE.Vector3, k = 1) {
@@ -519,6 +568,19 @@ export class Fx {
       }
     }
     this.chunks = this.chunks.filter((c) => c.t < 90);
+    for (const f of this.flying) {
+      f.t += dt;
+      if (f.t < 0) continue;
+      f.v.multiplyScalar(Math.exp(-1.1 * dt)).y -= 15 * dt;
+      f.p.addScaledVector(f.v, dt);
+      if ((f.puff -= dt) < 0) {
+        f.puff = 0.035;
+        const k = Math.max(0.2, 1 - f.t / 3.2);
+        this.bits.add(f.p, f.v, { life: 0.09, from: (4.5 + Math.random() * 2.5) * k, to: 2.5 * k, col: '#ffd58a', kind: GLOW, drag: 0 });
+        this.smoke(f.p, f.v, '#f2ebe0', 0.7, 0.5 * k, 0, 1.3);
+      }
+    }
+    if (this.flying.length) this.flying = this.flying.filter((f) => f.t < 3.2);
 
     this.lines.begin();
     for (const b of bullets) this.lines.line(v1.copy(b.v).multiplyScalar(-0.034).add(b.p), b.p, colourOf(b.by), 5.5, 0.17);
@@ -566,6 +628,7 @@ export class Fx {
     for (const c of this.chunks) this.group.remove(c.o);
     this.chunks = [];
     this.sparks = [];
+    this.flying = [];
   }
 
   dispose() {
@@ -574,6 +637,7 @@ export class Fx {
       (m.material as THREE.Material).dispose();
     }
     this.plunger.dispose();
+    this.dart.dispose();
     this.rubber.dispose();
   }
 }

@@ -2,6 +2,7 @@
 // material in the game is passed through `airy`, so the land, the planes and the clouds all sit in the same air.
 
 import * as THREE from 'three';
+import type { Style } from './looks.ts';
 import { LAND } from './map.ts';
 
 export interface Light {
@@ -34,6 +35,9 @@ export const LIGHTS: Record<'deck' | 'course' | 'range' | 'fight', Light> = {
   // Last light, with the storm coming in.
   fight: { sun: [205, 11], sunCol: '#ffae80', power: 3.6, zenith: '#28305f', mid: '#77598f', horizon: '#ffa77a', sky: '#9da3dc', bounce: '#a8705e', fill: 1.4, haze: 0.00032, cloudLit: '#ffb08a', cloudDark: '#4b4274', deep: '#182f5c', shallow: '#3d9fa6', grade: ['#fff6f4', 0.98, 1.08] },
 };
+
+/** The light for a part of the match, in this sort of place. */
+export const lightFor = (s: Style, k: keyof typeof LIGHTS): Light => ({ ...LIGHTS[k], ...s.light.all, ...s.light[k] });
 
 /** A tile of four different smooth noises (one per channel) that repeats without a seam. */
 export function noiseTile(size = 256): THREE.DataTexture {
@@ -89,7 +93,23 @@ export class Air {
     uBolt: { value: 0 },
     /** How high the hills' own shadow reaches over every spot on the map (above it, you're in the sun). */
     uShade: { value: null as THREE.Texture | null },
+    /** The colours of the land (see looks.ts). */
+    uRock: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
+    uGrass: { value: [0, 1, 2].map(() => new THREE.Vector3()) },
+    uSand: { value: new THREE.Vector3() },
+    uCover: { value: new THREE.Vector4() },
+    uLava: { value: 0 },
   };
+
+  paint(s: Style) {
+    const p = s.paint, u = this.u;
+    p.rock.forEach((c, i) => u.uRock.value[i].set(...c));
+    p.grass.forEach((c, i) => u.uGrass.value[i].set(...c));
+    u.uSand.value.set(...p.sand);
+    u.uCover.value.set(...p.cover);
+    u.uLava.value = p.lava;
+  }
+
   light: Light = LIGHTS.deck;
 
   set(l: Light) {

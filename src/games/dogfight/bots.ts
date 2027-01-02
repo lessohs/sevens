@@ -3,7 +3,7 @@
 import { Vector3 } from 'three';
 import type { Core, Plane } from './core.ts';
 import { idle, type Controls } from './flight.ts';
-import { rng, stormRadius } from './rules.ts';
+import { HP, rng, ROCKET, stormRadius } from './rules.ts';
 import { alive, targetAt, WORTH, type Target } from './targets.ts';
 
 const goal = new Vector3(), tmp = new Vector3(), flat = new Vector3(), ahead = new Vector3(), n = new Vector3();
@@ -32,7 +32,7 @@ export class Brain {
 
   think(core: Core, me: Plane, dt: number): Controls {
     const c = this.c, t = core.now, b = me.body;
-    c.fire = c.boost = c.hook = false;
+    c.fire = c.boost = c.hook = c.zoom = c.flare = false;
     c.dodge = 0;
     c.tip = 0;
     c.thr = 1;
@@ -51,6 +51,11 @@ export class Brain {
     c.up.copy(UP);
     // Shot at? The good ones roll out of it.
     if (t - me.hurtAt < 0.4 && !b.dodge && this.r() < this.skill * 2.4 * dt) c.dodge = this.r() < 0.5 ? 1 : -1;
+    // A rocket on the way: flares if there are any, or a roll at the last moment. Not everyone's awake.
+    const k = core.chasing(me), far = k ? k.p.distanceTo(b.p) : 1e9;
+    if (far < 260 && !me.flareWait && this.r() < (0.25 + this.skill) * 1.1 * dt) c.flare = true;
+    else if (far < 60 && !b.dodge && this.r() < this.skill * 5 * dt) c.dodge = this.r() < 0.5 ? 1 : -1;
+    else if (me.hp < HP.max * 0.4 && t - me.hurtAt < 0.4 && !me.flareWait && this.r() < this.skill * 1.2 * dt) c.flare = true;
     if (me.hookedBy && this.r() < (0.3 + this.skill) * 1.4 * dt) c.dodge = 1;
     return c;
   }
@@ -159,6 +164,7 @@ export class Brain {
     // About to ram: flinch (mostly).
     if (d < 46 && off < 0.5 && this.skill > 0.35) goal.addScaledVector(UP, 0.9).normalize();
     if (off < 0.3 && d > 90 && d < 210 && this.r() < 0.004) c.hook = true;
+    if (!me.rocketWait && off < ROCKET.cone * 0.7 && d > 130 && d < 480 && this.r() < 0.003 + this.skill * 0.006) c.hook = c.zoom = true;
     // Someone on your tail: keep moving.
     if (t - me.hurtAt < 1.5) goal.addScaledVector(flat.crossVectors(tmp, UP), Math.sin(t * 2.2 + this.mood) * 0.9).normalize();
   }

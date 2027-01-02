@@ -7,8 +7,8 @@ const channel: GameChannel = {
   id: 'dogfight',
   title: 'DOGFIGHT',
   tagline: 'Last one flying wins.',
-  about: 'You and your friends, three old planes each. Race an obstacle course through a canyon, shoot up a balloon range, then fight it out as a storm closes in. The slowest and the worst shots lose a plane; run out and you’re done. Grab a friend with a plunger, roll out of the way of bullets, and try not to look at the ground.',
-  facts: ['1–12 players online', 'Computer pilots', 'Keyboard and mouse'],
+  about: 'You and your friends, three old planes each. Race an obstacle course through a canyon, shoot up a balloon range, then fight it out as a storm closes in. The slowest and the worst shots lose a plane; run out and you’re done. Grab a friend with a plunger, roll out of the way of bullets, and try not to look at the ground. Or skip to the arena, or race the clock on five maps.',
+  facts: ['1–12 players online', 'Arena and time trials', 'Keyboard and mouse'],
   order: 2,
   banner,
   mount(root, api) {
